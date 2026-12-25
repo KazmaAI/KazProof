@@ -60,7 +60,8 @@ class ConstantTests(unittest.TestCase):
     def test_lists_name_every_value_of_their_type(self):
         for listed, kind in ((r.OWNERS, r.Owner), (r.QUESTIONS, r.Question), (r.SEVERITIES, r.Severity), (r.STATUSES, r.FindingStatus), (view.OPEN_KINDS, view.OpenKind), (view.SINCE, view.Since)):
             self.assertEqual(listed, get_args(kind))
-        self.assertLess(set(r.CLOSED), set(r.STATUSES))
+        self.assertLess(set(r.CLOSED), set(r.IDLE))
+        self.assertLess(set(r.IDLE), set(r.STATUSES))
         self.assertEqual(set(machine.ROWS), set(view.TABLES))
 
 
@@ -289,8 +290,8 @@ class StatusTests(RetentionCase):
         with store(readonly=True) as opened:
             report = reported.current(opened)
             self.assertEqual(report.total("findings", "status").counts, dict.fromkeys(sorted(r.STATUSES), 1))
-            self.assertEqual(report.total("outstanding", "status").counts, dict.fromkeys(sorted(set(r.STATUSES) - set(r.CLOSED)), 1))
-            self.assertEqual(report.count("affected"), len(r.STATUSES) - len(r.CLOSED))
+            self.assertEqual(report.total("outstanding", "status").counts, dict.fromkeys(sorted(set(r.STATUSES) - set(r.IDLE)), 1))
+            self.assertEqual(report.count("affected"), len(r.STATUSES) - len(r.IDLE))
             for status in r.STATUSES:
                 self.assertEqual([f.status for f in select(report, {"status": [status]}).findings], [status])
             earlier = projecting.Frame(opened, evaluated(opened), "x", r.Baseline(id="baseline:1", rev=1, project=opened.project, snapshots=(), label="audit", manifest="0" * 64, created_at="2027-01-01T00:00:00Z", engine="x", policy="0" * 64))

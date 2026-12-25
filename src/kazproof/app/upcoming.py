@@ -159,7 +159,7 @@ def cause_commands(row: dict[str, Any], kind: str, fix: r.Remediation | None, co
 
 
 def waits(found: r.Finding) -> bool:
-    return found.status not in (*r.CLOSED, "deferred")
+    return found.status not in (*r.IDLE, "deferred")
 
 
 def is_wrong(found: r.Finding) -> bool:

@@ -224,7 +224,7 @@ now supported  High  Readers get guide/en/keep.md as written at site/en/keep/ind
   because of guide/en/keep.md
 now supported  High  guide/ar/keep.md says the same in Arabic as guide/en/keep.md
     guide/ar/keep.md  ar
-  translation: contradicted → supported. guide/en/keep.md: the Arabic version says the same, 3 of 3 passages were compared.
+  translation: contradicted → supported. guide/en/keep.md: 3 of 3 passages have the same figures, denials and conditions in the Arabic version.
   because of guide/en/keep.md
 now supported  Medium  Les données de la formule Réglementée sont conservées pendant 30 jours.
     guide/fr/keep.md:5  fr

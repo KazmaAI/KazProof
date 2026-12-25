@@ -14,7 +14,7 @@ from ..extract.text import squash
 from .published import Compared, Point, Unit, gravity, quote, tidy
 from .translated import WORD, Comparison, Context, Sense, Version, foreign, name_of
 
-VERSION = "1"
+VERSION = "2"
 NAMED = 5  # keys that the text of a point names
 SMALL = {"zero": 0, "one": 1, "two": 2, "=0": 0, "=1": 1, "=2": 2}  # forms that can say their number with a word or not at all
 _TOLD = {"missing": "missing", "untranslated": "still in {original}", "draft": "marked as unfinished, so programs show the original", "added": "without an original", "twice": "given twice, and programs use only one of them"}
@@ -211,7 +211,7 @@ class Catalogs:
         what = f"{one.heading[0]}: the text"
         if max(len(sentences(one.text, language(self.tags[0]), ())), len(sentences(two.text, language(self.tags[1]), ()))) > 1 and not self.rules.blind:
             inner = Comparison(replace(self.rules.left, units=[one]), replace(self.rules.right, units=[two]), self.rules.context).run()
-            self.points += [replace(p, told=f"{one.heading[0]}: {p.told[0].lower()}{p.told[1:]}", line=one.line, shown_line=two.line, open=p.open or p.kind in ("missing", "added")) for p in inner.points if p.kind not in ("term", "agreement", "untranslated") and (p.kind, p.severity) != ("added", "Low")]
+            self.points += [replace(p, told=f"{one.heading[0]}: {p.told[0].lower()}{p.told[1:]}", line=one.line, shown_line=two.line, open=p.open or p.kind in ("missing", "added")) for p in inner.points if p.kind not in ("term", "agreement", "untranslated") and (p.kind, p.text) != ("unread", "place") and (p.kind, p.severity) != ("added", "Low")]
         else:
             self.rules.compare(Sense(one.text, self.tags[0], self.tags[1]), Sense(two.text, self.tags[1], self.tags[0]), one, two, what)
         if small is not None:  # `One file` and `a file` are the same.

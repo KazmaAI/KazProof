@@ -284,8 +284,8 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collect
         duties += occurrence.state == "current" and occurrence.source in ruling and occurrence.id not in decided and r.split_ref(occurrence.claim)[0] in demands
     found = list(store.heads("finding"))
     findings = Counter(f.status for f in found)
-    severity = Counter(f.severity for f in found if f.status not in r.CLOSED)
-    owners = Counter(f.owner for f in found if f.status not in r.CLOSED)
+    severity = Counter(f.severity for f in found if f.status not in r.IDLE)
+    owners = Counter(f.owner for f in found if f.status not in r.IDLE)
     evidence = Counter(e.status for e in proofs(store))
     packets = [p for p in store.heads("packet") if p.status in ("open", "claimed")]
     undecided = sum(d.method == "unjudged" for d in current)
@@ -373,6 +373,7 @@ def summary_line(state: dict[str, Any]) -> str:
     carried = state["basis"].get("imported", 0)
     parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + ([f"{n} of these judged by AI"] if (n := state["basis"].get("judged", 0)) else []) + ([f"{state['unjudged']} of these found by rules, not judged yet"] if state.get("unjudged") else []) + ([f"{carried} of these said by the earlier audit only"] if carried else []) + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else []) + ([f"{state['agreeing']} agreeing with a document that decides"] if state["agreeing"] else [])
     return ", ".join([*parts, f"{count(state['review'] + state['undecided'], 'statement')} waiting for a person", count(open_findings(state), "open finding") + (f" ({_owners(state)})" if open_findings(state) else "") + (f", {state['doubted']} of them not judged yet" if state.get("doubted") else ""),
+                      *([f"{count(apart, 'finding')} no longer compared"] if (apart := state["findings"].get("uncompared", 0)) else []),
                       *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
                       *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else []),
                       *([f"{count(state[k], 'page')} {told}" for k, told in READING.items() if state[k]])])
@@ -385,7 +386,7 @@ def _owners(state: dict[str, Any]) -> str:
 
 
 def open_findings(state: dict[str, Any]) -> int:
-    return sum(n for k, n in state["findings"].items() if k not in r.CLOSED)
+    return sum(n for k, n in state["findings"].items() if k not in r.IDLE)
 
 
 def reevaluate(store: Store, project: Project, moment: str, *, actor: str) -> tuple[Any, ...]:
@@ -416,7 +417,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + silent + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = reach(state, completeness(reports)) == "partial"
     opened, carried = open_findings(state), state["basis"].get("imported", 0)
-    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *([("judged by AI", n)] if (n := state["basis"].get("judged", 0)) else []), *([("found by rules, not judged yet", state["unjudged"])] if state["unjudged"] else []), *([("said by the earlier audit only", carried)] if carried else []), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" + (f", {state['doubted']} of them found by rules and not judged yet" if state["doubted"] else "") if opened else 0), ("not linked", state["unlinked"]), *([("agree, not confirmed", state["agreeing"])] if state["agreeing"] else []),
+    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *([("judged by AI", n)] if (n := state["basis"].get("judged", 0)) else []), *([("found by rules, not judged yet", state["unjudged"])] if state["unjudged"] else []), *([("said by the earlier audit only", carried)] if carried else []), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" + (f", {state['doubted']} of them found by rules and not judged yet" if state["doubted"] else "") if opened else 0), *([("findings no longer compared", apart)] if (apart := state["findings"].get("uncompared", 0)) else []), ("not linked", state["unlinked"]), *([("agree, not confirmed", state["agreeing"])] if state["agreeing"] else []),
                                                ("statements waiting for a person", state["review"] + state["undecided"]),
                                                *([("points to review in documents", f"{sum(state['comparisons'].values())}  ({', '.join(f'{k} {n}' for k, n in state['comparisons'].items())})")] if state["comparisons"] else []),
                                                *([("statements that were not found again", state["unfound"])] if state["unfound"] else []),

@@ -144,6 +144,7 @@
  "reports.status.accepted": "Accepted as it is",
  "reports.status.withdrawn": "Withdrawn",
  "reports.status.deferred": "Postponed",
+ "reports.status.uncompared": "No longer compared",
  "reports.since.new": "New",
  "reports.since.reopened": "Open again",
  "reports.since.corrected": "Corrected, not verified",

@@ -256,7 +256,7 @@ VALUES = {
     "severity": {"Critical": ("Critical", "حرجة"), "High": ("High", "عالية"), "Medium": ("Medium", "متوسطة"), "Low": ("Low", "منخفضة")},
     "status": {"open": ("Open", "مفتوحة"), "triaged": ("Confirmed", "مؤكدة"), "proposed": ("Correction proposed", "اقتُرح تصحيح لها"), "applied": ("Correction applied", "طُبِّق تصحيحها"),
                "awaiting_verification": ("Corrected, not verified", "مصحَّحة ولم يُتحقق منها"), "closed": ("Closed", "مغلقة"), "accepted": ("Accepted as it is", "مقبولة كما هي"), "withdrawn": ("Withdrawn", "مسحوبة"),
-               "deferred": ("Postponed", "مؤجلة")},
+               "deferred": ("Postponed", "مؤجلة"), "uncompared": ("No longer compared", "لم تعد تُقارن")},
     "since": {"new": ("New", "جديدة"), "reopened": ("Open again", "فُتحت مجددًا"), "corrected": ("Corrected, not verified", "مصحَّحة ولم يُتحقق منها"), "closed": ("Closed", "أُغلقت"), "withdrawn": ("Withdrawn", "سُحبت"),
               "accepted": ("Accepted as it is", "قُبلت كما هي"), "passed": ("Came and went in between", "ظهرت وزالت بين الحالتين")},
     "cause": {"candidate": ("Not confirmed", "غير مؤكدة"), "confirmed": ("Confirmed", "مؤكدة"), "disputed": ("Disputed", "محل خلاف"), "resolved": ("Resolved", "محسومة")},

@@ -59,6 +59,8 @@ class Point:
     open: bool = False
     note: str = ""  # what explains it, for example an earlier revision
     rests: tuple[str, ...] = ()  # further files that decide it, each with its source
+    opposed: bool = False  # both texts say something about it, each the opposite, as `only members` and `everybody`
+    part: str = ""  # tells it from other differences of the same sentences, so that an answer to one says nothing about the others
     recalled: bool = False  # seen earlier, and what decides it cannot be read now
 
 

@@ -1,23 +1,26 @@
 """Which of two language versions fits the document that decides. A difference between them blames neither page. Only what governs can tell, and only if it was compared with one of them."""
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 import re
 from typing import Any
 
 from ..compare.matching import measure
+from ..compare.translated import shared
 from ..domain import records as r
 from ..domain.wire import plain
 from ..evidence import judged
 from ..evidence.links import PAIRED, TRANSLATED
 from ..evidence.points import Point, key, points_of
-from ..extract.quantities import facts, named, rhythms
+from ..extract.quantities import counted, facts, named, rhythms
 from ..storage.store import Store
 from .findings import WAITS
 
 FITS, DIFFERS = ("same", "agrees"), ("conflict", "outdated")
 KINDS = ("value", "meaning", "scope")  # differences that a statement of another document can settle. It says nothing about the name of a button or a link
+WHOLE = 0.65  # share of the words of a sentence that a rule has to have before it contradicts the sentence for certain
 MARK = "deciding"  # in `extra` of a finding, what the evaluation found out
 
 
@@ -29,10 +32,13 @@ class Settled:
     version: str
     governing: tuple[str, ...]
     sources: tuple[str, ...]
+    stated: bool = True  # Both pages state what differs. If one only seems to lack it, or words tell the difference, a person has to look.
 
     @property
     def right(self) -> str:
         """The page that fits while the other one does not: original, version, neither or nothing that anybody can tell."""
+        if not self.stated:
+            return ""
         one = {"original": self.original, "version": self.version}
         if set(one.values()) == {"differs"}:
             return "neither"
@@ -60,7 +66,7 @@ def _statements(store: Store, source: str, path: str, text: str, line: int | Non
 
 def _values(text: str, tag: str) -> tuple[set[tuple[Any, ...]], set[tuple[Any, ...]]]:
     """Everything in a text that counts or measures something, in the same units for every language, and how often something happens."""
-    found, often = facts(text, tag), {x.pace for x in rhythms(text, tag) if not x.stated}
+    found, often = [*facts(text, tag), *(f for _, f in counted(text, tag))], {x.pace for x in rhythms(text, tag) if not x.stated}
     days = {(x.kind, x.name) for x in named(text, tag)}
     return {*((measure(f), str(f.base), str(f.high), f.per) for f in found), *days} or often, often
 
@@ -70,11 +76,34 @@ def _pairs(store: Store, items: Iterable[r.Occurrence]) -> list[r.Comparison]:
     return [x for item in items for x in store.referrers(item.id, kind="comparison", role="other") if x.rule and x.governing and x.status in ("open", "accepted")]
 
 
+def _several(store: Store, governing: Iterable[str], mine: tuple[str, str]) -> bool:
+    """Whether what governs has more values of the same kind than this text, as a row with two prices has. Then nobody knows which one is meant."""
+    claims = [store.get(store.get(i).claim) for i in governing]
+    ruling, own = Counter(k for k, *_ in {v for c in claims for v in _values(c.text, c.language)[0]}), Counter(k for k, *_ in _values(*mine)[0])
+    return any(ruling[k] > max(1, n) for k, n in own.items())
+
+
+def _about(store: Store, pair: r.Comparison) -> bool:
+    """Whether what governs speaks of the same thing as the whole sentence, and not only of one word in it. `Team, per month: $24` says nothing about what an additional person costs."""
+    one, rule = (store.get(store.get(i).claim) for i in (pair.other, pair.governing))
+    return shared(one.text, one.language, rule.text, rule.language) >= WHOLE
+
+
+def _stated(point: Point, mine: tuple[str, str], theirs: tuple[str, str]) -> bool:
+    """Whether both sides say for certain what differs: each its own value, or each the opposite of the other. A word that only one of them has proves less."""
+    if point.kind != "value":
+        return point.opposed
+    own, far = _values(*mine)[0], _values(*theirs)[0]
+    return bool(own - far) and bool(far - own)
+
+
 def _one(store: Store, point: Point, mine: tuple[str, str], theirs: tuple[str, str], pairs: list[r.Comparison], others: list[r.Comparison]) -> tuple[str, list[str]]:
     """Whether one side of a difference fits what governs, with the statements that show it. `mine` and `theirs` are the text and the language of both sides.
 
     A statement can agree with what governs and still differ from the other language in something of which nothing governs, such as a second amount in the same sentence."""
     if against := [x.governing for x in pairs if x.relation in DIFFERS]:
+        if point.kind == "value" and _several(store, against, mine) or not any(x.relation in DIFFERS and _about(store, x) for x in pairs):
+            return "", []
         return "differs", against
     known = {x.governing for x in others if x.relation != "unclear"}
     good = [x for x in pairs if x.relation in FITS and (x.governing in known or store.get(store.get(x.governing).claim).language != theirs[1])]  # If the page in the language of the rule does not surely speak of the same thing, the other one hardly does.
@@ -100,6 +129,7 @@ def weigh(store: Store, original: tuple[str, str], version: tuple[str, str], poi
     """`original` and `version` are the source and the path of both pages. Nothing if no document that decides speaks of what differs."""
     states: dict[str, set[str]] = {"original": set(), "version": set()}
     governing: dict[str, list[str]] = {"original": [], "version": []}
+    stated = True
     for point in (p for p in points if p.kind in KINDS):
         sides = [_statements(store, *original, point.text, point.line), _statements(store, *version, point.shown, point.shown_line)]
         if not (pairs := [_pairs(store, x) for x in sides]) or not any(pairs):
@@ -108,6 +138,7 @@ def weigh(store: Store, original: tuple[str, str], version: tuple[str, str], poi
             continue
         tongues = [next((x.language for x in side), "") for side in sides]
         texts = [(point.text, tongues[0]), (point.shown, tongues[1])]
+        stated = stated and _stated(point, *texts)
         for n, name in enumerate(states):
             state, by = _one(store, point, texts[n], texts[1 - n], pairs[n], pairs[1 - n])
             states[name].add(state)
@@ -119,7 +150,7 @@ def weigh(store: Store, original: tuple[str, str], version: tuple[str, str], poi
         one["version"] = ""  # Two documents decide here, and each of them speaks of one page only.
     first = "version" if one["original"] != "fits" and one["version"] == "fits" else "original"  # The sentence names the document that shows it.
     named_ = [store.get(i) for i in dict.fromkeys([*(both if set(one.values()) == {"differs"} else ()), *governing[first], *governing["original"], *governing["version"]])]
-    return Settled(one["original"], one["version"], tuple(f"{o.source.partition(':')[2]}/{o.locator.label()}" for o in named_), tuple(dict.fromkeys(o.source.partition(":")[2] for o in named_)))
+    return Settled(one["original"], one["version"], tuple(f"{o.source.partition(':')[2]}/{o.locator.label()}" for o in named_), tuple(dict.fromkeys(o.source.partition(":")[2] for o in named_)), stated)
 
 
 def rules(store: Store, item: r.Finding) -> list[dict[str, str]]:
@@ -145,7 +176,9 @@ def sentence(settled: Settled, original: str, version: str) -> str:
     if settled.right == "neither":
         return f"Correct both pages. Neither says the same as {by}, which decides."
     if "differs" in (settled.original, settled.version):
-        return f"{original if settled.original else version} does not say the same as {by}, which decides. Look at both pages."
+        return f"{original if settled.original == 'differs' else version} does not say the same as {by}, which decides. Look at both pages."
+    if "fits" in (settled.original, settled.version):
+        return f"{original if settled.original == 'fits' else version} says the same as {by}, which decides. Look at both pages."
     return ""
 
 

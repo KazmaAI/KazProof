@@ -97,7 +97,8 @@ class Earlier:
 def past_of(store: Store, source: str, stored: Mapping[str, str] | None = None) -> Past:
     """Built from all captures of a source. A stored summary only saves reading the older ones again."""
     captures: Sequence[tuple[str, int]] = store.captures(source)
-    found = Past.decode(store.blobs.get(stored[source])) if stored and store.blobs.has(stored.get(source, "")) else None
+    kept = (stored or {}).get(source)  # A source that joined the comparison later has none yet.
+    found = Past.decode(store.blobs.get(kept)) if kept and store.blobs.has(kept) else None
     mark = store.withheld.mark if store.withheld and store.withheld.of(source) else ""
     if found is None or found.mark != mark or found.captures != list(captures[:len(found.captures)]):
         found = Past(mark=mark)

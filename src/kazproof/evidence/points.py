@@ -1,6 +1,7 @@
 """What a comparison of whole pages found, and what that says about the statement that they agree."""
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
@@ -71,7 +72,10 @@ class Examined:
 
     def settle(self, name: str, path: str) -> None:
         """The gravest first, each one once and not more than anybody reads."""
-        self.points = sorted(dict.fromkeys(self.points), key=lambda p: (p.open, ORDER.index(p.severity), bool(p.view), p.line or 0))
+        self.points = list(dict.fromkeys(self.points))
+        several = Counter(key(p) for p in self.points)
+        self.points = [replace(p, part=p.told) if several[key(p)] > 1 and not p.cause else p for p in self.points]
+        self.points = sorted(self.points, key=lambda p: (p.open, ORDER.index(p.severity), bool(p.view), p.line or 0))
         if len(self.points) > LIMIT:
             rest = self.points[LIMIT:]
             self.points[LIMIT:] = [Point("more", rest[0].severity, name, f"{path} has {len(rest)} more differences", open=all(p.open for p in rest))]
@@ -115,7 +119,13 @@ def file_at(view: View, path: str) -> str:
 
 def key(point: Point) -> str:
     """Identity of a difference while the page around it changes."""
-    return digest([point.kind, point.view, point.cause, "" if point.cause and point.kind != "hidden" else tidy(point.text), tidy(point.shown)])
+    text = point.shown if point.kind == "added" else point.text  # Nothing stands on the other side.
+    return digest([point.kind, point.view, point.cause, "" if point.cause and point.kind != "hidden" else tidy(text), tidy(point.shown), *([point.part] if point.part else [])])
+
+
+def written(point: Point) -> str:
+    """What the first page says there. Some differences are about words that only the other one has."""
+    return "" if point.kind in ("added", "term", "agreement") else point.text
 
 
 def point_from(data: Mapping[str, Any]) -> Point:
@@ -126,16 +136,39 @@ def points_of(observed: Mapping[str, Any]) -> list[Point]:
     return [point_from(p) for p in observed["points"]]
 
 
-def judge(observed: Mapping[str, Any]) -> Judgment:
+ANSWERS = "points"  # in `extra` of a decision: what people said about single differences, by the beginning of their keys
+
+
+def said_of(decision: Any) -> dict[str, dict[str, str]]:
+    """What people said about single differences of these pages, each with `verdict`, `actor`, `reason` and `at`."""
+    extra = plain(getattr(decision, "extra", None)) or {}
+    return extra.get(ANSWERS) or {}
+
+
+def granted(said: Mapping[str, Mapping[str, str]], keys: Iterable[str]) -> bool:
+    """Whether a person found every one of these differences right."""
+    keys = list(keys)
+    return bool(keys) and all(said.get(k, {}).get("verdict") == "supported" for k in keys)
+
+
+def standing(points: Iterable[Point], said: Mapping[str, Mapping[str, str]]) -> list[Point]:
+    """The differences without those that a person found right. Such an answer holds as long as the difference is the same."""
+    return [p for p in points if said.get(key(p)[:16], {}).get("verdict") != "supported"]
+
+
+def judge(observed: Mapping[str, Any], said: Mapping[str, Mapping[str, str]] = {}) -> Judgment:
     """Any difference contradicts that both pages agree. What could not be checked leaves it open."""
-    points = points_of(observed)
+    every = points_of(observed)
+    points = standing(every, said)
     sure, doubt = [p for p in points if not p.open], [p for p in points if p.open]
     told = lambda items: ". ".join(p.told.rstrip(".") for p in items[:TOLD]) + (f". And {len(items) - TOLD} more" if len(items) > TOLD else "")  # noqa: E731
-    parts = tuple(Part(subject=(p.text or p.kind)[:300], verdict="insufficient" if p.open else "contradicted", reason=p.told) for p in points)
+    parts = tuple(Part(subject=(p.text or p.shown or p.kind)[:300], verdict="insufficient" if p.open else "contradicted", reason=p.told) for p in points)
     if sure:
         return Judgment("disagrees", told(sure) + (f". {len(doubt)} more could not be checked" if doubt else ""), parts=parts)
     if doubt:
         return Judgment("unknown", told(doubt), parts=parts)
+    if len(points) < len(every):
+        return Judgment("agrees", f"a person found every difference right. There were {len(every)}", complete=True)
     if says := observed.get("says"):
         return Judgment("agrees", says, complete=True)
     return Judgment("agrees", f"readers get what was written, {observed['shown']} of {observed['passages']} passages were compared" if observed["passages"] else "nothing differs", complete=True)

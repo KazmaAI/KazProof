@@ -603,6 +603,59 @@ class LanguageTests(JudgeCase):
         self.cli("watch", self.config, code=None)
         self.assertIn("open", {f["status"] for f in self.findings().values() if f["type"].startswith("translation/")})
 
+    def two(self) -> tuple[dict, dict]:
+        """Both differences of the two pages, the one about returning and the one about the delivery."""
+        self.write("arabic/returns.md", AR.replace("3 أيام", "5 أيام"))
+        self.cli("watch", self.config, code=None)
+        items = [x for x in self.ahead("--kind", "pair", "--limit", "50")["items"] if x["id"].startswith("finding:")]
+        self.assertEqual(len(items), 2, items)
+        return tuple(sorted(items, key=lambda x: "14" not in x["statement"]["text"]))
+
+    def told(self, ident: str) -> dict:
+        return next(f for f in self.findings().values() if f["id"] == ident)
+
+    def decide(self, ident: str, verdict: str, reason: str) -> str:
+        return self.cli("review", "decide", self.config, ident, "--verdict", verdict, "--reason", reason, "--actor", "Rana", code=None)
+
+    def test_a_person_speaks_of_one_difference_after_the_judge(self):
+        """The other one stays as the judge left it, and no later check gives the verdict of the judge back."""
+        first, second = self.two()
+        proof = ("rules/rules.md", "within 14 days", 3)
+        self.stored(self.answer(first, "different", proof, change="other", reason="The rule says 14."), self.answer(second, "different", proof, change="page", reason="The page says 5."))
+        self.assertIn("1 difference left", self.decide(first["id"], "supported", "Both are right"))
+        for _ in range(2):
+            self.assertEqual([self.told(x["id"])["status"] for x in (first, second)], ["awaiting_verification", "open"])
+            self.assertEqual([self.told(x["id"])["judged"] for x in (first, second)], ["person", "ai"])
+            standing = self.run_json("status", self.config, code=None)["result"]["standing"]
+            self.assertEqual((standing["versions"], standing["doubted"]), ({"contradicted": 1}, 0))
+            self.cli("watch", self.config, "--full", code=None)
+        self.assertFalse([x for x in self.every() if x["id"].startswith("finding:")])
+        for switch in ("off", "on"):
+            self.cli("judge", switch, self.config, code=None)
+            self.assertEqual(self.told(first["id"])["status"], "awaiting_verification", switch)
+        self.assertEqual(self.told(second["id"])["judged"], "ai")
+
+    def test_a_person_finds_wrong_what_the_judge_found_right(self):
+        first, second = self.two()
+        self.stored(*(self.answer(x, "same", reason="Both say it.") for x in (first, second)))
+        self.assertEqual({self.told(x["id"])["status"] for x in (first, second)}, {"withdrawn"})
+        self.cli("review", "decide", self.config, first["id"], "--verdict", "partial", "--reason", "Half of it", "--actor", "Rana", code=2)
+        self.decide(first["id"], "contradicted", "30 is not 14")
+        for _ in range(2):
+            self.assertEqual([(self.told(x["id"])["status"], self.told(x["id"])["judged"]) for x in (first, second)], [("open", "person"), ("withdrawn", "ai")])
+            self.cli("watch", self.config, "--full", code=None)
+        self.assertFalse([x for x in self.every() if x["id"] == first["id"]])
+
+    def test_the_judge_leaves_what_a_person_said_about_one_difference(self):
+        first, second = self.two()
+        self.decide(first["id"], "supported", "Both are right")
+        self.assertEqual([x["id"] for x in self.ahead("--kind", "pair", "--limit", "50")["items"] if x["id"].startswith("finding:")], [second["id"]])
+        self.stored(self.answer(second, "same", reason="Both say it."))
+        for _ in range(2):
+            self.assertEqual([self.told(x["id"])["status"] for x in (first, second)], ["awaiting_verification", "withdrawn"])
+            self.assertEqual(self.run_json("status", self.config, code=None)["result"]["standing"]["versions"], {"supported": 1})
+            self.cli("watch", self.config, "--full", code=None)
+
     def test_an_arabic_quotation(self):
         item = self.item("14 يوم")
         self.stored(self.answer(item, "supported", ("rules/rules.md", "Customers can return a product within 14 days.", 3), reason="تقول القواعد 14 يومًا."))

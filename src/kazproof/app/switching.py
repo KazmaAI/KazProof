@@ -56,7 +56,7 @@ def _differences(store: Store, on: bool) -> Iterator[r.Record]:
             continue
         if not on and (mark := extra.get(judged.MARKED)):
             yield replace(item, **unmarked(item, plain(mark)))
-        elif on and judged.MARKED not in extra and item.status == "open" and item.rev > 1:
+        elif on and judged.MARKED not in extra and item.status == "open" and item.rev > 1 and not judged.by_person(item, map(store.get, item.decisions)):
             before = next((x for x in reversed(store.history(item.id)) if judged.MARKED in (x.extra or {})), None)
             if before is not None and plain(extra["members"]) == plain(before.extra[judged.MARKED]["members"]):
                 yield replace(item, status=before.status, reason=before.reason, severity=before.severity, owner=before.owner, suggested_fix=before.suggested_fix, extra={**plain(extra), judged.MARKED: plain(before.extra[judged.MARKED])})

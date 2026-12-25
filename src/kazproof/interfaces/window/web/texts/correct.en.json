@@ -283,6 +283,7 @@
  "correct.finding.accepted": "Accepted as it is",
  "correct.finding.withdrawn": "Withdrawn",
  "correct.finding.deferred": "Postponed",
+ "correct.finding.uncompared": "No longer compared",
  "correct.cause.candidate": "Not confirmed",
  "correct.cause.confirmed": "Confirmed",
  "correct.cause.disputed": "Disputed",

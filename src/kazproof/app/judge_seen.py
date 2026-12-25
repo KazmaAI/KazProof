@@ -13,6 +13,7 @@ from ..domain.errors import InvalidInput
 from ..domain.wire import plain
 from ..evidence import judged
 from ..evidence.links import PAIRED, decisions
+from ..evidence.points import said_of
 from ..extract.text import squash
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
@@ -90,13 +91,13 @@ class Reader:
         found = self.store.find(r.make_id("finding", head.id))
         waits = found is not None and found.status == "open"
         person = {"by": head.actor, "verdict": head.verdict, "reason": head.reason, "at": head.decided_at} if head.basis == "reviewed" else self._confirmed(found)
-        return self._row(head.id, found.id if found is not None and found.status not in r.CLOSED else head.id, place, verdict=said.verdict, reason=said.reason, agent=said.actor, at=said.decided_at, extra=extra, proof=said.citations, parts=said.breakdown or (), rules=judged.before(self.store, said), person=person, ok="" if person else "confirm" if waits else said.verdict if said.verdict in SAYS else "", seen=(head.ref, *([found.ref] if found is not None else [])))
+        return self._row(head.id, found.id if found is not None and found.status not in r.IDLE else head.id, place, verdict=said.verdict, reason=said.reason, agent=said.actor, at=said.decided_at, extra=extra, proof=said.citations, parts=said.breakdown or (), rules=judged.before(self.store, said), person=person, ok="" if person else "confirm" if waits else said.verdict if said.verdict in SAYS else "", seen=(head.ref, *([found.ref] if found is not None else [])))
 
     def _confirmed(self, found: r.Finding | None) -> dict[str, Any] | None:
         """Whoever confirmed the finding agreed with the judge."""
-        if found is None or found.status in ("open", *r.CLOSED):
+        if found is None or found.status in ("open", *r.IDLE):
             return None
-        first = next((x for x in self.store.history(found.id) if x.status not in ("open", *r.CLOSED)), found)
+        first = next((x for x in self.store.history(found.id) if x.status not in ("open", *r.IDLE)), found)
         actor, at, _, reason = self.store.event_of(first.ref)
         return {"by": actor, "verdict": "", "reason": reason, "at": at}
 
@@ -106,7 +107,8 @@ class Reader:
         if not mark:
             return None
         place = self.store.get(r.split_ref(self.store.get(mark["decision"]).occurrence)[0])
-        person = self._confirmed(item) if item.status not in ("withdrawn", "closed") else None
+        said = [x for ident, keys in item.extra["members"].items() for k, x in said_of(self.store.get(ident)).items() if k in keys]
+        person = {k: said[0][k] for k in ("by", "verdict", "reason", "at") if k in said[0]} | {"by": said[0]["actor"]} if said else self._confirmed(item) if item.status not in ("withdrawn", "closed") else None
         return self._row(item.id, item.id, place, verdict=mark["verdict"], reason=mark["reason"], agent=mark["by"], at=mark.get("at"), extra=mark, proof=mark["proof"], rules={"says": "different", "why": item.actual or ""}, text=item.title, person=person, ok="confirm" if item.status == "open" and not person else "", seen=(item.ref,))
 
     def comparison(self, head: r.Comparison) -> dict[str, Any] | None:

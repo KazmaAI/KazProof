@@ -10,12 +10,12 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.wire import plain
-from ..evidence.assess import SEVERITIES, Assessment, answer, decision_id
+from ..evidence.assess import APART, SEVERITIES, Assessment, answer, decision_id
 from ..evidence.authority import responsible
 from ..evidence.comparisons import IMPACT
 from ..evidence import judged
 from ..evidence.links import PAIRED, SITE_PAGE, TRANSLATED, WITHDRAWN
-from ..evidence.points import Point, key, points_of
+from ..evidence.points import Point, granted, key, points_of, said_of, standing
 from ..extract.quantities import facts
 from ..review import causes
 from ..storage.store import Store
@@ -127,13 +127,18 @@ def beside(store: Store, item: Assessment) -> Iterator[Assessment]:
             yield Assessment(item.occurrence, item.claim, question, decision, "fresh", records=[store.get(e) for e in decision.evidence])
 
 
+def _without(decision: r.Decision) -> str:
+    """What a finding becomes when nothing is compared any more. If both pages are still there, nobody corrected anything."""
+    return "uncompared" if (decision.extra or {}).get(APART) else "awaiting_verification"
+
+
 def finding_for(store: Store, item: Assessment) -> r.Finding | None:
     """Open, reopen or move a finding with its decision. A correction never closes it here."""
     decision = item.decision
     ident = r.make_id("finding", decision.id)
     found = store.find(ident)
     extra = plain(item.claim.extra) if item.claim.extra else {}
-    waits = found is not None and found.status not in (*r.CLOSED, "awaiting_verification")
+    waits = found is not None and found.status not in (*r.IDLE, "awaiting_verification")
     if found is not None and found.status == "open" and (over := _never(decision) or _overruled(store, decision)) and item.state != "gone":
         return replace(found, status="withdrawn", reason=over, extra={**(plain(found.extra) or {}), "key": decision.dependency_key})
     if waits and (item.state == "gone" or decision.verdict not in WRONG and decision.method not in judged.SPOKEN) and (kept := _same_product(store, item, found)):
@@ -144,7 +149,7 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
             return replace(found, status="awaiting_verification", reason=item.reasons[0], extra={"key": "gone", **_kept(found)})
         return None
     if decision.method == WITHDRAWN and waits:
-        return replace(found, status="awaiting_verification", reason=decision.reason, extra={"key": decision.dependency_key, **_kept(found)})
+        return replace(found, status=_without(decision), reason=decision.reason, extra={"key": decision.dependency_key, **_kept(found)})
     if found is None and item.occurrence.status == "missing" and decision.method not in judged.SPOKEN:
         return None  # Nobody has found this statement on a page yet, so nothing there can be corrected. Its place is an open question.
     if decision.verdict in WRONG:
@@ -163,7 +168,7 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
                       extra={"key": decision.dependency_key, **({"rated": judged.ROLE} if rated else {}), **({"product": _product(store, item)} if duty else {}), **_kept(found)})
         if found is None:
             return r.Finding(id=ident, rev=1, project=store.project, decisions=(decision.id,), status="open", **fields)
-        reopened = found.status in (*r.CLOSED, "awaiting_verification")
+        reopened = found.status in (*r.IDLE, "awaiting_verification")
         keep = {k: getattr(found, k) for k in ("severity", "impact")} if (not reopened or found.severity != "Medium") and not rated and "rated" not in (found.extra or {}) else {}
         return replace(found, status="open" if reopened else found.status, reason="The evidence contradicts the statement again." if reopened else "" if _noted(found) else found.reason,
                        **{**fields, **keep, **_said(found)})
@@ -289,11 +294,11 @@ def _observed(item: Assessment) -> Mapping[str, Any] | None:
 
 
 def _points(item: Assessment) -> list[Point]:
-    """What the decision holds against the page. A person can decide that all of it is right."""
+    """What the decision holds against the page. A person can decide that all of it is right, or one difference."""
     observed = _observed(item)
     if observed is None or item.decision.verdict not in WRONG:
         return []
-    return [p for p in points_of(observed) if not p.open]
+    return [p for p in standing(points_of(observed), said_of(item.decision)) if not p.open]
 
 
 def _ident(item: Assessment, name: str, point: Point) -> str:
@@ -310,7 +315,7 @@ def _joined(store: Store, found: r.Finding | None, item: Assessment, name: str, 
     first = min(points, key=lambda p: SEVERITIES.index(p.severity))
     keys = sorted({key(p)[:16] for p in points})
     members = (_members(found) or {}) if found else {}
-    if found is not None and found.status == "awaiting_verification":
+    if found is not None and found.status in ("awaiting_verification", "uncompared"):
         members = {}  # What the pages had before was gone, so only what is there now counts.
     fresh = not set(keys) <= set(members.get(item.decision.id, ()))
     members[item.decision.id] = keys
@@ -323,7 +328,11 @@ def _joined(store: Store, found: r.Finding | None, item: Assessment, name: str, 
     method = item.occurrence.method
     extra = {method: name, "difference": first.kind, "cause": first.cause, "severity": derived, "shows": shows, "members": dict(sorted(members.items())), **({"deciding": plain(found.extra)["deciding"]} if found and "deciding" in (found.extra or {}) else {}), **_kept(found)}
     if found is not None and (mark := plain((found.extra or {}).get(judged.MARKED))) is not None:
-        if _stands(mark, item, extra["members"]):
+        if keys and all(k in (said := said_of(item.decision)) for k in keys):  # A person spoke of it, and wins over the judge.
+            extra[judged.MARKED] = mark
+            if found.status == "withdrawn" and mark["verdict"] in ("same", "unrelated"):
+                return replace(found, status="open", reason=said[keys[0]]["reason"], extra=extra, **common)
+        elif _stands(mark, item, extra["members"]):
             extra[judged.MARKED] = mark
             if found.status in ("open", "withdrawn"):
                 return replace(found, extra=extra, **common)
@@ -332,7 +341,7 @@ def _joined(store: Store, found: r.Finding | None, item: Assessment, name: str, 
     if found is None:
         return r.Finding(id=_ident(item, name, first), rev=1, project=store.project, type=f"{TYPE[method]}/{first.kind}", severity=derived, owner=item.decision.decision_owner or TYPE[method],
                          impact=IMPACT[method].get(first.kind, IMPACT[method][""]), status="open", extra=extra, **common)
-    again = found.status in ("closed", "awaiting_verification")
+    again = found.status in ("closed", "awaiting_verification", "uncompared")
     wider = found.status in ("accepted", "withdrawn") and fresh
     changed = {"status": "open", "reason": "The page has the same difference again." if again else f"The difference that was {found.status} now also concerns {item.occurrence.path}."} if again or wider else {}
     return replace(found, severity=_said(found).get("severity", derived), extra=extra, **common, **changed)
@@ -373,10 +382,12 @@ def _left(store: Store, found: r.Finding, item: Assessment) -> r.Finding:
             if told := _words(store, extra["shows"], members[extra["shows"]]):
                 words = dict(title=told[:300], actual=told)
         return replace(found, decisions=tuple(sorted(members)), extra=extra, **words)
-    if found.status in (*r.CLOSED, "awaiting_verification"):
+    if found.status in (*r.IDLE, "awaiting_verification"):
         return found
-    reason = item.decision.reason if item.decision.method == WITHDRAWN else "A person decided that the page is right." if item.decision.method == "review" else f"Judged by AI: the page is right. {item.decision.reason}" if item.decision.method == judged.METHOD else "The page no longer has this difference."
-    return replace(found, status="awaiting_verification", reason=reason)
+    said, keys = said_of(item.decision), (_members(found) or {}).get(item.decision.id, ())
+    right = granted(said, keys)
+    reason = item.decision.reason if item.decision.method == WITHDRAWN else "A person decided that the page is right." if item.decision.method == "review" or right else f"Judged by AI: the page is right. {item.decision.reason}" if item.decision.method == judged.METHOD else "The page no longer has this difference."
+    return replace(found, status=_without(item.decision) if item.decision.method == WITHDRAWN else "awaiting_verification", reason=reason)
 
 
 def _blind(item: Assessment, found: r.Finding) -> bool:

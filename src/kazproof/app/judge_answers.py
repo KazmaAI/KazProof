@@ -15,6 +15,7 @@ from ..domain.wire import digest, plain, utc_text
 from ..evidence import judged
 from ..evidence.assess import Assessment, Assessor, decision_id
 from ..evidence.links import PAIRED
+from ..evidence.points import said_of
 from ..evidence.resolve import Hit, cut, quotes
 from ..evidence.view import View
 from ..extract.text import squash
@@ -622,19 +623,11 @@ class Writer:
     def _page(self, change: Change, worker: Assessor, ident: str) -> None:
         """A page whose differences are all judged is judged as well."""
         store, old = self.store, self.store.get(ident)
-        found = [f for f in store.referrers(ident, kind="finding", role="decisions") if (f.extra or {}).get("members")]
-        marks = [(f.extra or {}).get(judged.MARKED) for f in found]
-        if old.basis == "reviewed" or not found or not all(m or f.status in r.CLOSED for m, f in zip(marks, found)):
+        if old.basis == "reviewed":
             return
         item = next((x for x in worker.assess(r.split_ref(old.occurrence)[0]) if x.question == old.question), None)
-        if item is None or any(p.verdict == "insufficient" for p in (old.breakdown or ())):
+        if item is None or (decision := judged.summed(store, item, old, said_of(old), self.now, self.agent)) is None:
             return
-        wrong = [m for m in marks if m and m["verdict"] in ("different", "insufficient")]
-        verdict = "contradicted" if wrong else "supported"
-        reason = ". ".join(dict.fromkeys(m["reason"].rstrip(".") for m in (wrong or [m for m in marks if m])))[:2000] + "."
-        before = {"says": old.verdict, "by": judged.who(old)} if old.basis != judged.BASIS else plain((old.extra or {}).get("rules"))
-        decision = replace(old, rev=old.rev + 1, occurrence=item.occurrence.ref, verdict=verdict, reason=reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE, actor=self.agent, decided_at=self.now, dependency_key=item.key, breakdown=(),
-                           evidence=tuple(e.ref for e in item.records if e.kind == "evidence"), citations=tuple(dict.fromkeys(x for m in marks if m for x in m["proof"])), extra={"rules": before, "change": "none", "differences": [f.id for f in found]}, decision_owner=None)
         for one in item.records:
             if one.kind == "evidence":
                 change.save(one)

@@ -170,7 +170,7 @@ def keep(store: Store, project: Project, moment: str, *, reason: str = "", actor
     record = r.Baseline(id=ident, rev=1, project=store.project, label="audit", manifest=manifest, engine=basis["engine"],
                         snapshots=tuple(sorted(i for i in basis["snapshots"].values() if i)), policy=basis["policy"],
                         created_at=utc_text(store.clock()), parent=parent.id if parent else None, reason=reason,
-                        open_findings=sum(n for k, n in state["findings"].items() if k not in r.CLOSED), frozen_by=actor,
+                        open_findings=sum(n for k, n in state["findings"].items() if k not in r.IDLE), frozen_by=actor,
                         unknowns=state["verdicts"].get("insufficient", 0) + state["verdicts"].get("partial", 0) + state["unlinked"] + state["agreeing"],
                         judged=judged.verdicts(store))
     with store.change("baseline", actor=actor, reason=reason or "Froze the audit state") as change:

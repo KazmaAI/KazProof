@@ -384,7 +384,20 @@ reason = "Only for the support team"
 
 `kazproof settings pairs CONFIG --json` returns `now` (what the file covers), `found` (what the names tell besides, or null), `orders` (how many pages have a counterpart by their names with each language as the main one) and `first` (the language with which more of them have one than now, or an empty text). `now` and `found` have `languages`, one row for each further language with `originals`, `pages`, `paired`, `without`, `alone`, and examples in `lacking` and `extra`, and `rows`, one for each entry and language with `examples`. `found` also has the entries in `translations`, and in `edits` the changes as `settings change --edit` takes them. With `--edit` a change is only measured: `tried` has the same fields, and its `edits` also hold the patterns that let a source read the versions in their language. `kazproof new --json` has the same under `pairs`, and in `old` the folders whose names say that their documents are old or unfinished, with `source`, `folder` and the number of `documents`, which is 0 if there was no time to look into it. `kazproof settings languages CONFIG --json` has `languages`, `orders` and `first`, and in `misread` each document that was read in the wrong language, with `read` and with `next`, the language of the next check. With `--read` or `--main` it has the `edits` too.
 
-A difference in `kazproof translations --json` has `settles` if a document that decides was compared with one of the two passages and speaks of what differs: a sentence that names the page to correct. `kazproof review show --json` has the same for a finding between two languages in `deciding`: `original` and `version` are `fits`, `differs` or empty, `right` is `original`, `version`, `neither` or empty, and `governing` names the places that decide.
+A difference in `kazproof translations --json` has `settles` if a document that decides was compared with one of the two passages and speaks of what differs: a sentence that names the page to correct. `kazproof review show --json` has the same for a finding between two languages in `deciding`: `original` and `version` are `fits`, `differs` or empty, `right` is `original`, `version`, `neither` or empty, and `governing` names the places that decide. `right` is only filled if both pages state what differs: each its own value, or each the opposite of the other. If one page only seems to lack a value, or if a word tells the difference, `right` is empty and the sentence says to look at both pages. A governing row with several values of the same kind decides nothing.
+
+A point of `translations` with `open` is a question. `opposed` is true if both texts say something about it, each the opposite. `part` tells several differences of the same two sentences apart, so each one is its own finding. A point of the kind `added` has no `text`, because nothing stands in the original, and `shown` has the words of the version. These questions have a fixed form:
+
+| Kind | Question |
+| --- | --- |
+| `value` | A number in words that nothing stands for, a date that can be read in two ways, and times in two time zones, which are never converted |
+| `missing` | Sentences of both sides at the same place that could not be matched, as one point with both texts, and a sentence that its neighbour can say as well |
+| `meaning`, `scope` | A word that only one side has, while the other side has words that nobody could explain. They are worded `may differ` |
+| `unread` | Passages with at least five words on each side that share none or hardly any. Their numbers, denials and conditions were compared, and their words were not |
+
+`says` of a version without a difference tells how many passages have the same figures, denials and conditions. Whether every word was translated well is nothing that a rule can say. A version is not compared if one of the two files has no text.
+
+`kazproof review decide CONFIG FINDING` answers for the differences of this finding only. `extra.points` of the decision about the two pages keeps each answer by the first 16 characters of the key of its difference, with `verdict`, `actor`, `reason` and `at`. A difference that was answered with `supported` no longer counts. The pages differ until none is left, and the answer holds as long as the difference is the same. An answer that names the decision or the two pages counts for all differences at once, and `settles` in the result says how many.
 
 `[[translations.exceptions]]` has an `id`, a `reason` and at least one of `headings`, `texts` and `kinds`. `pages` and `languages` limit it further. The kinds are the last part of the type of a finding, such as `section` in `translation/section`. An exception that covers nothing is reported.
 
@@ -1129,7 +1142,7 @@ The CSV files are flat extracts in UTF-8 with a byte order mark. `findings.csv` 
 
 | Property | Content |
 | --- | --- |
-| `results` | One for each finding that is not closed or withdrawn, with every place under `locations` and the evidence under `relatedLocations`. An accepted finding has a `suppression` |
+| `results` | One for each finding that is not closed or withdrawn, with every place under `locations` and the evidence under `relatedLocations`. An accepted finding and one that is no longer compared have a `suppression` |
 | `level` | `error` for Critical and High, `warning` for Medium, `note` for Low |
 | `artifactLocation` | The path inside of the source, and as `uriBaseId` the name of the source. Where that source lies is not written, only described |
 | `partialFingerprints` | `kazproofFinding/v1` is the ID of the finding. It stays the same as long as the finding does |

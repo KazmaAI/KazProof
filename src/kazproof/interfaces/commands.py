@@ -373,7 +373,7 @@ def register(commands) -> None:
                                           seen=a.seen, state_dir=a.state_dir, actor=a.actor))
     _allows(cmd)
     _seen(cmd)
-    cmd.add_argument("id", help="claim, occurrence or decision")
+    cmd.add_argument("id", help="claim, occurrence, decision or finding. A finding about two pages answers for its difference only")
     cmd.add_argument("--verdict", required=True, choices=["supported", "contradicted", "insufficient", "conflict", "partial", "no_claim"], help="what the evidence says about the statement. no_claim: nothing in it can be right or wrong")
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
     cmd.add_argument("--question", choices=["behavior", "obligation", "publication", "measurement", "translation"], help="which question is answered, needed if several are open")

@@ -69,7 +69,7 @@ def queue(store: Store, *, judged_too: bool = False) -> list[Wait]:
     packets = {i.partition("@")[0]: p.reason for found in waiting(store).values() for p in found for i in p.items if i.startswith("decision:")}
     current = decisions(store)
     for d in current:
-        if d.basis == "reviewed" or d.basis != judged.BASIS and d.verdict in WRONG and (found := store.find(r.make_id("finding", d.id))) is not None and found.status not in ("open", "awaiting_verification", "closed", "withdrawn"):
+        if d.basis == "reviewed" or d.basis != judged.BASIS and d.verdict in WRONG and (found := store.find(r.make_id("finding", d.id))) is not None and found.status not in ("open", "awaiting_verification", "closed", "withdrawn", "uncompared"):
             settled.add(r.split_ref(d.occurrence)[0])  # Somebody decided about the statement, or confirmed what a rule had found. After a correction, the judge looks at the new words.
     for d in current:
         ident = r.split_ref(d.occurrence)[0]
@@ -123,6 +123,8 @@ def queue(store: Store, *, judged_too: bool = False) -> list[Wait]:
         members, mark = (f.extra or {}).get("members"), judged.MARKED in (f.extra or {})
         if f.origin is not None or not members or mark and not judged_too or not mark and f.status != "open":
             continue
+        if judged.by_person(f, map(store.get, f.decisions)):
+            continue  # A person spoke of this difference, whatever else the pages say differently.
         place = r.split_ref(store.get(f.extra.get("shows") or next(iter(members))).occurrence)[0]
         if place in places and place not in settled:
             result[f.id] = Wait(f.id, "pair", "languages", place, finding=f, grade=r.SEVERITIES.index(f.severity))

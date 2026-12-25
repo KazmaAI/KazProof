@@ -403,6 +403,12 @@ class AgreementTests(unittest.TestCase):
         other = one("Posters are kept for 40 days.", path="b.md")
         self.assertEqual(self.kind([*rules, other], "Posters are kept for 5 weeks."), "unclear")
 
+    def test_two_counted_things_name_what_a_sentence_is_about(self):
+        """Nothing else stands in it. One of them alone is not enough, because five users can mean many things."""
+        for text, expected in (("One file can have up to 20,000 rows.", "conflict"), ("One file can have up to twenty thousand rows.", "conflict"), ("One file can have up to 10,000 rows.", "same"), ("One team can have up to 20,000 rows.", "none")):
+            with self.subTest(text):
+                self.assertEqual(self.kind([one("One file can have up to 10,000 rows.")], text), expected)
+
     def test_rhythms_orders_and_last_days(self):
         for governing, text, expected in (
                 ("The evacuation is practised twice a year.", "We practise the evacuation once a year.", "conflict"),

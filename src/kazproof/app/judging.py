@@ -192,7 +192,7 @@ def tally(store: Store, project: Project) -> dict[str, Any]:
     waits = {i for w in found for i in [w.id, *(d.id for d in w.decisions)]}
     fresh = [d for d in mine if d.id not in waits]
     single = [d for d in fresh if "differences" not in (d.extra or {})]  # A whole page only sums up what was said about its differences.
-    marked = [f for f in store.heads("finding") if judged.MARKED in (f.extra or {})]
+    marked = [f for f in store.heads("finding") if judged.MARKED in (f.extra or {}) and not judged.by_person(f, map(store.get, f.decisions))]
     answered = [c for c in store.heads("comparison") if c.role == judged.ROLE]
     by: Counter[str] = Counter([*(d.actor for d in single), *(f.extra[judged.MARKED]["by"] for f in marked), *(c.actor for c in answered if not any(c.id in ((d.extra or {}).get("comparisons") or ()) for d in fresh))])
     overruled = []

@@ -57,6 +57,7 @@
  "results.incomplete.open.of": "Of these, findings: {findings}, differences: {differences}, other questions: {questions}",
  "results.incomplete.correct": "Confirmed, now in the corrections: {count}",
  "results.incomplete.corrected": "Corrected, not verified: {count}",
+ "results.incomplete.uncompared": "No longer compared: {count}",
  "results.incomplete.agreeing": "Seem to say the same as a document that decides, not confirmed: {count}",
  "results.incomplete.unlinked": "Statements without any evidence: {count}",
  "results.incomplete.stated": "Of these, with a number, a denial or a duty: {count}. Look at them. KazProof compares numbers, denials and conditions, and does not understand every wording.",

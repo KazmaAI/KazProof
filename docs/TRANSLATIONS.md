@@ -193,7 +193,7 @@ Changed
 Direct effects: 1 of 1 rechecked answer
 now supported  High  help/ar/members.md says the same in Arabic as help/en/members.md
     help/ar/members.md  ar
-  translation: contradicted → supported. help/en/members.md: the Arabic version says the same, 6 of 6 passages were compared.
+  translation: contradicted → supported. help/en/members.md: 6 of 6 passages have the same figures, denials and conditions in the Arabic version.
   because of help/ar/members.md
 Standing: 4 translations different, 1 translation not compared completely, 2 translations as the original, 0 statements waiting for a person, 9 open findings (translation 9, 3 to verify)
 ```
@@ -218,10 +218,14 @@ The findings wait for a verification now. A corrected version never closes a fin
 
 Sections and sentences may stand in another order, and sentences may be joined or split. None of this is a difference.
 
+A sentence is only called missing if nothing at its place can be its counterpart. If sentences are left on both sides, they are one question with both texts. In the same way `Only administrators` is a sure difference beside `all users`, but a question beside a sentence with words that KazProof does not know. Such questions are worded `may differ` or `could not be compared`, and nobody is blamed for them.
+
 ## What it cannot see
 
 - Wrong words that no rule covers, such as a mistaken technical term. Add important terms to `[[terms]]`, and let a person confirm critical pages.
 - Style, tone and grammar beyond the listed rules.
 - The meaning in languages other than English and Arabic. These versions are never called correct by a rule, and a short extra sentence can go unnoticed. A [vocabulary](FORMATS.md#translations) can be registered for more languages.
-- Text in pictures.
+- Whether two sentences say the same if hardly any of their words is in its vocabulary. It compares their numbers, denials and conditions and names these passages.
+- Text in pictures. A page that is only a picture is not compared.
+- Whether times in two time zones fit. They are named and never converted.
 - Which side is right, as long as no document decides. A difference blames neither page. If the project has a [rule](FORMATS.md#comparisons-between-documents) and `kazproof compare` compared one of the two passages with a document that governs, `translations`, `next` and the window name the page to correct and that document. If the original is wrong, the finding belongs to `docs` and not to `translation`.

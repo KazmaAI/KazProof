@@ -202,6 +202,7 @@ _PATTERNS: tuple[tuple[str, str, tuple[Callable[[str], str | None], ...]], ...] 
     (r"Correct both pages\. Neither says the same as (.+), which decides\.", "صحّح الصفحتين. كلتاهما لا تقول ما يقوله المرجع {}.", (_same,)),
     (r"Correct (.+?)\. (\S.*?) says the same as (.+), which decides\.", "صحّح {}. أما {} فتقول ما يقوله المرجع {}.", (_same,) * 3),
     (r"(\S.*?) does not say the same as (.+), which decides\. Look at both pages\.", "لا تقول {} ما يقوله المرجع {}. اطّلع على الصفحتين.", (_same,) * 2),
+    (r"(\S.*?) says the same as (.+), which decides\. Look at both pages\.", "تقول {} ما يقوله المرجع {}. اطّلع على الصفحتين.", (_same,) * 2),
     (r"Correct the site so that readers get what was written, publish it and capture it\.", "صحّح الموقع حتى يصل إلى القرّاء ما كُتب، ثم انشره واطلب قراءته من جديد.", ()),
     (r"The site (\S+) shows earlier texts", "يعرض الموقع {} نصوصًا سابقة", (_same,)),
     (r"The written pages changed and the site was not published again\.", "تغيّرت الصفحات المكتوبة ولم يُنشر الموقع من جديد.", ()),

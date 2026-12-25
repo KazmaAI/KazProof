@@ -17,6 +17,7 @@ from ..domain.wire import plain, utc_text
 from ..evidence.assess import Assessment, Assessor
 from ..evidence import judged
 from ..evidence.links import DERIVED, PAIRED, TRANSLATED, linked
+from ..evidence.points import written
 from ..extract.regions import PROSE
 from ..extract.text import squash
 from ..project import Project, load_project
@@ -182,7 +183,8 @@ class Desk:
         """The differences of two whole pages. A finding names those that it is about."""
         points = [(e, p) for e, p in searching.named(found, piece.record if piece.kind == "finding" else None, piece.decision.id if piece.decision else "")]
         if points:
-            piece.more["points"] = [{"kind": p.kind, "severity": p.severity, "told": p.told, "written": p.text, "shown": p.shown, "line": p.line, "shown_line": p.shown_line, **self._spots(piece.place, e, p), "heading": list(p.heading), "open": p.open} for e, p in points[:DIFFERENCES]]
+            piece.more["settles"] = len(points) if piece.kind != "finding" else 1
+            piece.more["points"] = [{"kind": p.kind, "severity": p.severity, "told": p.told, "written": written(p), "shown": p.shown, "line": p.line, "shown_line": p.shown_line, **self._spots(piece.place, e, p), "heading": list(p.heading), "open": p.open} for e, p in points[:DIFFERENCES]]
 
     def finding(self, item: r.Finding) -> Piece:
         answers = [self.store.get(d) for d in item.decisions]
@@ -331,6 +333,9 @@ class Desk:
         if piece.asked is None:
             raise InvalidInput(f"{piece.place.id} has no evidence for {piece.question}")
         reviewing.there([piece.asked])
+        if piece.kind == "finding" and reviewing.about(piece.record):
+            reviewing.asked(self.store, self.worker, piece.record)
+            return
         reviewing.answered(self.store, piece.asked, verdict, "-", self.actor, utc_text(self.store.clock()))
 
     def answers(self, piece: Piece) -> tuple[list[str], dict[str, str]]:
@@ -365,7 +370,7 @@ class Desk:
         return [x for _, x in steps[:STEPS]]
 
 
-def _sure(piece: Piece) -> str:
+def _sure(store: Store, piece: Piece) -> str:
     """Whether a rule, a person or an earlier audit said this, or nobody."""
     if piece.kind == "comparison":
         if piece.record.role == judged.ROLE:
@@ -374,7 +379,7 @@ def _sure(piece: Piece) -> str:
     if piece.decision is None or piece.state == "waiting" and piece.kind != "finding":
         return "open"
     if judged.MARKED in (getattr(piece.record, "extra", None) or {}):
-        return "ai"
+        return "person" if judged.by_person(piece.record, map(store.get, piece.record.decisions)) else "ai"
     return {"reviewed": "person", "imported": "earlier", "judged": "ai"}.get(piece.decision.basis, "rule")
 
 
@@ -428,7 +433,7 @@ def show(config: Path, ident: str, *, actor: str = "operator", state_dir: Path |
         changed = upcoming.outdated(store, project, basis) if basis else [{"source": "", "subject": "evaluation", "reason": "missing", "detail": "nothing was evaluated yet, run kazproof audit"}]
         # A date for an exception has to lie after now and after the time for which was evaluated.
         after = max(datetime.fromisoformat(x) for x in (utc_text(clock()), basis["moment"] if basis else moment)) + timedelta(days=1)
-        result = {"id": piece.place.id if piece.record.kind == "claim" else piece.record.id, "kind": piece.kind, "state": piece.state, "status": piece.status, "question": piece.question, "reason": piece.reason, "sure": _sure(piece),
+        result = {"id": piece.place.id if piece.record.kind == "claim" else piece.record.id, "kind": piece.kind, "state": piece.state, "status": piece.status, "question": piece.question, "reason": piece.reason, "sure": _sure(store, piece),
                   "method": piece.decision.method if piece.decision else None, "verdict": piece.decision.verdict if piece.decision else None, "decided": {"by": piece.decision.actor, "at": piece.decision.decided_at, "reason": piece.decision.reason, "until": piece.decision.expires_at} if piece.decision and piece.decision.basis != "verified" else None,
                   "who": _who(store, piece, project.judge), "judged": judge_seen.Reader(store).about(piece.record, piece.decision), "judge": _verdict(store, piece), "doubted": piece.kind == "finding" and judged.doubted(piece.record, [store.get(d) for d in piece.record.decisions], project.judge), "decision": piece.decision.id if piece.decision else None, "place": piece.place.id, "claim": claim.id, "stated": {"modality": claim.modality, "disposition": claim.disposition, "polarity": claim.polarity, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions)},
                   "relation": None, "sides": piece.sides, "differences": [], "points": [], "newer": [], "together": 1, **piece.more, **_suggested(desk, piece),

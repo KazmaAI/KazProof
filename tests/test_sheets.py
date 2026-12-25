@@ -218,7 +218,7 @@ class SarifTests(unittest.TestCase):
                 self.assertEqual([(x["physicalLocation"]["artifactLocation"]["uriBaseId"], unquote(x["physicalLocation"]["artifactLocation"]["uri"]), x["physicalLocation"]["region"]["startLine"]) for x in result["locations"]],
                                  [(s.source, s.path, s.start_line) for s in spots])
                 self.assertEqual(result["level"], {"Critical": "error", "High": "error", "Medium": "warning", "Low": "note"}[item.severity])
-                self.assertEqual("suppressions" in result, item.status == "accepted")
+                self.assertEqual("suppressions" in result, item.status in ("accepted", "uncompared"))
                 self.assertEqual("baselineState" in result, report.since is not None)
                 self.assertEqual(result["partialFingerprints"], {"kazproofFinding/v1": item.id})
             self.assertEqual(run["invocations"][0].get("toolExecutionNotifications") is None, report.complete)

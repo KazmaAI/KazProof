@@ -669,7 +669,8 @@ def _same_thing(governing: Passage, other: Passage, beyond: Iterable[str]) -> bo
     """Whether both name the same thing, and the page nothing else. `We keep each of them for 35 days` names none, whatever its heading is about, and `the pharmacy across the street` is no part of the clinic."""
     if other.named & frozenset(beyond) or other.refers or other.form != "cell" and not other.named and not _days(other) and not any(f.unit and f.family.startswith("count:") for f in other.values):  # `You pay 25 dollars` for what?
         return False
-    return bool((other.named | other.around) & (governing.named | governing.around) or _days(other) & _days(governing))
+    counted = [{f.family for f in p.values if f.unit and f.family.startswith("count:")} for p in (governing, other)]  # `One file can have up to 10,000 rows` names nothing but what it counts.
+    return bool((other.named | other.around) & (governing.named | governing.around) or _days(other) & _days(governing) or len(counted[0] & counted[1]) > 1)
 
 
 def _short_of(governing: Passage, other: Passage) -> bool:
