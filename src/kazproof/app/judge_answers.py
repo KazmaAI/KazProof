@@ -26,7 +26,7 @@ from .auditing import assessor, evaluated, inputs, keep as keep_finding, waiting
 from .capture import current_view
 from .findings import WRONG, beside, findings_for
 from .judge_package import Package
-from .judge_queue import ACROSS, Maker, Wait, page_of, queue
+from .judge_queue import ACROSS, OPEN, Maker, Wait, page_of, queue
 from .judge_reading import Given
 from .judge_sheets import Book, Sheet, displayed
 
@@ -594,30 +594,34 @@ class Writer:
         """Each statement of a contradiction shows the others, for a person, because nobody can say from a rule which one is right."""
         store, answers = self.store, []
         by: dict[str, list[judge_across.Conflict]] = {}
+        same: dict[str, str] = {}  # sentences that say the same as one of these on the page in another language
         for x in conflicts:
-            for o in x.places:
-                by.setdefault(o.id, []).append(x)
+            sides = judge_across.sides(store, x.places, self.project.languages)
+            same |= {i: lead for lead, beside_ in sides.items() for i in beside_}
+            for lead in sides:
+                by.setdefault(lead, []).append(replace(x, places=tuple(o for o in x.places if o.id not in sides[lead])))
+        same = {i: lead for i, lead in same.items() if i not in by}
         for ident, found in by.items():
             wait = every[ident]
-            mine = [d for d in wait.decisions if d.basis == judged.BASIS and d.verdict in ("insufficient", "conflict")]
+            mine = [d for d in wait.decisions if d.basis == judged.BASIS and d.verdict in (*OPEN, "conflict")]
             old = next((d for d in mine if d.verdict == "conflict"), None)
             others = list(dict.fromkeys([*(((old.extra or {}).get(ACROSS) or {}).get("with", ()) if old else ()), *(o.id for x in found for o in x.places if o.id != ident)]))
             others = [i for i in others if (o := store.find(i)) is not None and o.state != "removed"]
             severity = min((x.severity for x in found), key=r.SEVERITIES.index)
             proofs = tuple(Proof((page := page_of(o))[0], page[1], text, Hit(0, 0, text, ""), o.locator.line, o.locator.inside, False, i) for i in others for o in [store.get(i)] for text in [store.get(o.claim).text])
-            answers.append(Answer(replace(wait, decisions=mine), "conflict", " ".join(dict.fromkeys([*([old.reason] if old else []), *(x.reason for x in found)]))[:4000], proofs, severity=severity, cause=found[0].cause, across={"with": others, "package": package.name}))
+            answers.append(Answer(replace(wait, decisions=mine), "conflict", " ".join(dict.fromkeys([*([old.reason] if old else []), *(x.reason for x in found)]))[:4000], proofs, severity=severity, cause=found[0].cause, notes=[f"The page in the other language says the same at {_place(store, i)}" for i, lead in same.items() if lead == ident], across={"with": others, "package": package.name}))
         with store.change(OPERATION, actor=self.agent, reason=f"{len(package.shown)} undecided statements compared by {self.agent}") as change:
             plans = [(a, place, question) for a in answers for place, question in self._verdicts(a)]
             named = [self._evidence(change, a, place, question) for a, place, question in plans]
             worker = assessor(store, self.project, self.moment)
             for (a, place, question), selectors in zip(plans, named):
                 self._decide(change, worker, a, place, question, selectors, False)
-            told = f"Compared with {len(package.shown) - 1} other undecided statements. Nothing speaks against it"
-            for ident in rest:
+            told = f"Compared with {len(package.shown) - 1} other statements that nothing decides. None speaks against it"
+            for ident in (*rest, *same):
                 for d in every[ident].decisions if ident in every else ():
-                    if d.basis == judged.BASIS and d.verdict == "insufficient":
-                        extra = plain(d.extra)
-                        change.put(replace(d, rev=d.rev + 1, extra={**extra, "notes": [*extra.get("notes", ()), told], ACROSS: {"with": [], "package": package.name, "by": self.agent, "at": self.now}}))
+                    if d.basis == judged.BASIS and d.verdict in OPEN:
+                        extra, note = plain(d.extra), f"It is part of the contradiction at {_place(store, same[ident])}" if ident in same else told
+                        change.put(replace(d, rev=d.rev + 1, extra={**extra, "notes": [*extra.get("notes", ()), note], ACROSS: {"with": [same[ident]] if ident in same else [], "package": package.name, "by": self.agent, "at": self.now}}))
 
     # Which statements an answer is about -------------------------------------------------------------------------
 
@@ -813,6 +817,11 @@ class Writer:
             if one.kind == "evidence":
                 change.save(one)
         change.put(decision)
+
+
+def _place(store: Store, ident: str) -> str:
+    item = store.get(ident)
+    return "/".join(page_of(item)) + (f":{item.locator.line}" if item.locator.line else f" {item.locator.inside}" if item.locator.inside else "")
 
 
 def found_source(ident: str) -> str:

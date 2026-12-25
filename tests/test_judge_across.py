@@ -75,7 +75,7 @@ class AcrossTests(AcrossCase):
         self.assertIsNone(self.page()["package"])
         kept = self.run_json("judge", "answers", self.config, "--which", "nothing", code=(0, 1, 3))["result"]
         notes = [n for g in kept["groups"] for x in g["shown"] for n in x["notes"]]
-        self.assertEqual(notes, ["Compared with 4 other undecided statements. Nothing speaks against it"] * 3)
+        self.assertEqual(notes, ["Compared with 4 other statements that nothing decides. None speaks against it"] * 3)
 
     def test_an_empty_list_settles_all_of_them(self):
         self.undecide()
@@ -164,6 +164,45 @@ class AcrossTests(AcrossCase):
         self.undecide()
         self.assertIsNone(self.page("--share", "2/2")["package"])
         self.assertEqual(self.page("--share", "1/2")["package"]["questions"], 5)
+
+
+class AdviceTests(AcrossCase):
+    pages = {"start.md": "# Start\n\nKeep the lamp on during the night.\n\nPress the button.\n", "end.md": "# End\n\nSwitch the lamp off before the night.\n"}
+
+    def test_advice_can_contradict_advice(self):
+        for _ in range(2):
+            told = self.page()
+            self.give({"package": told["package"]["name"], "no_claim": re.findall(r"^\[(Q\d+)\]", told["text"], re.M)}, code=0)
+        told = self.page()
+        self.assertEqual(set(self.names(told["text"])), {"Keep the lamp on during the night.", "Switch the lamp off before the night."})  # Three words are no advice that can be wrong.
+        self.give({"package": told["package"]["name"], "wrong": [self.conflict(told, "Keep the lamp", "Switch the lamp")]}, code=0)
+        self.assertEqual(self.run_json("judge", "answers", self.config, code=(0, 1, 3))["result"]["places"], 2)
+
+
+class LanguageTests(AcrossCase):
+    """Two pages that contradict each other, each in two languages."""
+
+    def setUp(self):
+        ProjectCase.setUp(self)
+        self.write("rules/rules.md", "# Rules\n\nA product can be returned within 14 days.\n")
+        for name, en, ar in (("hours", FREE, "يدخل الزوار المتحف يوم الأحد دون تذكرة."), ("visit", PAID, "يحتاج كل زائر إلى تذكرة لدخول المتحف، حتى يوم الأحد.")):
+            self.write(f"guide/{name}.md", f"# {name}\n\n{en}\n")
+            self.write(f"arabic/{name}.md", f"# {name}\n\n{ar}\n")
+        self.configure(source_toml("rules", role="obligation", extra='approval = "approved"'), source_toml("guide"), source_toml("arabic", role="translation", extra='language = "ar"'), rules=rule_toml("shop", "obligation", "all", ["rules"], ["guide", "arabic"]) + self.extra)
+        self.cli("init", self.config)
+        self.again()
+
+    def test_both_languages_of_a_page_are_one_side(self):
+        self.undecide()
+        told = self.page()
+        self.assertEqual(told["package"]["questions"], 4)
+        done = self.give({"package": told["package"]["name"], "wrong": [{"q": ["Q1", "Q2", "Q3", "Q4"], "verdict": "conflict", "reason": "With or without a ticket.", "severity": "High"}]}, code=0)
+        self.assertEqual((done["refused"], done["left"]["total"]), (0, 0))
+        rows = {x["file"]: x for g in self.run_json("judge", "answers", self.config, code=(0, 1, 3))["result"]["groups"] for x in g["shown"]}
+        self.assertEqual({k: sorted(p["place"] for p in v["proof"]) for k, v in rows.items()}, {"guide/hours.md": ["arabic/visit.md:3", "guide/visit.md:3"], "guide/visit.md": ["arabic/hours.md:3", "guide/hours.md:3"]})
+        self.assertEqual(rows["guide/hours.md"]["notes"], ["The page in the other language says the same at arabic/hours.md:3"])
+        notes = [n for g in self.run_json("judge", "answers", self.config, "--which", "nothing", code=(0, 1, 3))["result"]["groups"] for x in g["shown"] for n in x["notes"]]
+        self.assertEqual(sorted(notes), ["It is part of the contradiction at guide/hours.md:3", "It is part of the contradiction at guide/visit.md:3"])
 
 
 class OnePageTests(AcrossCase):

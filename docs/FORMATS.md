@@ -809,7 +809,7 @@ The answer is one object. Any other field is refused.
 
 If a rule had called something a difference between two languages and no entry says `different` about its sentences, that finding is withdrawn. With two other values, `contradicted` and `conflict` confirm it as well.
 
-When no page waits any more, the package with the name `across@` and a digest holds the sentences that nothing decides, from all pages. `questions` is their number, `page` is empty, and `complete` is `false` if some do not stand in it. Its answer has only `package` and `wrong`, with at least two numbers in `q`, `reason`, `severity`, and `cause` if you like. The verdict is always `conflict`. A sentence that a refused entry names is asked again, and so is every sentence if an entry names none. A decision keeps in `extra.across` the `package`, and in `with` the statements that it contradicts.
+When no page waits any more, the package with the name `across@` and a digest holds the sentences that nothing decides, from all pages: those with the verdict `insufficient`, and those with `no_claim` and at least four words, because advice can contradict advice. `questions` is their number, `page` is empty, and `complete` is `false` if some do not stand in it. Its answer has only `package` and `wrong`, with at least two numbers in `q`, `reason`, `severity`, and `cause` if you like. The verdict is always `conflict`. A sentence that a refused entry names is asked again, and so is every sentence if an entry names none. A decision keeps in `extra.across` the `package`, and in `with` the statements that it contradicts.
 
 `--items` returns one object for each question instead, for programs. So does `--limit`.
 

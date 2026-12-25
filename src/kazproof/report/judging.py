@@ -47,7 +47,8 @@ JUDGING = {
     "here the verdict is always conflict, because nothing decides which sentence is right": "الحكم هنا دائمًا \u2066conflict\u2069، لأنه لا شيء يحسم أي الجملتين صحيحة.", "this package has no {path}": "لا توجد في الحزمة جملة بالرقم {0}.",
     "wrong is a list with the sentences that contradict each other. An empty one is an answer as well": "الحقل \u2066wrong\u2069 قائمة بالجمل التي يناقض بعضها بعضًا. والقائمة الفارغة إجابة أيضًا.",
     "{n} compared with {n} others, and nothing speaks against them": "قورنت جمل مع {1} غيرها ولا شيء يناقضها، وعددها: {0}.", "{n} undecided statements compared by {x}": "قارن «{1}» عبارات لا يحسمها شيء، وعددها: {0}.",
-    "Compared with {n} other undecided statements. Nothing speaks against it": "قورنت بعبارات أخرى لا يحسمها شيء، ولا شيء منها يناقضها. عددها: {0}",
+    "Compared with {n} other statements that nothing decides. None speaks against it": "قورنت بعبارات أخرى لا يحسمها شيء، ولا تناقضها أي منها. عددها: {0}", "It is part of the contradiction at {path}": "هي جزء من التناقض المذكور عند {0}",
+    "The page in the other language says the same at {path}": "تقول الصفحة باللغة الأخرى الشيء نفسه عند {0}",
     # Remarks beside an answer that was stored
     "no proof comes from a source that decides, only from pages": "لا يأتي أي دليل من مستند مرجعي، بل من صفحات فقط.", "{quoted} has other spaces or line breaks in {path}. The words are the same": "تختلف المسافات أو فواصل الأسطر في {0} داخل {1}. الكلمات نفسها.",
     "{quoted} stands in line {n} of {path} and not in line {n}. The right line is stored": "يوجد {0} في السطر {1} من {2} وليس في السطر {3}. حُفظ السطر الصحيح.",

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
+import re
 from typing import Any
 
 from ..assist import prose
@@ -24,6 +25,7 @@ from .findings import WRONG
 KINDS = ("contradiction", "pair", "open", "unlinked", "agreement", "across")  # the order in which the judge gets them
 SHOWN, MOST = 15, 50
 ACROSS = "across"  # the ID of the question which undecided statements contradict each other, and in `extra` of a decision that this was asked
+OPEN, WORDS = ("insufficient", "no_claim"), 4  # verdicts that nothing decided. Advice can contradict advice, but a heading cannot, so it needs this many words
 AROUND = 3  # lines before and after a sentence
 PASSAGES, CLOSEST, ALONE = 8, 3, 5  # of one item, the closest places beside those that rules chose, and if they chose none
 LONGEST = 1500  # characters of one passage
@@ -79,21 +81,25 @@ def joined(pairs: Iterable[tuple[tuple[str, str], tuple[str, str]]]) -> dict[tup
     return groups
 
 
+def pages_with_versions(store: Store) -> dict[tuple[str, str], set[tuple[str, str]]]:
+    return joined(x for method in PAIRED for o in store.heads("occurrence", method=method) if o.state != "removed" and (x := compared(store, o)) is not None)
+
+
 def _settled(store: Store, current: Iterable[r.Decision]) -> set[str]:
     """Statements about which a person has spoken: with a decision, or by confirming what a rule had found. After a correction, the judge looks at the new words."""
     return {r.split_ref(d.occurrence)[0] for d in current if d.basis == "reviewed" or d.basis != judged.BASIS and d.verdict in WRONG and (found := store.find(r.make_id("finding", d.id))) is not None and found.status not in ("open", "awaiting_verification", "closed", "withdrawn")}
 
 
 def undecided(store: Store) -> tuple[dict[str, r.Occurrence], set[str]]:
-    """Statements about which the judge found nothing that decides them, also those that contradict each other, and those of them that nobody has compared with the others yet. Both are empty if they all stand on one page."""
+    """Statements that nothing decides, also advice and those that contradict each other, and those of them that nobody has compared with the others yet. Both are empty if they all stand on one page."""
     found, fresh, busy, current = {}, set(), {i.partition("@")[0] for x in waiting(store).values() for p in x for i in p.items}, decisions(store)
     settled = _settled(store, current)
     for d in current:
         done = (d.extra or {}).get(ACROSS)
-        if d.basis != judged.BASIS or d.verdict != "insufficient" and not (d.verdict == "conflict" and done) or d.id in busy:
+        if d.basis != judged.BASIS or d.verdict not in OPEN and not (d.verdict == "conflict" and done) or d.id in busy:
             continue
         place = store.get(r.split_ref(d.occurrence)[0])
-        if place.id in settled:
+        if place.id in settled or d.verdict == "no_claim" and len(re.findall(r"\w+", store.get(place.claim).text)) < WORDS:
             continue
         if place.state == "removed" or place.status != "resolved" or place.method in PAIRED:
             continue
@@ -101,7 +107,7 @@ def undecided(store: Store) -> tuple[dict[str, r.Occurrence], set[str]]:
         if not done:
             fresh.add(place.id)
     if fresh:
-        groups = joined(x for o in store.heads("occurrence") if o.method in PAIRED and o.state != "removed" and (x := compared(store, o)) is not None)
+        groups = pages_with_versions(store)
         if len({min(groups.get(page_of(o), {page_of(o)})) for o in found.values()}) < 2:
             return {}, set()
     return found, fresh

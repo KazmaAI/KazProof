@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from math import log
 from typing import Any
@@ -14,11 +14,11 @@ from ..domain.errors import InvalidInput
 from ..domain.wire import canonical, digest
 from ..storage.store import Store
 from . import judge_texts
-from .judge_queue import ACROSS, page_of, undecided
+from .judge_queue import ACROSS, page_of, pages_with_versions, undecided
 from .judge_reading import CHANGED, names
 from .nearby import numbers
 
-ROOM = 100_000  # characters of all sentences of one request
+ROOM = 120_000  # characters of all sentences of one request
 NEAR = 10  # statements beside each one that is asked again after a change
 MANY = 0.2  # share of the statements that nobody compared yet, from which on all of them are shown again
 FIELDS = ("package", "wrong")
@@ -132,6 +132,23 @@ def _row(claim: r.Claim) -> str:
 def told(package: Together, *, instructions: str = judge_texts.ACROSS) -> str:
     left = [f"({package.others} more undecided sentences do not stand here, because they speak of other things or found no room.)"] if package.others else []
     return "\n".join([*([instructions] if instructions else []), f"package: {package.name}", *left, "", package.text])
+
+
+def sides(store: Store, places: Iterable[r.Occurrence], languages: Sequence[str]) -> dict[str, list[str]]:
+    """The first statement of each side, with those that say the same in another language of the same page. If all stand on one page and its versions, each is a side of its own."""
+    rank = {tag: n for n, tag in enumerate(languages)}
+    versions, places = pages_with_versions(store), sorted(places, key=lambda o: rank.get(o.language, len(rank)))
+    pages: dict[tuple[str, str], list[r.Occurrence]] = defaultdict(list)
+    for o in places:
+        pages[min(versions.get(page_of(o), {page_of(o)}))].append(o)
+    if len(pages) < 2:
+        return {o.id: [] for o in places}
+    found: dict[str, list[str]] = {}
+    for here in pages.values():
+        first = page_of(here[0])
+        leads = [o.id for o in here if page_of(o) == first]
+        found |= {i: [o.id for o in here if page_of(o) != first] if i == leads[0] else [] for i in leads}
+    return found
 
 
 def is_across(row: Any) -> bool:

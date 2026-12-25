@@ -69,7 +69,7 @@ Nobody is asked whether a whole page says the same as its version in another lan
 
 ### The last question
 
-A page alone cannot show that another page says something else, if no text decides it. So when no page waits any more, `judge next` gives all sentences that nothing decides, one line each, with one question: which of them contradict each other? The answer names them, and an empty list is a good answer:
+A page alone cannot show that another page says something else, if no text decides it. So when no page waits any more, `judge next` gives all sentences that nothing decides, one line each, also advice, with one question: which of them contradict each other? The answer names them, and an empty list is a good answer:
 
 ```json
 {
@@ -78,7 +78,7 @@ A page alone cannot show that another page says something else, if no text decid
 }
 ```
 
-Each of these sentences then shows the other one, as a finding for a person, because nothing says which page is right. Every other sentence keeps a remark with how many others it was compared with. If there are too many for one request, those that speak of the same thing stand together, and the package says how many do not stand there. After a change, only the new sentences are asked again, beside those that are closest to them.
+Each of these sentences then shows the other one, as a finding for a person, because nothing says which page is right. A page and its version in another language that say the same are one side and give one finding. Every other sentence keeps a remark with how many others it was compared with. If there are too many for one request, those that speak of the same thing stand together, and the package says how many do not stand there. After a change, only the new sentences are asked again, beside those that are closest to them.
 
 ### Several agents at the same time
 
