@@ -8,11 +8,11 @@ from typing import Any
 
 from ..assist import prose
 from ..domain import records as r
-from ..domain.errors import IntegrityError, InvalidInput, NotFound
+from ..domain.errors import InvalidInput
 from ..domain.wire import digest, plain
 from ..evidence import judged
 from ..evidence.assess import Assessor
-from ..evidence.links import PAIRED, WITHDRAWN, decisions, unclassified
+from ..evidence.links import PAIRED, decisions, unclassified
 from ..evidence.points import Point, key, points_of
 from ..evidence.view import View
 from ..project import Project

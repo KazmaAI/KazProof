@@ -16,7 +16,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - `workspace`: [check](#kazproof-workspace-check), [status](#kazproof-workspace-status), [tidy](#kazproof-workspace-tidy), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore), [saved](#kazproof-workspace-saved), [repair](#kazproof-workspace-repair), [swap](#kazproof-workspace-swap)
 - `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
 - `review`: [list](#kazproof-review-list), [search](#kazproof-review-search), [show](#kazproof-review-show), [earlier](#kazproof-review-earlier), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
-- `judge`: [next](#kazproof-judge-next), [record](#kazproof-judge-record), [status](#kazproof-judge-status), [run](#kazproof-judge-run), [on](#kazproof-judge-on), [off](#kazproof-judge-off)
+- `judge`: [next](#kazproof-judge-next), [record](#kazproof-judge-record), [status](#kazproof-judge-status), [answers](#kazproof-judge-answers), [run](#kazproof-judge-run), [on](#kazproof-judge-on), [off](#kazproof-judge-off)
 - `assist`: [check](#kazproof-assist-check), [show](#kazproof-assist-show), [run](#kazproof-assist-run), [list](#kazproof-assist-list), [accept](#kazproof-assist-accept), [dismiss](#kazproof-assist-dismiss), [usage](#kazproof-assist-usage)
 - `trial`: [lock](#kazproof-trial-lock), [run](#kazproof-trial-run), [score](#kazproof-trial-score)
 - `example`: [list](#kazproof-example-list), [show](#kazproof-example-show), [run](#kazproof-example-run)
@@ -586,7 +586,7 @@ kazproof review list CONFIG [--as NAME…] [--state-dir PATH] [--json]
 Find review work by its kind, state, document, language or words
 
 ```sh
-kazproof review search CONFIG [--as NAME…] [--state-dir PATH] [--json] [--kind VALUE…] [--state VALUE…] [--severity VALUE…] [--owner VALUE…] [--source ID…] [--document SOURCE/PATH…] [--language TAG…] [--text WORDS] [--skip N] [--limit N] [--around ID]
+kazproof review search CONFIG [--as NAME…] [--state-dir PATH] [--json] [--kind VALUE…] [--state VALUE…] [--severity VALUE…] [--owner VALUE…] [--source ID…] [--document SOURCE/PATH…] [--language TAG…] [--judged VALUE…] [--text WORDS] [--skip N] [--limit N] [--around ID]
 ```
 
 | Argument or option | Meaning | Default |
@@ -600,6 +600,7 @@ kazproof review search CONFIG [--as NAME…] [--state-dir PATH] [--json] [--kind
 | `--source` | Only what concerns this source, repeatable | none |
 | `--document` | Only what concerns this document, on either side, repeatable | none |
 | `--language` | Only statements in this language, repeatable | none |
+| `--judged` | Only this, repeatable, in every state. waiting: only rules have looked. ai: the AI judge said it. disagree: it said the opposite of the rules. nothing: it found nothing that decides it. person: a person said it. Allowed: `waiting`, `ai`, `disagree`, `nothing`, `person` | none |
 | `--text` | Only what holds all of these words, in the statements, the places or the reasons | none |
 | `--skip` | Leave out the first ones | `0` |
 | `--limit` | How many to show, at most 200 | `20` |
@@ -650,7 +651,7 @@ kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--s
 | `CONFIG` | Project configuration file | required |
 | `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Claim, occurrence or decision | required |
-| `--verdict` | What the evidence says about the statement. Allowed: `supported`, `contradicted`, `insufficient`, `conflict` | required |
+| `--verdict` | What the evidence says about the statement. no_claim: nothing in it can be right or wrong. Allowed: `supported`, `contradicted`, `insufficient`, `conflict`, `partial`, `no_claim` | required |
 | `--reason` | Why, for the history | required |
 | `--question` | Which question is answered, needed if several are open. Allowed: `behavior`, `obligation`, `publication`, `measurement`, `translation` | none |
 | `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
@@ -848,6 +849,21 @@ kazproof judge status CONFIG [--state-dir PATH] [--json]
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+
+## kazproof judge answers
+
+List what the judge said by its cause, the gravest first, with the sentence, the proof and what the rules had said
+
+```sh
+kazproof judge answers CONFIG [--state-dir PATH] [--json] [--which VALUE] [--skip N] [--limit N]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--which` | Only answers of this kind. disagree is where the rules had said the opposite, and overruled where a person did. Default is wrong. Allowed: `wrong`, `true`, `unrelated`, `noclaim`, `nothing`, `partial`, `disagree`, `overruled` | `wrong` |
+| `--skip` | Causes before this part of the list | `0` |
+| `--limit` | Causes in this part, at most 100. Default is 20 | `20` |
 
 ## kazproof judge run
 

@@ -110,10 +110,11 @@ class Point:
     status: str
     occurrences: tuple[str, ...]
     places: tuple[tuple[str, str], ...]  # source and path
+    who: str | None = None  # who said this last, as `kazproof review search` tells it
 
     @property
     def wire(self) -> dict[str, str | None]:
-        return {"id": self.id, "kind": self.kind, "grade": self.grade or None, "status": self.status}
+        return {"id": self.id, "kind": self.kind, "grade": self.grade or None, "status": self.status, "who": self.who}
 
 
 def _placed(store: Store, idents: Iterable[str], page: str | None = None) -> tuple[tuple[str, str], ...]:
@@ -124,13 +125,16 @@ def _placed(store: Store, idents: Iterable[str], page: str | None = None) -> tup
     return tuple(dict.fromkeys(found))
 
 
-def point(store: Store, item: r.Finding | r.Comparison | r.Packet) -> Point:
+def point(store: Store, item: r.Finding | r.Comparison | r.Packet, judge: bool = False) -> Point:
+    """With the `judge` on, nothing that only a rule said is a fact."""
     if item.kind == "finding":
-        said = tuple(dict.fromkeys(r.split_ref(store.get(d).occurrence)[0] for d in item.decisions))
-        return Point(item.id, "finding", item.severity, item.status, said, _placed(store, said))
+        answers = [store.get(d) for d in item.decisions]
+        last = judged.by(item, answers)
+        said = tuple(dict.fromkeys(r.split_ref(d.occurrence)[0] for d in answers))
+        return Point(item.id, "finding", item.severity, item.status, said, _placed(store, said), last if last in (judged.AI, judged.PERSON) else judged.RULES if judged.doubted(item, answers, judge) else None)
     if item.kind == "comparison":
         said = tuple(x for x in (item.other, item.governing) if x)
-        return Point(item.id, "comparison", item.relation, item.status, said, _placed(store, said, item.page))
+        return Point(item.id, "comparison", item.relation, item.status, said, _placed(store, said, item.page), judged.AI if item.role == judged.ROLE else judged.RULES if judge and item.status == "open" else None)
     said = tuple(dict.fromkeys(r.split_ref(i)[0] for i in item.items if i.startswith("occ:")))
     return Point(item.id, "recheck", "", item.status, said, _placed(store, said))
 
@@ -161,15 +165,15 @@ class Open:
 
 
 def waiting(store: Store, project: Project) -> Open:
-    return once("waiting", store, lambda known: _waiting(known, project))
+    return once(f"waiting {project.judge}", store, lambda known: _waiting(known, project))
 
 
 def _waiting(store: Store, project: Project) -> Open:
     kinds = Counter(kind for _, kind, _ in upcoming.cause_rows(store))
-    points = [point(store, f) for status in r.STATUSES if status not in (*r.CLOSED, "deferred") for f in map(store.get, store.lookup("status", status, kind="finding"))]
+    points = [point(store, f, project.judge) for status in r.STATUSES if status not in (*r.CLOSED, "deferred") for f in map(store.get, store.lookup("status", status, kind="finding"))]
     for ident, row in upcoming.queue_rows(store, assessor(store, project, moment_of(store) or utc_text(project.as_of))):
         kinds[row["kind"]] += 1
-        points.append(point(store, store.get(ident)) if row["kind"] == "comparison" else Point(ident, row["kind"], "", "open", (row["occurrence"],), _placed(store, (row["occurrence"],))))
+        points.append(point(store, store.get(ident), project.judge) if row["kind"] == "comparison" else Point(ident, row["kind"], "", "open", (row["occurrence"],), _placed(store, (row["occurrence"],))))
     return Open(points, {k: kinds[k] for k in upcoming.KINDS if kinds[k]})
 
 

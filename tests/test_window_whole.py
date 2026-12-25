@@ -53,8 +53,8 @@ CONSOLE = {
     "connector status": "It is for whoever writes a connector to another system.",
     "connector check": "It is for whoever writes a connector to another system.",
     "change check": BUILD, "change comment": BUILD,
-    "agent serve": AGENT, "agent skill": AGENT,
-    **dict.fromkeys(("assist check", "assist show", "assist run", "assist list", "assist accept", "assist dismiss", "assist usage"), SENDS),
+    "agent serve": AGENT, "agent skill": AGENT, "judge next": AGENT, "judge record": AGENT,
+    **dict.fromkeys(("assist check", "assist show", "assist run", "assist list", "assist accept", "assist dismiss"), SENDS),
     **dict.fromkeys(("example list", "example show", "example run"), RUNS),
     **dict.fromkeys(("trial lock", "trial run", "trial score"), TRIAL),
 }
@@ -67,9 +67,22 @@ SLOW = {
     "care.check": "It reads the whole state of the project.",
     "care.look": "It reads a whole backup.",
 }
+MODEL = """schema = 1
+project = "sample-help"
+
+[[assistance]]
+name = "nobody"
+kind = "stub"
+sources = ["help", "product"]
+purposes = ["judge"]
+until = "2099-12-31"
+calls = 1000
+input_tokens = 100000000
+output_tokens = 100000000
+"""
 # Buttons that change this computer and not the project, so no test presses them.
 COMPUTER = ("needs.install", "windows.add", "windows.remove")
-UNTRIED = dict.fromkeys(("setup add", "setup remove"), "It changes what starts KazProof on this computer.")
+UNTRIED = {**dict.fromkeys(("setup add", "setup remove"), "It changes what starts KazProof on this computer."), "judge run": "Its button first wants the yes of a person to the very model, which this check does not give. `test_window_judge` presses it.", "judge off": "The same button runs `judge on`, which was tried. `test_window_judge` switches both ways."}
 
 
 def told(problems: list[str]) -> str:
@@ -87,12 +100,19 @@ class WindowTests(WindowCase, CauseCase):
         return WindowTests.seen
 
     def told(self) -> dict[str, Collection[Any]]:
-        """What a page makes and no answer tells: a change of the settings, folders that a person chose, and a backup."""
-        return {"edits": ['[{"at": "as_of", "to": "2027-07-03T00:00:00Z"}]'], "path": [str(self.base / "help")], "folder": [str(self.base), str(self.base / "release")], "backup": [str(self.base / "saved")]}
+        """What a page makes and no answer tells: a change of the settings, folders that a person chose, a backup, and the model to which a person says yes."""
+        return {"edits": ['[{"at": "as_of", "to": "2027-07-03T00:00:00Z"}]'], "path": [str(self.base / "help")], "folder": [str(self.base), str(self.base / "release")], "backup": [str(self.base / "saved")], "model": ["nobody"], "terms": [self.ask("judge.models", project=self.known())["models"][0]["terms"]]}
 
     def setUp(self):
         super().setUp()
         self.home.set(person="Rana Test")
+        # A model that answers here and reaches nobody. The settings of this window lie beside the project, where no permission counts otherwise.
+        apart = patch("kazproof.permissions.apart", lambda path, base: None)
+        apart.start()
+        self.addCleanup(apart.stop)
+        place = self.home.permissions_place(self.config)
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.write_text(MODEL, encoding="utf-8")
 
     def fill(self) -> None:
         """Something waits for every command. One that finds nothing to do would look like one that only reads."""

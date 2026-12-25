@@ -29,7 +29,9 @@ KINDS = ("finding", *reviewing.KINDS, DECIDED)
 STATES = ("waiting", "confirmed", "corrected", "deferred", "accepted", "answered", "closed")
 # A finding that somebody confirmed waits for its correction and no longer for an answer.
 FINDINGS = {"open": "waiting", "triaged": "confirmed", "proposed": "confirmed", "applied": "confirmed", "awaiting_verification": "corrected", "deferred": "deferred", "accepted": "accepted", "closed": "closed", "withdrawn": "closed"}
-FACETS = ("kind", "severity", "state", "owner", "source", "document", "language")
+FACETS = ("kind", "severity", "state", "owner", "source", "document", "language", "judged")
+JUDGED = ("waiting", "ai", "disagree", "nothing", "person")  # nobody but a rule has looked, the judge said it, against the rules, without proof for or against, and what a person said
+ASKED = ("comparison", "undecided", "uncertain", "unclassified")  # questions that only rules have looked at
 SHOWN, MOST = 20, 200
 LISTED = 300  # documents that a list for choosing one can hold
 KIND_OF = {r.prefix(k): k for k in r.KINDS}
@@ -201,13 +203,28 @@ def entries(store: Any, worker: Any, judge: bool = True) -> list[dict[str, Any]]
     questions = [_question(store, ident, row, today) for ident, row in upcoming.queue_rows(store, worker)]
     waiting = {x["id"] for x in questions} | {reviewing.decision_id(x["occurrence"], x["question"]) for x in questions if x["kind"] == "recheck" and x["question"]}
     said = sorted(_answered(store, waiting, today), key=lambda x: (_moment(store, x["id"]), x["at"], x["id"]), reverse=True)  # Times are whole seconds, and two people can answer in one of them.
-    return [*sorted((*found, *questions), key=lambda x: STATES.index(x["state"])), *said]
+    return [_sort(store, x, judge) for x in (*sorted((*found, *questions), key=lambda x: STATES.index(x["state"])), *said)]
 
 
 def _values(item: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
     """What an entry can be chosen by."""
     return {"kind": tuple(x for x in (item["kind"], item["relation"]) if x), "state": (item["state"],), "severity": (item["severity"],) if item["severity"] else (), "owner": (item["owner"],) if item["owner"] else (),
-            "source": tuple(dict.fromkeys(x.partition("/")[0] for x in item["documents"])), "document": tuple(item["documents"]), "language": (item["language"],)}
+            "source": tuple(dict.fromkeys(x.partition("/")[0] for x in item["documents"])), "document": tuple(item["documents"]), "language": (item["language"],), "judged": item["marks"]}
+
+
+def _sort(store: Any, item: dict[str, Any], judge: bool) -> dict[str, Any]:
+    """`who` said this last: `ai`, `person`, or `rules` as long as the judge or a person still has to look. Nothing if the judge is off and only a rule spoke. `marks` are the values of the filter."""
+    who, marks = item["judged"] if item["judged"] in (judged.AI, judged.PERSON) else judged.AI if item["kind"] == "comparison" and store.get(item["id"]).role == judged.ROLE else None, []
+    if who is None and judge and (item["doubted"] and item["state"] == STATES[0] or item["kind"] in ASKED and item["state"] == STATES[0]):
+        who = judged.RULES
+    if who == judged.AI:
+        said = store.get(item["id"])
+        verdict, before = ((said.extra or {}).get(judged.MARKED, {}).get("verdict", "contradicted"), item.get("relation") or "different") if item["kind"] == "finding" else (said.reason.partition(": ")[0], said.relation) if item["kind"] == "comparison" else (said.verdict, judged.before(store, said)["says"])
+        if item["kind"] == "finding" and not (said.extra or {}).get(judged.MARKED):
+            answer = next((d for d in map(store.get, said.decisions) if d.basis == judged.BASIS), None)
+            before = judged.before(store, answer)["says"] if answer else ""
+        marks = [*(["disagree"] if judged.opposed(before, verdict) else []), *(["nothing"] if verdict == "insufficient" else [])]
+    return {**item, "who": who, "marks": ({judged.RULES: "waiting"}.get(who, who), *marks) if who else ()}
 
 
 def _words(item: Mapping[str, Any]) -> str:
@@ -224,7 +241,7 @@ def all_entries(store: Store, project: Project, moment: str) -> list[dict[str, A
     return reader.kept["entries"]
 
 
-def choose(found: Iterable[tuple[dict[str, Any], dict[str, tuple[str, ...]], str]], chosen: Mapping[str, Iterable[str]], text: str = "") -> tuple[list[dict[str, Any]], dict[str, dict[str, int]]]:
+def choose(found: Iterable[tuple[dict[str, Any], dict[str, tuple[str, ...]], str]], chosen: Mapping[str, Iterable[str]], text: str = "", *, usual: bool = False) -> tuple[list[dict[str, Any]], dict[str, dict[str, int]]]:
     """The entries that fit, and for every filter how many each of its values would leave if the others stay."""
     wanted, words = {k: frozenset(v) for k, v in chosen.items() if v}, fold(text).split()
     counts: dict[str, Counter[str]] = {name: Counter() for name in FACETS}
@@ -235,6 +252,8 @@ def choose(found: Iterable[tuple[dict[str, Any], dict[str, tuple[str, ...]], str
         missed = [name for name, want in wanted.items() if want.isdisjoint(values[name])]
         if not missed:
             items.append(item)
+        if usual and "state" in missed:  # Nobody chose this state. What somebody judged has left it, and the filter for that still has to tell how much there is.
+            counts["judged"].update(values["judged"] if missed == ["state"] else ())
         for name in missed if len(missed) == 1 else () if missed else FACETS:
             counts[name].update(values[name])
     return items, {name: dict(sorted(c.items(), key=lambda x: (-x[1], x[0]))) for name, c in counts.items()}
@@ -246,25 +265,25 @@ def _beside(items: list[dict[str, Any]], ident: str) -> dict[str, Any]:
     return {"id": ident, "at": at, "before": items[at - 1]["id"] if at else None, "after": items[at + 1]["id"] if at is not None and at + 1 < len(items) else None}
 
 
-def search(config: Path, *, kinds: Iterable[str] = (), severities: Iterable[str] = (), states: Iterable[str] = (), owners: Iterable[str] = (), sources: Iterable[str] = (), documents: Iterable[str] = (), languages: Iterable[str] = (),
+def search(config: Path, *, kinds: Iterable[str] = (), severities: Iterable[str] = (), states: Iterable[str] = (), owners: Iterable[str] = (), sources: Iterable[str] = (), documents: Iterable[str] = (), languages: Iterable[str] = (), judged_by: Iterable[str] = (),
            text: str = "", skip: int = 0, limit: int = SHOWN, around: str | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     """`around` asks for the place of one ID in the selection, so that somebody can go on with the next one."""
     if not 0 <= limit <= MOST:
         raise InvalidInput(f"--limit expects a number from 0 to {MOST}")
-    chosen = {"kind": tuple(kinds), "severity": tuple(severities), "state": tuple(states) or STATES[:1], "owner": tuple(owners), "source": tuple(sources), "document": tuple(documents), "language": tuple(languages)}
+    chosen = {"kind": tuple(kinds), "severity": tuple(severities), "state": tuple(states) or (STATES if judged_by else STATES[:1]), "judged": tuple(judged_by), "owner": tuple(owners), "source": tuple(sources), "document": tuple(documents), "language": tuple(languages)}
     project = load_project(config, state_dir=state_dir)
     with open_store(project, clock=clock) as store:
         basis = evaluated(store)
         moment = moment_of(project, None, clock)
         every = all_entries(store, project, moment)
-        items, counts = choose(every, chosen, text)
+        items, counts = choose(every, chosen, text, usual=not states and not judged_by)
         changed = upcoming.outdated(store, project, basis) if basis else [{"source": "", "subject": "evaluation", "reason": "missing", "detail": "nothing was evaluated yet, run kazproof audit"}]
         waiting = sum(x["state"] == STATES[0] for x, _, _ in every)
         looked = standing(store) if basis and not waiting else None  # Only an empty list has to tell what was looked at. This reads everything.
     shown = items[skip:skip + limit]
     documents_ = counts["document"]
     counts["document"] = dict(sorted(list(documents_.items())[:LISTED]))
-    result = {"earlier": sum(x["earlier"] for x, _, _ in every), "items": shown, "found": len(items), "waiting": waiting, "skip": skip, "limit": limit, "counts": counts, "documents": len(documents_), "around": _beside(items, around) if around else None, "evaluated": basis["moment"] if basis else None, "standing": looked}
+    result = {"earlier": sum(x["earlier"] for x, _, _ in every), "judge": project.judge, "items": shown, "found": len(items), "waiting": waiting, "skip": skip, "limit": limit, "counts": counts, "documents": len(documents_), "around": _beside(items, around) if around else None, "evaluated": basis["moment"] if basis else None, "standing": looked}
     lines = [f"{len(items)} found, {waiting} waiting in total", *(y for x in shown for y in _told(x))]
     if left := len(items) - skip - len(shown):
         lines += ["", f"{left} more, go on with --skip {skip + len(shown)}"] if shown and left > 0 else []

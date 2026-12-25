@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_run, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_run, judge_seen, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotPermitted
@@ -312,7 +312,7 @@ def register(commands) -> None:
                                 description="Decide what no rule can decide.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "list", "show statements that wait for a person", lambda a: reviewing.queue(a.config, state_dir=a.state_dir), shared=True)
     cmd = _add(group, "search", "find review work by its kind, state, document, language or words",
-               lambda a: searching.search(a.config, kinds=a.kind, severities=a.severity, states=searching.STATES if "all" in a.state else a.state, owners=a.owner, sources=a.source, documents=a.document, languages=a.language, text=a.text,
+               lambda a: searching.search(a.config, kinds=a.kind, severities=a.severity, states=searching.STATES if "all" in a.state else a.state, owners=a.owner, sources=a.source, documents=a.document, languages=a.language, judged_by=a.judged, text=a.text,
                                           skip=a.skip, limit=a.limit, around=a.around, state_dir=a.state_dir), shared=True)
     cmd.add_argument("--kind", action="append", default=[], choices=(*searching.KINDS, *comparing.WORK), help="only this kind, repeatable. A finding is a statement that its evidence contradicts")
     cmd.add_argument("--state", action="append", default=[], choices=(*searching.STATES, "all"), help="only what is in this state, repeatable. Default is what waits")
@@ -321,6 +321,7 @@ def register(commands) -> None:
     cmd.add_argument("--source", action="append", default=[], metavar="ID", help="only what concerns this source, repeatable")
     cmd.add_argument("--document", action="append", default=[], metavar="SOURCE/PATH", help="only what concerns this document, on either side, repeatable")
     cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="only statements in this language, repeatable")
+    cmd.add_argument("--judged", action="append", default=[], choices=searching.JUDGED, help="only this, repeatable, in every state. waiting: only rules have looked. ai: the AI judge said it. disagree: it said the opposite of the rules. nothing: it found nothing that decides it. person: a person said it")
     cmd.add_argument("--text", default="", metavar="WORDS", help="only what holds all of these words, in the statements, the places or the reasons")
     cmd.add_argument("--skip", type=_number, default=0, metavar="N", help="leave out the first ones")
     cmd.add_argument("--limit", type=_number, default=searching.SHOWN, metavar="N", help=f"how many to show, at most {searching.MOST}")
@@ -339,7 +340,7 @@ def register(commands) -> None:
                                           seen=a.seen, state_dir=a.state_dir, actor=a.actor))
     _seen(cmd)
     cmd.add_argument("id", help="claim, occurrence or decision")
-    cmd.add_argument("--verdict", required=True, choices=["supported", "contradicted", "insufficient", "conflict"], help="what the evidence says about the statement")
+    cmd.add_argument("--verdict", required=True, choices=["supported", "contradicted", "insufficient", "conflict", "partial", "no_claim"], help="what the evidence says about the statement. no_claim: nothing in it can be right or wrong")
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
     cmd.add_argument("--question", choices=["behavior", "obligation", "publication", "measurement", "translation"], help="which question is answered, needed if several are open")
     cmd.add_argument("--as-of", metavar="TIME", help="evaluation time in UTC, or now. Default is as_of from the configuration")
@@ -424,6 +425,10 @@ def register(commands) -> None:
     cmd.add_argument("--answers", metavar="JSON", help="the answers themselves instead of a file")
     cmd.add_argument("--agent", default=judging.AGENT, metavar="NAME", help="name of the agent and model that judged, for the history")
     _add(group, "status", "tell what was judged and by whom, what waits, what was refused, and where a person or the rules say something else", lambda a: judging.status(a.config, state_dir=a.state_dir))
+    cmd = _add(group, "answers", "list what the judge said by its cause, the gravest first, with the sentence, the proof and what the rules had said", lambda a: judge_seen.answers(a.config, which=a.which, skip=a.skip, limit=a.limit, state_dir=a.state_dir))
+    cmd.add_argument("--which", choices=judge_seen.KINDS, default="wrong", help="only answers of this kind. disagree is where the rules had said the opposite, and overruled where a person did. Default is wrong")
+    cmd.add_argument("--skip", type=int, default=0, metavar="N", help="causes before this part of the list")
+    cmd.add_argument("--limit", type=int, default=judge_seen.SHOWN, metavar="N", help=f"causes in this part, at most {judge_seen.MOST}. Default is {judge_seen.SHOWN}")
     cmd = _add(group, "run", "let a permitted model judge. It gets the same packages, and its answers pass the same checks",
                lambda a: judge_run.run(a.config, permissions=a.permissions, provider=a.provider, limit=a.limit, kind=a.kind, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
     _assistance(cmd, purpose=False)

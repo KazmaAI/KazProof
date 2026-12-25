@@ -9,7 +9,7 @@ from typing import Any
 from ....app import auditing
 from ....app.outcome import Outcome
 from ....app.present import BECAME
-from ....app.searching import KINDS, STATES
+from ....app.searching import JUDGED, KINDS, STATES
 from ....app.showing import SORTS, VERDICTS
 from ....domain.errors import InvalidInput
 from ....domain.records import OWNERS, SEVERITIES
@@ -20,7 +20,7 @@ ID = {**IDENT, "id": words("ID of the piece")}
 SEEN = {"seen": {"type": "array", "items": words("ID@REVISION"), "description": "What the page showed. If somebody changed it since, nothing is recorded"}}
 WHY = {**ID, **SEEN, "reason": words("Why, in the words of the person")}
 MANY = {key: {"type": "array", "items": words(told), "description": told} for key, told in (
-    ("kind", f"Kinds: {', '.join(KINDS)}, or how two documents differ"), ("state", f"States: {', '.join(STATES)} or all"), ("severity", "How grave"), ("owner", "Who has to act"), ("source", "Sources"), ("document", "Documents as SOURCE/PATH"), ("language", "Languages of the statements"))}
+    ("kind", f"Kinds: {', '.join(KINDS)}, or how two documents differ"), ("state", f"States: {', '.join(STATES)} or all"), ("severity", "How grave"), ("owner", "Who has to act"), ("source", "Sources"), ("document", "Documents as SOURCE/PATH"), ("language", "Languages of the statements"), ("judged", f"Who judged: {', '.join(JUDGED)}"))}
 _DAY = re.compile(r"\d{4}-\d\d-\d\d")
 
 

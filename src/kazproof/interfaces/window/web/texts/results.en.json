@@ -306,6 +306,7 @@
  "results.verdict.conflict": "The evidence disagrees",
  "results.verdict.insufficient": "Not proven",
  "results.verdict.out_of_scope": "Out of scope",
+ "results.verdict.no_claim": "Nothing to check",
  "results.verdict.none": "No answer",
  "results.read": "Everything that was read",
  "results.read.about": "The text of the document in parts, each with its place.",

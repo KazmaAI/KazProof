@@ -1,5 +1,6 @@
 // Overview, checks, documents and what was read from them. What a result means is decided by the commands and only put into words here.
 import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, program, quote, row, select, sentence, spot as stands, state, tabs, tag, text, to } from "../parts.js";
+import * as judged from "../judged.js";
 import { standing as present } from "../present.js";
 
 const ROWS = 50, PARTS = 100;
@@ -10,7 +11,7 @@ const TONES = { refused: "error", partly: "warn", unknown: "warn", waiting: "off
 const GRADES = { Critical: "critical", High: "high", Medium: "medium" };
 const WHY = ["unreadable", "too_large", "link", "unavailable", "pointer", "submodule", "changed_while_reading", "malformed", "unsupported", "excluded", "not_permitted", "limit", "too_many_files", "unrecognized", "missing", "source_unavailable", "missing_revision", "left_out", "denied", "incomplete_sync", "too_old", "withheld", "unsafe_path", "unrendered", "negotiated", "query", "recognition", "connector", "language"];
 const REASONS = ["agreeing", "unlinked", "undecided", "unfound", "undocumented"];
-const VERDICTS = ["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope"];
+const VERDICTS = ["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope", "no_claim"];
 const CHECKS = ["watch", "impact", "compare", "translations", "site", "inventory", "doctor"], ALWAYS = ["watch", "impact", "doctor"], DATED = ["watch", "impact", "compare"];
 let note = null;  // what the last piece of work left to say, shown once on the overview
 let running = "";  // the project of a check that was begun here and has not ended
@@ -35,7 +36,7 @@ const sum = (found) => Object.values(found ?? {}).reduce((a, b) => a + b, 0);
 const misfit = (x) => x.reason === "language"; // It is written in another language than the project says, so nothing in it was understood.
 export const cause = (app, x) => [app.t(`results.why.${WHY.includes(x.reason) ? x.reason : "other"}`), x.at && x.at !== "page" ? [" ", stands(x.at)] : null, misfit(x) ? null : x.detail && x.reason !== "left_out" ? el("span", { class: "muted results-detail", ...(sentence(x.detail) === x.detail ? { lang: "en", dir: "ltr" } : {}) }, sentence(x.detail)) : x.detail ? [" ", named(x.detail)] : null];
 const why = (app, x) => [...cause(app, x), misfit(x) ? [" ", to(app.t("results.languages"), place.languages(app))] : null];
-const grade = (app, x) => x.kind === "finding" ? tag(app.t(`results.severity.${x.grade}`), GRADES[x.grade]) : x.kind === "comparison" ? tag(app.t(`results.relation.${x.grade}`), "info") : tag(app.t(`results.kind.${x.kind}`), "decide");
+const grade = (app, x) => x.kind === "finding" ? tag(app.t(`results.severity.${x.grade}`), GRADES[x.grade]) : x.kind === "comparison" ? tag(judged.maybe(app, x, x.grade, app.t(`results.relation.${x.grade}`)), "info") : tag(app.t(`results.kind.${x.kind}`), "decide");
 const language = (app, tag_) => { try { return new Intl.DisplayNames(app.language, { type: "language" }).of(tag_); } catch { return tag_; } };
 
 const place = {
@@ -107,20 +108,22 @@ function answer(app, seen, act) {
     : changed || seen.outdated.length ? ["warn", "changed"] : whole ? ["ok", "complete"] : ["warn", "incomplete"];
   const go = {
     add: () => primary(app.t("results.look"), act.again), wait: () => primary(app.t("results.look"), act.again), check: () => primary(app.t("results.check"), act.check), continue: () => primary(app.t("results.continue"), act.resume),
+    judge: () => primary(app.t(seen.judge.judged ? "judge.next.on" : "judge.next.go"), () => app.go(judged.place(app))),
     review: () => primary(app.t("results.review"), () => app.go(place.review(app))), correct: () => primary(app.t("results.correct"), () => app.go(place.correct(app))), languages: () => primary(app.t("results.languages"), () => app.go(place.languages(app))), documents: () => primary(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") }))), report: () => primary(app.t("results.report"), () => app.go(place.report(app))),
     evidence: () => primary(app.t("results.evidence"), () => app.go(place.lacking(app, seen.standing.agreeing ? "agrees" : seen.standing.unlinked ? "evidence" : "proof"))),
   };
-  const step = busy ? "wait" : ["review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : next === "report" && !seen.complete && (seen.standing.agreeing || seen.standing.unlinked || weak(seen)) ? "evidence" : next; // A report settles nothing that is still open.
+  const step = busy ? "wait" : ["judge", "review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : judged.first(seen, next) ? "judge" : next === "report" && !seen.complete && (seen.standing.agreeing || seen.standing.unlinked || weak(seen)) ? "evidence" : next; // A report settles nothing that is still open.
   const about = busy && !last ? "running.first" : key === "complete" && seen.files.waiting ? "complete.waiting" : key === "complete" && (seen.waiting.total || seen.waiting.findings) ? "complete.findings" : key === "incomplete" && seen.reach === "waiting" ? "incomplete.waiting" : `${key}.about`;
   return card(
     el("h2", { class: "results-standing" }, state(tone, app.t(`results.now.${key}`))),
     last ? mix(app, "results.last", { time: app.time(last.finished), day: day(last.moment) }) : null,
+    step === "judge" ? el("div", { class: "judge-next" }, el("p", { class: "judge-count" }, app.t("judge.found", { count: app.number(seen.judge.waiting.total) })), text(app.t("judge.next"))) : null,
     text(app.t(`results.now.${about}`)),
     last && !busy && !halted && (!whole || seen.files.waiting) ? open(app, seen) : null,
     busy ? null : pairs(app, seen.languages),
     seen.outdated.includes("statements") && !changed ? muted(app.t("results.outdated.statements")) : null,
-    muted(app.t(`results.step.${step}`)),
-    ends(go[step](), ["check", "wait", "add"].includes(step) ? null : button(app.t("results.check"), act.check)),
+    step === "judge" ? null : muted(app.t(`results.step.${step}`)),
+    ends(go[step](), step === "judge" ? to(app.t("judge.next.self"), place.review(app)) : null, ["check", "wait", "add"].includes(step) ? null : button(app.t("results.check"), act.check)),
     seen.as_of.slice(0, 10) !== seen.seen_at.slice(0, 10) && !["wait", "add"].includes(step) ? dated(app, seen) : null);
 }
 
@@ -158,8 +161,9 @@ function waiting(app, seen) {
   const old = seen.earlier ? to(`${app.t("earlier.title")}: ${app.number(seen.earlier)}`, `/project/${app.project}/earlier`) : null;
   if (!found.total && !found.findings) return checked || old ? card(head(app.t("results.waits")), checked ? [text(app.t("results.waits.none")), muted(app.t("results.waits.scope"))] : null, old ? row(old) : null) : null;
   const part = (key, count, rows, more) => el("div", { class: "results-part" }, el("h3", {}, counted(app, key, count)), rows, more);
-  const numbers = (group, entries) => el("dl", { class: "results-numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
-  return card(head(app.t("results.waits")),
+  const numbers = (group, entries) => el("dl", { class: "results-numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, group === "relation" ? maybe(k) : app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
+  const maybe = (k) => judged.maybe(app, { who: seen.judge?.on && seen.judge.waiting.total ? "rules" : "" }, k, app.t(`results.relation.${k}`));
+  return card(head(app.t("results.waits")), judged.counts(app, seen.judge && { on: seen.judge.on, rules: seen.judge.waiting.total, ai: seen.judge.judged }),
     found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct || found.corrected ? text(counted(app, "results.findings.open", undecided(found))) : null, found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, found.corrected ? text(counted(app, "results.incomplete.corrected", found.corrected)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
     found.kinds.comparison ? part("results.differences", found.kinds.comparison, numbers("relation", Object.entries(found.relations))) : null,
     asked.length ? part("results.questions", asked.reduce((a, [, n]) => a + n, 0), numbers("kind", asked)) : null,
@@ -319,7 +323,7 @@ async function documents(root, app, asked) {
 // One statement with its place, what was answered and what waits there.
 function statement(app, x, where) {
   return el("li", {}, row(where ? to(file(x), place.file(app, x)) : null, el("span", { class: "muted" }, x.line ? app.t("results.line", { line: app.number(x.line) }) : x.at ? stands(x.at) : null, x.context.at(-1)?.trim() ? [" · ", el("bdi", { dir: "auto" }, x.context.at(-1))] : null), el("span", { class: "gap" }), tag(app.t(`results.sort.${x.disposition}`))),
-    quote(x.text, { lang: x.language }), present(app, x.today, { lang: x.language }), x.answers.map((a) => el("p", { class: "muted" }, `${app.t(`results.question.${a.question}`)}: ${verdict(app, a.verdict)}`, a.basis === "imported" ? ` · ${app.t("review.earlieraudit")}` : null)),
+    quote(x.text, { lang: x.language }), present(app, x.today, { lang: x.language }), x.answers.map((a) => el("p", { class: "muted" }, `${app.t(`results.question.${a.question}`)}: ${verdict(app, a.verdict)}`, a.basis === "imported" ? ` · ${app.t("review.earlieraudit")}` : null, judged.beside(app, { judged: "ai", reviewed: "person" }[a.basis]))),
     x.open.slice(0, POINTS).map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p), { "aria-label": `${app.t("results.show")}: ${x.text}` }))), x.open.length > POINTS ? muted(counted(app, "results.more", x.open.length - POINTS)) : null);
 }
 

@@ -31,7 +31,7 @@ from .computer import APPS, Computer, settings
 
 LOCK, NOTE, LOG, PROFILE = "window.lock", "running.json", "window.log", "browser"
 TURN = "window.json.lock"  # Who holds it may change the settings, see `home.py`. It goes with the window, because the removal of an older version does not know it.
-FILES = ("window.json", "window.json.unread", TURN, "backups.json", "permissions", LOCK, NOTE, LOG, PROFILE)  # everything that the window keeps in its settings folder. The removal leaves any other file there.
+FILES = ("window.json", "window.json.unread", TURN, "backups.json", "agreed.json", "permissions", LOCK, NOTE, LOG, PROFILE)  # everything that the window keeps in its settings folder. The removal leaves any other file there.
 IDLE = "5"  # minutes that the server waits for a page after the window was closed
 COMING = 10.0  # seconds in which a browser usually shows its window
 HERE = "127.0.0.1"

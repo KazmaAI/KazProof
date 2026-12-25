@@ -458,6 +458,7 @@
  "approve.did.control": "A planted mistake was tried",
  "approve.did.example": "An example was tried",
  "approve.did.assist": "A proposal of the assistant",
+ "approve.did.judge": "Judged by an AI",
  "approve.did.trial": "The assistant was tried",
  "approve.did.import": "An earlier audit was imported",
  "approve.did.baseline": "A state was frozen",

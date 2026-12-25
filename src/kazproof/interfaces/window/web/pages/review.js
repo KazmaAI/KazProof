@@ -1,9 +1,10 @@
 // The area `review`: what waits for a person, one piece of it with both sides, and the decisions that are possible. The program says what is allowed, and this page only shows it.
 import { area, button, copy, details, el, empty, facts, field, foot, head, icon, input, known, link, muted, primary, program, prompt, quote, row, select, sentence, spot, state, tag, text, title, to, sense } from "../parts.js";
+import * as judged from "../judged.js";
 import { about, also, became } from "../present.js";
 import { LACKS, evidence, lacking, onward as further } from "./evidence.js";
 
-const FILTERS = ["text", "kind", "state", "severity", "owner", "language", "source", "document"], MORE = ["owner", "language", "source", "document"], SIZE = 25;
+const FILTERS = ["text", "judged", "kind", "state", "severity", "owner", "language", "source", "document"], MORE = ["owner", "language", "source", "document"], SIZE = 25;
 const KINDS = ["finding", "recheck", "undecided", "comparison", "uncertain", "unclassified", "decided"];
 const RELATIONS = ["conflict", "outdated", "disagreement", "stale", "upcoming", "unclear", "qualifier", "basis", "missing", "extra", "order"];
 const STAGES = ["waiting", "confirmed", "corrected", "deferred", "accepted", "answered", "closed"], SEVERITIES = ["Critical", "High", "Medium", "Low"], OWNERS = ["docs", "product", "publication", "translation", "policy", "unassigned"];
@@ -34,7 +35,7 @@ const own = (value) => program(value); // The sentences of the program are in En
 const path = (value, line) => spot(value, { class: "review-place" }, line);
 const aspect = (app, name) => app.t(`review.aspect.${ASPECTS.has(name) ? name : "other"}`);
 const tongue = (app, name) => { try { return new Intl.DisplayNames([app.language], { type: "language" }).of(name) ?? name; } catch { return name; } };
-const called = (app, item) => (item.relation && RELATIONS.includes(item.relation) ? app.t(`review.relation.${item.relation}`) : item.page && item.kind === "finding" ? app.t("review.pages") : app.t(`review.kind.${item.kind}`));
+const called = (app, item) => (item.relation && RELATIONS.includes(item.relation) ? judged.maybe(app, item, item.relation, app.t(`review.relation.${item.relation}`)) : item.page && item.kind === "finding" ? app.t("review.pages") : app.t(`review.kind.${item.kind}`));
 const grave = (app, severity) => tag(app.t(`review.severity.${severity}`), severity.toLowerCase());
 
 // The list ---------------------------------------------------------------------------------------------
@@ -61,16 +62,16 @@ async function list(root, app, query) {
   const oldest = row(to(t("review.oldlist"), `/project/${app.project}/earlier`));
   oldest.hidden = true;
   root.append(title(t("review.title")), muted(t("review.about")), oldest, notes,
-    el("div", { role: "search", "aria-label": t("review.filters") }, el("div", { class: "filters" }, el("label", {}, el("span", {}, t("review.filter.text")), search), ["kind", "state", "severity"].map(one), clear), more), told, lines, pages, end);
+    el("div", { role: "search", "aria-label": t("review.filters") }, el("div", { class: "filters" }, el("label", {}, el("span", {}, t("review.filter.text")), search), ["kind", "state", "severity", "judged"].map(one), clear), more), told, lines, pages, end);
   await load();
 
   function choices(name, counts) {
-    const known = { kind: [...KINDS, ...RELATIONS], state: STAGES, severity: SEVERITIES, owner: OWNERS }[name] ?? Object.keys(counts).sort();
-    const label = { kind: (x) => (KINDS.includes(x) ? t(`review.kind.${x}`) : `– ${t(`review.relation.${x}`)}`), state: (x) => t(`review.stage.${x}`), severity: (x) => t(`review.severity.${x}`), owner: (x) => t(`review.owner.${x}`), language: (x) => tongue(app, x) }[name] ?? ((x) => x);
+    const known = { judged: judged.CHOICES, kind: [...KINDS, ...RELATIONS], state: STAGES, severity: SEVERITIES, owner: OWNERS }[name] ?? Object.keys(counts).sort();
+    const label = { judged: (x) => t(`judge.which.${x}`), kind: (x) => (KINDS.includes(x) ? t(`review.kind.${x}`) : `– ${t(`review.relation.${x}`)}`), state: (x) => t(`review.stage.${x}`), severity: (x) => t(`review.severity.${x}`), owner: (x) => t(`review.owner.${x}`), language: (x) => tongue(app, x) }[name] ?? ((x) => x);
     const here = known.filter((x) => counts[x] || x === chosen[name]);
     if (chosen[name] && chosen[name] !== "all" && !here.includes(chosen[name])) here.push(chosen[name]);
     const all = Object.values(counts).reduce((x, y) => x + y, 0), number = (x) => ` (${app.number(counts[x] ?? 0)})`;
-    if (name === "state") return [["", t("review.stage.waiting") + number("waiting")], ...here.filter((x) => x !== "waiting").map((x) => [x, label(x) + number(x)]), ["all", `${t("review.all")} (${app.number(all)})`]];
+    if (name === "state") return [["", chosen.judged ? t("review.all") : t("review.stage.waiting") + number("waiting")], ...here.filter((x) => x !== "waiting").map((x) => [x, label(x) + number(x)]), ["all", `${t("review.all")} (${app.number(all)})`]];
     return [["", t("review.all")], ...here.map((x) => [x, label(x) + number(x)])];
   }
   async function load() {
@@ -90,12 +91,12 @@ async function list(root, app, query) {
       const all = choices(name, counts[name] ?? {});
       node.replaceChildren(...all.map(([key, label]) => el("option", { value: key }, label)));
       node.value = chosen[name] ?? "";
-      node.parentNode.hidden = all.length < 3 && !chosen[name] && name !== "state";
+      node.parentNode.hidden = all.length < (name === "judged" ? 2 : 3) && !chosen[name] && name !== "state";
     }
     more.hidden = MORE.every((x) => selects.get(x).parentNode.hidden);
     clear.hidden = !FILTERS.some((x) => chosen[x]);
     const over = answer.diagnostics.some((x) => x.reason === "outdated" && /\bstatements\b/.test(x.detail)) && evaluated && !items.length && !waiting && !FILTERS.some((x) => chosen[x]); // Everything has a decision, and only a check tells what follows from it.
-    notes.replaceChildren(...stale(app, answer, () => load()));
+    notes.replaceChildren(...stale(app, answer, () => load()), ...judged.waiting(app, answer.result.judge && items.some((x) => x.who === "rules")));
     first = items[0]?.id;
     oldest.hidden = !earlier;
     end.hidden = !items.length;
@@ -126,7 +127,7 @@ async function list(root, app, query) {
 function line(app, item, chosen) {
   const t = app.t, said = item.page ? item.shown || item.against?.text : item.text;
   return el("div", { class: "review-line" },
-    el("div", { class: "row" }, item.severity ? grave(app, item.severity) : null, tag(called(app, item), item.kind === "finding" ? "low" : "decide"), item.state === "waiting" ? null : tag(t(`review.stage.${item.state}`), "good"), item.earlier ? tag(t("review.earlieraudit"), "info") : null, item.number ? el("span", {}, el("span", { class: "muted" }, t("review.oldnumber")), " ", el("bdi", {}, item.number)) : null, item.became ? became(app, item.became) : null,
+    el("div", { class: "row" }, item.severity ? grave(app, item.severity) : null, tag(called(app, item), item.kind === "finding" ? "low" : "decide"), item.who ? judged.by(app, item.who) : null, item.state === "waiting" ? null : tag(t(`review.stage.${item.state}`), "good"), item.earlier ? tag(t("review.earlieraudit"), "info") : null, item.number ? el("span", {}, el("span", { class: "muted" }, t("review.oldnumber")), " ", el("bdi", {}, item.number)) : null, item.became ? became(app, item.became) : null,
       item.suggestions ? tag(t(item.disputed ? "review.disputed" : "review.suggested"), "info") : null, item.aspects.length ? el("span", { class: "muted" }, item.aspects.slice(0, 3).map((x) => aspect(app, x)).join(app.language === "ar" ? "، " : ", ")) : null),
     el("a", { class: "review-open", href: `#${pieceAt(app, item.id, chosen)}` }, said ? words(clip(said)) : t("review.whole")),
     item.became && item.became !== "stands" && item.today ? el("p", {}, el("span", { class: "muted" }, t("review.nowthere")), " ", words(clip(item.today))) : null,
@@ -161,17 +162,17 @@ async function piece(root, app, ident, chosen, kept = null) {
   });
   const stated = now.kind === "unclassified" && now.sides[0]?.form !== "page"; // It is about one statement and not about an answer.
   const others = now.kind === "finding" ? "finding" : now.kind === "comparison" ? "comparison" : "other", whole = now.sides[0]?.form === "page";
-  const name = old(now) ? t("review.old", { number: now.earlier.number }) : now.kind === "finding" && !whole && ["contradicted", "conflict"].includes(now.verdict) ? t(`review.type.${now.verdict}`) : stated && now.state !== "waiting" ? t("review.said") : called(app, { ...now, page: whole });
+  const name = old(now) ? t("review.old", { number: now.earlier.number }) : now.kind === "finding" && !whole && ["contradicted", "conflict"].includes(now.verdict) ? judged.maybe(app, now, now.verdict, t(`review.type.${now.verdict}`)) : stated && now.state !== "waiting" ? t("review.said") : called(app, { ...now, page: whole });
 
   const jump = (label, to_, sign) => (to_ ? to(sign === "back" ? [icon("back", { turns: true }), label] : [label, icon("next", { turns: true })], pieceAt(app, to_, chosen)) : null);
   const way = el("nav", { class: "review-way", "aria-label": t("review.way") }, chosen.lack ? to([icon("back", { turns: true }), t("review.lack")], lackAt(app, chosen)) : back(), el("span", { class: "gap" }), jump(t("review.before"), before, "back"), at === null ? null : el("span", { class: "muted" }, t("review.at", { at: app.number(at + 1), count: app.number(place.found) })), jump(t("review.after"), after, "next"));
   const heading = title(name);
   heading.tabIndex = -1;
-  const tags = row(now.severity ? grave(app, now.severity) : null, stated && now.state !== "waiting" ? tag(t(`review.sort.${now.status}`), "low") : tag(t(now.kind === "finding" ? `review.status.${now.status}` : `review.stage.${now.state}`), now.state === "waiting" ? "decide" : "good"), now.earlier ? [tag(t("review.earlieraudit"), "info"), became(app, now.earlier.became)] : null,
+  const tags = row(now.who && !now.judged ? judged.by(app, now.who) : null, now.severity && !now.judged ? grave(app, now.severity) : null, stated && now.state !== "waiting" ? tag(t(`review.sort.${now.status}`), "low") : tag(t(now.kind === "finding" ? `review.status.${now.status}` : `review.stage.${now.state}`), now.state === "waiting" ? "decide" : "good"), now.earlier ? [tag(t("review.earlieraudit"), "info"), became(app, now.earlier.became)] : null,
     now.owner ? el("span", { class: "muted" }, t("review.owner", { owner: t(`review.owner.${now.owner}`) })) : null, now.question ? el("span", { class: "muted" }, t("review.question", { question: t(`review.question.${now.question}`) })) : null);
 
   const { node: decide, ending, keys, take } = decision(root, app, now, { chosen, at, before, after, again, outdated: isOutdated(answer) });
-  root.replaceChildren(...[way, heading, tags, ...news(app, now, chosen, kept), ...stale(app, answer, again), text(why(app, now, whole)), settled(app, now), sides(app, now, whole), now.sides.some((x) => x.equal && x.role === "evidence") ? state("off", t("review.equal")) : null, deciding(app, now), differences(app, now, whole), ...places(app, now, chosen), stated ? evidence(app, now, { ...KIT, again, chosen, draft: kept?.draft ?? "" }) : beside(app, now), ...suggestions(app, now),
+  root.replaceChildren(...[way, heading, tags, ...news(app, now, chosen, kept), ...stale(app, answer, again), now.judged ? judged.box(app, now.judged, () => again()) : judged.guess(app, now), now.judged && now.who === "ai" ? null : text(why(app, now, whole)), settled(app, now), now.judged ? details(t("judge.around"), sides(app, now, whole)) : sides(app, now, whole), now.sides.some((x) => x.equal && x.role === "evidence") ? state("off", t("review.equal")) : null, deciding(app, now), differences(app, now, whole), ...places(app, now, chosen), stated ? evidence(app, now, { ...KIT, again, chosen, draft: kept?.draft ?? "" }) : beside(app, now), ...suggestions(app, now),
     decide, explained(app, now), past(app, now), numbers(app, now, others), keys, ending].filter(Boolean));
   if (now.answers.includes(kept?.name)) take(kept.name, kept.values);
 }

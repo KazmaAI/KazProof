@@ -134,7 +134,7 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
     found = store.find(ident)
     extra = plain(item.claim.extra) if item.claim.extra else {}
     waits = found is not None and found.status not in (*r.CLOSED, "awaiting_verification")
-    if found is not None and found.status == "open" and (over := _never(decision)) and item.state != "gone":
+    if found is not None and found.status == "open" and (over := _never(decision) or _overruled(store, decision)) and item.state != "gone":
         return replace(found, status="withdrawn", reason=over, extra={**(plain(found.extra) or {}), "key": decision.dependency_key})
     if waits and (item.state == "gone" or decision.verdict not in WRONG and decision.method not in judged.SPOKEN) and (kept := _same_product(store, item, found)):
         return kept
@@ -171,6 +171,16 @@ def finding_for(store: Store, item: Assessment) -> r.Finding | None:
         return replace(found, status="awaiting_verification", reason="The newest evidence no longer contradicts the statement.",
                        extra={"key": decision.dependency_key, **_kept(found)})
     return None
+
+
+def _overruled(store: Store, decision: r.Decision) -> str:
+    """A person says that the judge was mistaken, and no rule and no earlier audit had said the same. Then nothing was corrected, and nobody else has to look: the decision of a person wins over the judge."""
+    if decision.basis != "reviewed" or decision.verdict in WRONG or store.find(decision.id) is None:
+        return ""
+    before = store.history(decision.id)
+    if not any(x.basis == judged.BASIS and x.verdict in WRONG for x in before) or any(x.basis != judged.BASIS and x.verdict in WRONG for x in before):
+        return ""
+    return f"A person overruled the AI. {decision.reason}"
 
 
 def _never(decision: r.Decision) -> str:

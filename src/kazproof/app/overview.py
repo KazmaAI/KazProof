@@ -43,13 +43,13 @@ def _urgent(item: Any) -> tuple[int, int, str]:
     return (1, comparing.WORK.index(item.relation), item.id) if item.kind == "comparison" and item.relation in comparing.WORK else (2, 0, item.id)
 
 
-def _described(store: Store, today: present.Today, item: Any, change: str) -> dict[str, Any]:
-    found = listing.point(store, item)
+def _described(store: Store, today: present.Today, item: Any, change: str, judge: bool) -> dict[str, Any]:
+    found = listing.point(store, item, judge)
     first = comparing.place(store, found.occurrences[0]) if found.occurrences else None
     return {**found.wire, "change": change, "told": item.actual if item.kind == "finding" else "", **{k: first[k] if first else None for k in ("text", "language", "source", "path", "line")}, **(today.beside(store.get(found.occurrences[0])) if found.occurrences else {})}
 
 
-def _since(store: Store, before: r.Run, last: r.Run) -> dict[str, Any]:
+def _since(store: Store, before: r.Run, last: r.Run, judge: bool) -> dict[str, Any]:
     """Files that differ between two checks, and what waits now and did not then, or the other way round."""
     old, new, same = _manifests(store, before), _manifests(store, last), {k for k, v in before.stats["snapshots"].items() if v == last.stats["snapshots"].get(k)}
     new |= {name: replace(old[name], entries=()) for name in old if name not in last.stats["snapshots"]}  # The project names it no more.
@@ -64,7 +64,7 @@ def _since(store: Store, before: r.Run, last: r.Run) -> dict[str, Any]:
     shown = [*[x for x in found if x[0] != "over"][:SHOWN], *[x for x in found if x[0] == "over"][:SHOWN]]
     today = present.newest(store)
     return {"files": {k: n for k in CHANGES if (n := sum(x["change"] == k for x in changed))}, "listed_files": changed[:SHOWN],
-            "points": {k: n for k in ("new", "over") if (n := sum(x[0] == k for x in found))}, "listed_points": [_described(store, today, item, change) for change, item in shown]}
+            "points": {k: n for k in ("new", "over") if (n := sum(x[0] == k for x in found))}, "listed_points": [_described(store, today, item, change, judge) for change, item in shown]}
 
 
 # The overview -----------------------------------------------------------------------------------------------------
@@ -112,7 +112,7 @@ def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
     came = reach(state, completeness(reports)) if done else ""
     return {"begun": store.count("snapshot") > 0, "compared": store.ran("compare"), "check": _run(done[-1]) if done else None, "before": _run(done[-2]) if len(done) > 1 else None, "runs": [_run(x) for x in reversed(done[-RUNS:])],
             "interrupted": {**_run(halted), "under_way": store.under_way(halted.operation)} if halted else None, "outdated": upcoming.stale(store, project, last_evaluation(store)) if done else [],
-            "since": _since(store, done[-2], done[-1]) if len(done) > 1 else None, "standing": state, "never_read": never_read(store, [s.id for s in project.sources]), "earlier": sum(1 for _, audit in store.values("finding", "origin.namespace") if audit),
+            "since": _since(store, done[-2], done[-1], project.judge) if len(done) > 1 else None, "standing": state, "never_read": never_read(store, [s.id for s in project.sources]), "earlier": sum(1 for _, audit in store.values("finding", "origin.namespace") if audit),
             "complete": came in ("complete", "waiting"), "reach": came, "judge": listing.once(f"judge {project.judge}", store, lambda known: {**judge_queue.told(known, project), "judged": judged.verdicts(known)}) if done else {"on": project.judge, **NOBODY},
             "waiting": {"total": sum(waits.kinds.values()), "decide": waits.decide, "correct": len(waits.points) - waits.decide - corrected, "kinds": waits.kinds, "findings": sum(severity.values()), "severity": severity, "relations": relations,
                         "corrected": corrected}}, waits
