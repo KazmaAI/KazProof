@@ -18,7 +18,7 @@ from .typeset import INK, SOFT, TONES, Line, Press, Setter, Span, Style, Used, c
 WIDTH, HEIGHT, SIDE, TOP, FOOT = 595.28, 841.89, 42.0, 40.0, 46.0
 INNER = WIDTH - 2 * SIDE
 RULE, BAND = "0.835 0.855 0.878", "0.961 0.969 0.976"
-SCALES = (1.0, 0.95, 0.9, 0.85)  # how much smaller a brief report may get to fit on one page
+SCALES = (1.0, 0.95, 0.9, 0.85, 0.82)  # how much smaller a brief report may get to fit on one page
 TALL = 14  # lines of a row that is worth dividing
 
 

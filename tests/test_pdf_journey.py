@@ -111,7 +111,7 @@ class JourneyTests(PdfCase):
 
     def test_documents_are_compared_with_each_other(self):
         self.cli("snapshot", self.config)
-        self.cli("extract", self.config)
+        self.assertIn("guide-ar.pdf page (language)", self.cli("extract", self.config, code=3), "nothing in the project says that it is in Arabic")
         found = self.cli("compare", self.config, code=None)
         self.assertIn("value: 14 days, first: 30 days", found)
         self.assertIn("leaflet.pdf page 2 box 20 70 152 84", found)

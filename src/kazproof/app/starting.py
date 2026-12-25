@@ -343,7 +343,7 @@ def _allowed(permissions: Path | None) -> str:
 
 def _tongues(sources: Iterable[tuple[str, Place | None]], languages: Sequence[str]) -> list[str]:
     """A folder can say by its own name in which language everything in it is. That is a hint for the person who names it."""
-    return [f"{x.path.name} looks like a folder in {tag}. If everything in it is, write {tag}={x.path}" for _, x in sources if x and not x.language and len(languages) > 1 and (tag := naming.language_of_folder(x.path.absolute().parts, languages))]
+    return [f"{x.path.name} looks like a folder in {tag}. If everything in it is, write {tag}={x.path}" for _, x in sources if x and not x.language and len(languages) > 1 and (tag := naming.language_of_folder(x.path.absolute().parts, languages)) in languages[1:]]
 
 
 def _paired(seen: Mapping[str, Any], pair: bool | None, languages: Sequence[str], command: str, looked: bool) -> list[str]:

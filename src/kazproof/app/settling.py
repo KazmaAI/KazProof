@@ -43,8 +43,8 @@ def _bare(text: str) -> str:
 def _statements(store: Store, source: str, path: str, text: str) -> Iterator[r.Occurrence]:
     """What was read from this passage. A passage can hold several sentences, and only those that stand in it count."""
     passage = _bare(text)
-    for item in store.referrers(source, kind="occurrence", role="source"):
-        if item.method in PAIRED or item.state == "removed" or (item.locator.path or item.path) != path:
+    for item in map(store.get, dict.fromkeys((*store.lookup("path", f"{source} {path}", kind="occurrence"), *store.lookup("place", path, kind="occurrence")))):
+        if item.source != source or item.method in PAIRED or item.state == "removed" or (item.locator.path or item.path) != path:
             continue
         said = _bare(store.get(item.claim).text)
         if said and passage and (said in passage or passage in said):
