@@ -495,6 +495,9 @@ class ChoiceTests(unittest.TestCase):
         for text, expected in (("أعد الكتاب خلال 30 يومًا.", "conflict"), ("أعد المفتاح خلال 30 يومًا.", "unclear")):
             with self.subTest(text):
                 self.assertEqual(relate(rule, one(text, source="help", tag="ar"), 0.7).kind, expected)
+        for text in ("أعد الكتاب خلال 21 يومًا.", "أعيدوا الكتاب خلال 21 يومًا.", "نعيد الكتاب خلال 21 يومًا."):  # What the guide of the window shows once it is corrected.
+            with self.subTest(text):
+                self.assertEqual(relate(rule, one(text, source="help", tag="ar"), 0.7).kind, "agrees")
 
     def test_what_a_pronoun_stands_for_is_unknown(self):
         booking = [one("Changing a booking costs $4.")]
@@ -693,6 +696,12 @@ class FreshSentenceTests(unittest.TestCase):
         for text, kinds in (("Children pay $2.", ("unclear",)), ("Children pay $2 for a blood test.", ("conflict",)), ("Children pay $2 for a blood test in the laboratory.", ("conflict",))):
             with self.subTest(text):
                 self.assertIn(relate(rule, one(text, source="help"), 0.7).kind, kinds)
+
+    def test_what_somebody_does_can_be_what_a_short_sentence_leaves_out(self):
+        rule = one("For children under 12 it is enough to cancel 12 hours before the appointment.")
+        for text, kind in (("For children under 12, 6 hours are enough.", "unclear"), ("For children under 12 it is enough to cancel 6 hours before the appointment.", "conflict")):
+            with self.subTest(text):
+                self.assertEqual(relate(rule, one(text, source="help"), 0.71).kind, kind)
 
     def test_the_prices_of_two_days(self):
         """What a day costs is told for each day."""

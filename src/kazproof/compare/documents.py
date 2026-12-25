@@ -659,10 +659,11 @@ def _same_thing(governing: Passage, other: Passage, beyond: Iterable[str]) -> bo
 def _short_of(governing: Passage, other: Passage) -> bool:
     """`For children, 6 hours are enough` does not say for what, and the governing statement names more than one thing that it could mean. Words side by side, such as `swimming pool`, name one."""
     lacking = (governing.named & _left(governing, other)) - GENERAL - PRICED
-    if other.form == "cell" or len(other.named & governing.named) >= 2 or len(lacking) < 2:
+    acts = {w for w in _left(governing, other) - lacking - GENERAL - PRICED if w not in governing.named}  # `It is enough to cancel 12 hours before` says for what.
+    if other.form == "cell" or len(other.named & governing.named) >= 2 or len(lacking) + len(acts) < 2:
         return False
     told = [concepts(w, governing.tag)[0] & lacking for w in re.findall(r"[^\W\d_]+", governing.main)]
-    return sum(bool(x) and not (at and told[at - 1]) for at, x in enumerate(told)) + len(lacking.difference(*told)) > 1
+    return sum(bool(x) and not (at and told[at - 1]) for at, x in enumerate(told)) + len(lacking.difference(*told)) + len(acts) > 1
 
 
 def _bare(passage: Passage) -> bool:
