@@ -617,6 +617,23 @@ Applies to S05-04 and S13. Changes the point about a narrower group in D052, who
 
 Applies to S05-02 to S05-04 and S13. Changes D052 where it speaks of numbers and denials.
 
+## D062 · What two languages may be accused of · initial design
+
+25 December 2026. In three invented cases with known answers, most of what was told about English pages and their Arabic versions was false: 59 of 91 sure differences of a shop, 114 of 141 of a clinic and 1,532 of 1,734 of a coach line. At the same time numbers in words were passed over in silence, and 89 of 153 pages that were named as the one to correct were right.
+
+- **Each number is used once.** Also a number in words and an ordinal stands for one number of the other text only, so `الثامنة` cannot stand for 8:00 and for 20:00. What is left on both sides differs. What is left on one side is a question if it was not read for certain. Numbers are paired by what they count before their kind, because one file is no answer to 10,000 rows.
+- **What both texts say is sure, what one of them lacks is sure only if the other one is understood.** `Only members` beside `everybody` is a contradiction. A missing `only` beside words that the vocabulary does not know is a question. The limit is a third of the words. It keeps every labelled difference, and a stricter one lost true ones.
+- **A bound, a need and a condition have several forms.** `At most 20` and `must not exceed 20`, `only with an adult` and `needs an adult`, `without a card` and `if you have no card` are the same. A denial turns a bound only if it belongs to it: `Children under 2 are not seen` is no lower limit.
+- **Missing needs an empty place.** Leftovers of both sides between the same neighbours are one question. A sentence whose neighbour has words to spare is one too. The price is that a sentence that was really left out can become a question, which happened to 2 of 215 differences.
+- **What was not compared is named.** A pair of passages with at least five words on each side and none or hardly any in common is an open point of its page. Shorter ones are not named, because nearly every page has one. Naming every capitalized word without a counterpart was tried and refused: 599 of 3,000 pages had one, and all of them were right.
+- **Countries and plans are compared by name.** The European Union is not the United States. The list has countries and unions only, since every other name can be written in many ways.
+- **A page is blamed only for what both pages state.** Otherwise the answer names the rule and says to look at both. A rule with several values of the same kind decides nothing.
+- **An answer belongs to one difference.** Before, `supported` for one false alarm settled every other difference of the page. The answers stand in the decision about the two pages, so no new kind of record was needed.
+- **Not compared is not corrected.** The status `uncompared` is new, because `closed` and `awaiting_verification` both say that somebody did something.
+- **What remains.** Two sentences whose numbers fit and whose words are unknown can still say something else, and a page says so now. In the texts of a program such pairs are not named, because short texts would fill the list.
+
+Applies to S06 and S13. Adds to D052 and D057.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

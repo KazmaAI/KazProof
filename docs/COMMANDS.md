@@ -593,7 +593,7 @@ kazproof review search CONFIG [--as NAME…] [--state-dir PATH] [--json] [--kind
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
 | `--kind` | Only this kind, repeatable. A finding is a statement that its evidence contradicts. Allowed: `finding`, `recheck`, `undecided`, `comparison`, `uncertain`, `unclassified`, `decided`, `conflict`, `outdated`, `disagreement`, `stale`, `upcoming`, `unclear`, `qualifier`, `basis`, `missing`, `extra`, `order` | none |
-| `--state` | Only what is in this state, repeatable. Default is what waits. Allowed: `waiting`, `confirmed`, `corrected`, `deferred`, `accepted`, `answered`, `closed`, `all` |  |
+| `--state` | Only what is in this state, repeatable. Default is what waits. Allowed: `waiting`, `confirmed`, `corrected`, `deferred`, `accepted`, `answered`, `uncompared`, `closed`, `all` |  |
 | `--severity` | Only findings that are this grave, repeatable. Allowed: `Critical`, `High`, `Medium`, `Low` | none |
 | `--owner` | Only findings on which this side has to act, repeatable. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` | none |
 | `--source` | Only what concerns this source, repeatable | none |
@@ -648,7 +648,7 @@ kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--s
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
-| `ID` | Claim, occurrence or decision | required |
+| `ID` | Claim, occurrence, decision or finding. A finding about two pages answers for its difference only | required |
 | `--verdict` | What the evidence says about the statement. Allowed: `supported`, `contradicted`, `insufficient`, `conflict` | required |
 | `--reason` | Why, for the history | required |
 | `--question` | Which question is answered, needed if several are open. Allowed: `behavior`, `obligation`, `publication`, `measurement`, `translation` | none |
@@ -1374,7 +1374,7 @@ kazproof report CONFIG [--as NAME…] [--state-dir PATH] [--json] [--font FILE�
 | `--compared-with` | Baseline to compare with, or none. Default is the newest one before the state that is shown |  |
 | `--severity` | Only these findings, repeatable. Allowed: `Critical`, `High`, `Medium`, `Low` | none |
 | `--owner` | Only findings for this side, repeatable. Allowed: `docs`, `product`, `publication`, `translation`, `policy`, `unassigned` | none |
-| `--status` | Only findings with this status, repeatable. Allowed: `open`, `triaged`, `proposed`, `applied`, `awaiting_verification`, `closed`, `accepted`, `withdrawn`, `deferred` | none |
+| `--status` | Only findings with this status, repeatable. Allowed: `open`, `triaged`, `proposed`, `applied`, `awaiting_verification`, `closed`, `accepted`, `withdrawn`, `deferred`, `uncompared` | none |
 | `--since` | Only findings that changed like this after the earlier state, repeatable. Allowed: `new`, `reopened`, `corrected`, `closed`, `withdrawn`, `accepted`, `passed` | none |
 | `--question` | Only what concerns this question, repeatable. Allowed: `behavior`, `obligation`, `publication`, `measurement`, `translation` | none |
 | `--source` | Only what stands in this source, repeatable | none |
