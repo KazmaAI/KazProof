@@ -147,11 +147,12 @@ class OverviewTests(ResultCase):
         self.assertEqual([(x["path"], x["decides"]) for x in first["files"]][:2], [("zz.pdf", True), ("en/00.pdf", False)])
         listed = self.status()["listed"]
         self.assertEqual((listed[0]["path"], [x["decides"] for x in listed].count(True), len(listed)), ("zz.pdf", True, 10))
+        self.write("policy/part.html", "<!doctype html><html lang=en><title>Hours</title><body><h1>Hours</h1>\n<p>The hall opens at 9:00.</p>\n<iframe src='x.html'></iframe></body></html>")  # Read in part, which is less grave than not at all.
+        self.check()
+        self.assertEqual([x["path"] for x in self.status()["listed"]][:3], ["zz.pdf", "part.html", "en/00.pdf"])
         for n in range(11):
             self.write(f"policy/{n:02}.pdf", b"%PDF-1.4\n%broken\n")
-        self.write("policy/zz.pdf", b"")
         (self.base / "policy/zz.pdf").unlink()
-        self.write("policy/part.html", "<!doctype html><html lang=en><title>Hours</title><body><h1>Hours</h1>\n<p>The hall opens at 9:00.</p>\n<iframe src='x.html'></iframe></body></html>")  # Read in part, which is less grave than not at all.
         self.check()
         listed = self.status()["listed"]
         self.assertEqual([(x["path"], x["state"]) for x in listed], [*((f"{n:02}.pdf", "refused") for n in range(11)), ("part.html", "partly")])

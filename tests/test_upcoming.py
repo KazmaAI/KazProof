@@ -11,9 +11,11 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import observing, upcoming
+from kazproof.app import observing, searching, upcoming
 from kazproof.domain import records as r
 from kazproof.interfaces.cli import parse, parser
+from kazproof.project import load_project
+from kazproof.storage.store import Store
 from support import office, reference
 from support.causes import DAYS, LIMIT, TRIAL, CauseCase
 from support.project import ProjectCase, rule_toml, source_toml
@@ -472,6 +474,20 @@ class BeginTests(ProjectCase):
         self.assertEqual((point["at"], point["shown_at"]), ("word/document.xml /body/p[2]",) * 2)
         lines = next(x for x in self.found() if x["stage"] == "translation")
         self.assertRegex(lines["against"]["place"], r"\.md:\d+$")
+
+    def test_a_list_reads_each_capture_once(self):
+        """The list of a website with thousands of pages would take minutes if every difference read the whole capture again."""
+        for n in range(6):
+            self.write(f"help/en/seat{n}.md", f"# Seat\n\nRow {n} has {n + 20} chairs.\n")
+            self.write(f"help/ar/seat{n}.md", f"# المقعد\n\nفي الصف {n} عدد الكراسي {n + 50}.\n")
+        self.cli("audit", self.config, code=None)
+        project, read = load_project(self.config), []
+        whole = Store.manifest
+        searching.Reader._known.clear()
+        with Store.open(project.state, readonly=True) as store, patch.object(Store, "manifest", lambda one, x: read.append(x.source) or whole(one, x)):
+            found = searching.entries(store, None)
+        self.assertGreater(sum(bool(x["page"]) for x in found), 6)
+        self.assertLessEqual(max(map(read.count, read)), 2, read)
 
     def test_the_overview_says_with_what_to_begin_and_why(self):
         begin = self.result("status", self.config, code=None)["begin"]

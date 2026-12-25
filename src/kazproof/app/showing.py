@@ -174,7 +174,7 @@ class Desk:
     def _spots(self, page: r.Occurrence, one: r.Evidence, point: Any) -> dict[str, str]:
         """Where a difference stands on both sides if the files have no lines."""
         selector = self.store.get(one.selector)
-        found = {"at": searching.at_line(self.store, selector.source, (one.locator.path if one.locator else None) or selector.path, point.line), "shown_at": searching.at_line(self.store, page.source, page.locator.path or page.path if page.locator else page.path, point.shown_line)}
+        found = {"at": searching.at_line(self.today.view, selector.source, (one.locator.path if one.locator else None) or selector.path, point.line), "shown_at": searching.at_line(self.today.view, page.source, page.locator.path or page.path if page.locator else page.path, point.shown_line)}
         return {k: v for k, v in found.items() if v and not v.startswith(":")}
 
     def _listed(self, piece: Piece, found: Iterable[r.Evidence]) -> None:

@@ -50,7 +50,7 @@ def _described(store: Store, today: present.Today, item: Any, change: str) -> di
     first = comparing.place(store, found.occurrences[0]) if found.occurrences else None
     whole = store.get(found.occurrences[0]).method in PAIRED if first else False
     answer = store.get(item.decisions[0]) if item.kind == "finding" and whole else None
-    about = {k: first[k] if first else None for k in ("text", "language", "source", "path", "line")} | ({"text": searching.pages_of(store, answer, item).get("shown", "") if answer else "", "line": None} if whole else {})
+    about = {k: first[k] if first else None for k in ("text", "language", "source", "path", "line")} | ({"text": searching.pages_of(store, today, answer, item).get("shown", "") if answer else "", "line": None} if whole else {})
     return {**found.wire, "change": change, "told": item.actual or item.title if item.kind == "finding" else item.reason if whole else "", **about, **(today.beside(store.get(found.occurrences[0])) if found.occurrences and not whole else {})}
 
 
