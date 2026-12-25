@@ -746,7 +746,7 @@ Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lo
 | `kinds` | Number of pieces of every kind, whatever was selected |
 | `moment`, `standing` | Time and totals of the last evaluation |
 
-Causes come first, by severity, owner, number of places and ID, which is the order of the reports. The questions of `review list` follow in their order there. Findings that are closed, accepted or deferred do not wait.
+Causes come first: those that a person or the AI judged before those that only rules found, then by severity, owner, number of places and ID, which is the order of the reports. The questions of `review list` follow in their order there. Findings that are closed, accepted or deferred do not wait.
 
 | `kind` | Waits for |
 | --- | --- |

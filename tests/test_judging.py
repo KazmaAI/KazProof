@@ -187,6 +187,20 @@ class RefusalTests(JudgeCase):
         other = self.item("ribbon")
         self.refused(self.answer(other, "supported", ("rules/twice.md", "We say 14 days.", 4)), "stands 2 times", "3, 5")
 
+    def test_the_words_of_a_table_as_the_package_shows_them(self):
+        """No file has them in one piece, and the program put them together itself."""
+        self.write("rules/fees.md", "# Fees\n\n| Service | Fee |\n| --- | --- |\n| Gift wrapping | 4 dollars |\n| Express delivery | 9 dollars |\n")
+        self.write("guide/fees.md", "# What it costs\n\nGift wrapping costs 6 dollars.\n")
+        self.cli("audit", self.config, code=None)
+        item = self.item("Gift wrapping")
+        cell = next(p for p in item["passages"] if p["file"] == "rules/fees.md" and "4 dollars" in p["text"])
+        self.refused(self.answer(item, "contradicted", ("rules/fees.md", cell["text"].replace("4", "5"))), "does not stand")
+        self.stored(self.answer(item, "contradicted", (cell["file"], cell["text"], cell["line"])))
+        self.assertIn("rules/fees.md:5", self.explained(item["id"])["citations"][0])
+        self.write("rules/fees.md", "# Fees\n\n| Service | Fee |\n| --- | --- |\n| Gift wrapping | 6 dollars |\n| Express delivery | 9 dollars |\n")
+        self.cli("watch", self.config, code=None)
+        self.assertIn(item["id"], [x["id"] for k in ("contradiction", "open", "agreement") for x in self.ahead("--limit", "50", "--kind", k)["items"]])
+
     def test_what_a_verdict_needs(self):
         item = self.item("30 days")
         rule = ("rules/rules.md", "within 14 days", 3)
@@ -385,6 +399,16 @@ class VerdictTests(JudgeCase):
         self.assertEqual(self.findings()[item["statement"]["text"]]["status"], "open")
         self.cli("review", "withdraw", self.config, finding, "--reason", "x", "--actor", "kim", code=2)
         self.assertIn("nobody has looked", self.stderr)
+
+    def test_what_the_judge_confirmed_comes_before_what_nobody_looked_at(self):
+        """A graver finding of a rule can be none. Whoever corrects something begins with what is sure."""
+        pair = self.run_json("compare", self.config, "--relation", "conflict", code=None)["result"]["comparisons"][0]["comparison"]
+        self.cli("review", "accept", self.config, pair, "--reason", "Same thing", "--actor", "kim")
+        self.cli("audit", self.config, code=None)
+        item = self.item("90 days")
+        self.stored(self.answer(item, "contradicted", ("product/settings.toml", "keep_days = 60", 2), severity="Low"))
+        shown = self.run_json("next", self.config, "--kind", "correct", code=None)["result"]["items"]
+        self.assertEqual([(x["severity"], x["doubted"]) for x in shown], [("Low", False), ("Medium", True)])
 
     def test_a_state_with_verdicts_of_an_ai_says_how_many(self):
         self.wrong()

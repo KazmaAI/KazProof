@@ -18,7 +18,7 @@ from ..review import causes
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, grouping, present, reviewing, suggesting
 from .auditing import assessor, inputs, standing, summary_line
-from .following import last_evaluation
+from .following import evaluated, last_evaluation
 from .outcome import Outcome, count
 from .tracing import title
 from .workspace import open_store
@@ -163,10 +163,12 @@ def is_wrong(found: r.Finding) -> bool:
 
 
 def cause_rows(store: Store) -> Iterator[tuple[dict[str, Any], str, r.Remediation | None]]:
-    """Each cause that waits, what it waits for and the correction that is on its way. The gravest first, in the order of the reports. What somebody accepted or put off is not listed."""
+    """Each cause that waits, what it waits for and the correction that is on its way. What somebody or the AI judged comes before what only rules found, and then the gravest first, in the order of the reports. What somebody accepted or put off is not listed."""
     rows = grouping.rows(store)
     listed = [*(x for x in rows["causes"] if x["status"] in causes.ACTIVE), *rows["proposals"]]
-    for row in sorted(listed, key=lambda x: (r.SEVERITIES.index(x["severity"]), r.OWNERS.index(x["owner"]), -len(x["places"]), x["id"])):
+    on = (evaluated(store) or {}).get("judge", True)
+    doubted = {x["id"]: all(judged.doubted(f, [store.get(d) for d in f.decisions], on) for f in map(store.get, x["findings"])) for x in listed}  # What only rules found can be no mistake at all.
+    for row in sorted(listed, key=lambda x: (doubted[x["id"]], r.SEVERITIES.index(x["severity"]), r.OWNERS.index(x["owner"]), -len(x["places"]), x["id"])):
         if any(waits(store.get(f)) for f in row["findings"]):
             fix = next((f for f in reversed(grouping.fixes(store, row["id"])) if f.status in STEPS), None) if row["status"] != "proposal" else None
             kind = "disputed" if row["status"] == "disputed" else STEPS[fix.status] if fix else "correct"

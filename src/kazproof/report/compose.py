@@ -82,7 +82,7 @@ class Composer:
         found: dict[tuple[Any, ...], Topic] = {}
         for item in sorted(items, key=self._order):
             found.setdefault((item.owner, item.severity, item.status, item.since, item.judged, *explained(self.answers, item)), Topic()).findings.append(item)
-        return sorted(found.values(), key=lambda t: (SEVERITIES.index(t.first.severity), OWNERS.index(t.first.owner), -len(t.places), self._order(t.first)))
+        return sorted(found.values(), key=lambda t: (self.report.doubted(t.first), SEVERITIES.index(t.first.severity), OWNERS.index(t.first.owner), -len(t.places), self._order(t.first)))
 
     # Words ----------------------------------------------------------------------------------------------------------
 
@@ -294,7 +294,7 @@ class Composer:
     def urgent(self) -> list[Block]:
         """The gravest problems, each with the way to its explanation. What the documents say right by now comes last, because it only waits for its verification."""
         corrected = lambda t: all(f.status == "awaiting_verification" for f in t.findings)  # noqa: E731
-        ranked = sorted(self.topics, key=lambda t: (corrected(t), SEVERITIES.index(t.first.severity), -len(t.places), self._order(t.first)))
+        ranked = sorted(self.topics, key=lambda t: (corrected(t), self.report.doubted(t.first), SEVERITIES.index(t.first.severity), -len(t.places), self._order(t.first)))
         if not ranked:
             return []
         rows = tuple(Row(((self.severity(t.first.severity),), (*self.link(self.title(t.findings, 100), anchor("c", t.first.id), True), *((" · ", self.named("status", t.first.status)) if corrected(t) else ()), *(x for y in self._by(t.first) for x in (" · ", *y))), self.link((str(len(t.places)),), anchor("c", t.first.id), True), (self.named("owner", t.first.owner),))) for t in ranked[:URGENT])

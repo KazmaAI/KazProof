@@ -55,6 +55,7 @@ class Proof:
     line: int | None  # none for a file without lines
     at: str
     several: bool  # the words stand there more than once, so the place is named by its line
+    statement: str = ""  # the recorded statement whose words these are, if they were put together from a table
 
     @property
     def cited(self) -> str:
@@ -104,7 +105,20 @@ class Files:
 
     def __init__(self, store: Store, project: Project):
         self.views: dict[str, View] = {s.id: v for s in project.sources if (v := current_view(store, r.named_id("source", s.id))) is not None}
+        self.store = store
+        self._composed: dict[tuple[str, str], dict[str, list[r.Occurrence]]] = {}
         self.roots = {s.id: s.root for s in project.sources if s.root is not None and not s.address}
+
+    def composed(self, source: str, path: str, quote: str) -> list[r.Occurrence]:
+        """Statements of this file with exactly these words. What a package shows of a table names the row and the column with the cell, and no file has that in one piece."""
+        if (source, path) not in self._composed:
+            known: dict[str, list[r.Occurrence]] = {}
+            ident = r.named_id("source", source)
+            for item in map(self.store.get, dict.fromkeys((*self.store.lookup("path", f"{ident} {path}", kind="occurrence"), *self.store.lookup("place", path, kind="occurrence")))):
+                if item.source == ident and item.state != "removed" and item.status == "resolved" and item.method not in PAIRED and (item.locator.path or item.path) == path:
+                    known.setdefault(squash(self.store.get(item.claim).text), []).append(item)
+            self._composed[source, path] = known
+        return self._composed[source, path].get(squash(quote), [])
 
     def find(self, name: str) -> tuple[str, str]:
         """The source and the path. `SOURCE/PATH` as in the package, or the file on the disk."""
@@ -162,6 +176,12 @@ def shown(files: Files, row: Any) -> tuple[Proof, list[str]]:
         text, whole = view.text(path), view.transcript(path) is not None
         every = quotes(view, path, quote)
         hits = [h for h in every if not cut(text.text, h.start, h.end)]
+        if not hits and (made := files.composed(source, path, quote)):
+            place = next((x for x in made if line is not None and x.locator.line == line), made[0])
+            if len(made) > 1 and place.locator.line != line:
+                raise Refusal(f"“{quote[:200]}” stands {len(made)} times in {source}/{path}. " + ("Name the line" if made[0].locator.line else "Quote more words"))
+            at = place.locator
+            return Proof(source, path, quote, Hit(0, 0, quote, ""), at.line, at.inside, False, place.id), []
         if not hits:
             raise Refusal(f"“{quote[:200]}” is only a part of a longer word or number in {source}/{path}. Quote the whole of it" if every else f"“{quote[:200]}” does not stand in {source}/{path}. {_instead(view, path, quote, line)}")
     except InvalidInput as error:
@@ -493,7 +513,9 @@ class Writer:
         for p in a.proofs:
             source = r.named_id("source", p.source)
             common = dict(rev=1, project=store.project, source=source, path=p.path)
-            if not p.several:
+            if p.statement:
+                selectors.append(r.Selector(id=r.make_id("selector", "statement", p.statement), form="statement", statement=p.statement, **common))
+            elif not p.several:
                 selectors.append(r.Selector(id=r.make_id("selector", judged.METHOD, source, p.path, squash(p.quote)), form="quote", quote=p.quote, **common))
             elif p.line is not None:
                 text = current_view(store, source).text(p.path)
