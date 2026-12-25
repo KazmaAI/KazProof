@@ -1,5 +1,6 @@
 // The settings of a project, for people who do not know the form of its file. The program checks every change before it is written, and nothing here knows its rules.
 import { layouts, told as pairsOf } from "../pairs.js";
+import { setting } from "../judged.js";
 const TABS = ["pairs", "words", "sources", "rules", "limits", "permissions", "text"];
 const ROLES = ["publication", "obligation", "behavior", "translation", "measurement"], SEVERITIES = ["Critical", "High", "Medium", "Low"];
 const MEGA = 1024 * 1024;
@@ -353,6 +354,7 @@ function overview(root, app, file) {
   const count = { pairs: data.translations?.length ?? 0, words: data.terms?.length ?? 0, sources: data.sources.length, rules: data.rules?.length ?? 0 };
   root.append(el("p", {}, app.t("reports.set.about")), el("p", { class: "muted" }, app.t("reports.set.file"), " ", code(file.path)),
     el("div", { class: "cards" }, TABS.map((x) => el("a", { class: "card part", href: `#${place(app, x)}` }, el("strong", {}, app.t(`reports.set.tab.${x}`)), el("span", { class: "muted" }, app.t(`reports.set.for.${x}`)), x in count ? el("span", {}, app.t("reports.set.count", { n: app.number(count[x]) })) : null))),
+    setting(app, data.judge?.enabled !== false, () => app.go(place(app))),
     muted(app.t("reports.set.safe")));
 }
 

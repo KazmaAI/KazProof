@@ -110,7 +110,7 @@ async function work(app, wanted) {
 }
 
 export const pages = [
-  { path: "/agents", title: "agents.title", icon: "agent", async show(root, app, rest) {
+  { path: "/agents", title: "agents.title", icon: "agent", hidden: true, async show(root, app, rest) {
     root.classList.add("agents");
     root.append(title(app.t("agents.title")), text(app.t("agents.lead")), muted(app.t("agents.trust")), await work(app, rest), details(app.t("agents.install"), () => install(app)));
   } },

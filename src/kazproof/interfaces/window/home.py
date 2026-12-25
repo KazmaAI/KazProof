@@ -22,6 +22,7 @@ from . import computer, program
 FILE, VERSION, MOST = "window.json", 1, 50
 TURN, PATIENCE = program.TURN, 10.0  # Who holds this file may change the other one and the next one. The rest waits so many seconds.
 SAVED = "backups.json"  # where this person last saved each project
+AGREED = "agreed.json"  # to which model this person said yes for each project, and to which terms
 PERMISSIONS = "permissions"  # the folder with a permission file for each project that has one
 DEFAULTS = {"person": "", "language": "", "look": "system", "results": ""}  # `results` is the folder in which this person made the last check
 folder = computer.settings  # The setup removes this folder if the person wants that, so both have to know the same place.
@@ -203,6 +204,23 @@ class Home:
         """Two windows can save two projects at the same moment, and both notes stay."""
         with self._turn():
             write_atomic(self.place / SAVED, json.dumps({**self._saved(), ident: note}, ensure_ascii=False, indent=1).encode("utf-8"))
+
+    def agreed(self, ident: str) -> dict[str, dict[str, str]]:
+        """By the name of the model: the digest of the terms and the day. Whatever cannot be read is no yes."""
+        try:
+            found = json.loads(self._text(AGREED)).get(ident, {})
+            return {k: v for k, v in found.items() if isinstance(v, dict) and v.keys() == {"terms", "at"} and all(isinstance(x, str) for x in v.values())}
+        except (OSError, ValueError, AttributeError, RecursionError):
+            return {}
+
+    def agree(self, ident: str, model: str, note: dict[str, str]) -> None:
+        with self._turn():
+            try:
+                every = json.loads(self._text(AGREED))
+            except (FileNotFoundError, ValueError, RecursionError):
+                every = {}
+            every = every if isinstance(every, dict) else {}
+            write_atomic(self.place / AGREED, json.dumps({**every, ident: {**self.agreed(ident), model: note}}, ensure_ascii=False, indent=1).encode("utf-8"))
 
     def clear_up(self) -> int:
         """Remove what a program that was killed left behind, wherever this person works with KazProof. What somebody can still be at work on stays."""

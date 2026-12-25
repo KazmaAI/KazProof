@@ -13,10 +13,11 @@ import { pages as reports } from "./pages/reports.js";
 import { pages as results } from "./pages/results.js";
 import { pages as windows } from "./pages/windows.js";
 import { pages as agents } from "./pages/agents.js";
+import { pages as judge } from "./pages/judge.js";
 import { pages as help } from "./pages/help.js";
 
 const { el } = parts;
-const PAGES = [...start, ...agents, ...results, ...review, ...earlier, ...correct, ...approve, ...reports, ...needs, ...windows, ...help];
+const PAGES = [...start, ...agents, ...results, ...judge, ...review, ...earlier, ...correct, ...approve, ...reports, ...needs, ...windows, ...help];
 const REVIEW = "/project/:project/review"; // its place in the list shows how much waits
 const CARE = "/project/:project/care"; // helps when the stored data of a project cannot be read
 const DRAWN = { "/": "home", "/new": "plus", "/open": "folder", "/needs": "needs", "/help": "help", "/project/:project": "overview", "/project/:project/documents": "files", [REVIEW]: "review", "/project/:project/correct": "correct",
