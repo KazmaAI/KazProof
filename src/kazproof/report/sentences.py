@@ -14,6 +14,11 @@ from .refused import REFUSED
 # What was refused, and why -------------------------------------------------------------------------------------------
 REFUSALS = {
     "the judge is off in this project, so rules and people decide. Switch it on first": "حكم الذكاء الاصطناعي متوقف في هذا المشروع، فالقواعد والأشخاص يقررون. شغّله أولًا.",
+    # The AI as the judge
+    "nobody agreed yet that this model is asked. Read on the page of the AI judge what is sent, and agree there": "لم يوافق أحد بعد على سؤال هذا النموذج. اقرأ في صفحة تقييم الذكاء الاصطناعي ما يُرسل، ثم وافق هناك.",
+    "say why, or nobody can follow the decision later": "اكتب السبب. لن يفهم أحد القرار لاحقًا من دونه.",
+    "the permission of this model changed since the page showed it. Open the page again": "تغيّر إذن هذا النموذج منذ أن عرضته الصفحة. افتح الصفحة من جديد.",
+    "{id} has no answer with parts that somebody could confirm. Say supported, contradicted or insufficient": "لا توجد إجابة ذات أجزاء عن {0} يمكن تأكيدها. اختر إجابة أخرى.",
     # Documents in two languages
     "by their names no further page belongs to a page in another language. Nothing was written": "لا تدل الأسماء على مستندات متقابلة أخرى بلغتين. لم يُكتب شيء.",
     "name each folder with its whole path": "اختر كل مجلد بمساره الكامل.",
@@ -295,6 +300,7 @@ REFUSALS = {
 
 # Reasons that the program writes into the history and beside findings -------------------------------------------------
 REASONS = {
+    "A person overruled the AI. {said}": "نقض شخص إجابة الذكاء الاصطناعي. {0}",
     "What decides between two languages": "أُعيد النظر في اللغتين مقارنةً بالمستند المرجعي",
     "Evaluated at {day}": "قُيّمت المستندات على أساس {0}", "Compared at {day}": "قورنت المستندات على أساس {0}", "Configured sources": "مصادر المشروع",
     "Read {n} pages of {name}": "قُرئت صفحات من المصدر «{1}»، وعددها: {0}", "Editions of {name}": "نسخ المصدر «{0}»", "Captured {name}": "قُرئ المصدر «{0}»", "Captured {name} with the permissions {at}": "قُرئ المصدر «{0}» حسب ملف الأذونات {1}", "{name} could not be read": "تعذّرت قراءة المصدر «{0}»",
