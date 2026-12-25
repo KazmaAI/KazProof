@@ -58,6 +58,14 @@ kazproof judge next project.toml
 
 A package is one text, and everything stands in it once: the page with its versions in other languages and the numbers of the lines, what decides, and the sentences that wait, numbered `Q1`, `Q2` and so on. The gravest page comes first. If all documents that decide have at most 40,000 characters together, they stand there whole. Otherwise the package has the passages that rules compared or that lie closest, and says so. The agent can look into every other file itself. A very long page is cut at a heading, and the package says which part it is.
 
+Three options make the next packages shorter:
+
+- `--brief` leaves out the instructions.
+- `--seen MARK` leaves out the documents that decide. The package names the mark, and as long as these documents stay the same, the next one says "as before". If they changed, they come whole. Without the option they come again, for example when an agent has lost what it read.
+- `--output FILE` writes the package into a file, for a program that cuts long outputs. Only a file with an earlier package is replaced, and nothing is written into a folder with documents.
+
+Some things are never asked: the corner of a table that only repeats its own name, such as `Length: Length`, and a page that nobody can read, such as an encrypted one. `judge status` names these pages. A file that the project leaves out with `exclude` proves nothing, and the package names it, because an agent with access to the folder sees it.
+
 Code and settings (sources with the role `behavior` or `measurement`) are shown as whole files, because a switch or a default can stand far from the line that speaks of the page. Those that speak most of the page come first, up to 60,000 characters together with the documents that decide. Of a file with more than 30,000 characters, the package has the functions, classes or tables around the best places. A list names all other files.
 
 If a sentence needs one of these, the agent reads it, or answers `undecided` and names up to 12 files in `"look": ["product/limits.py"]`. These sentences then stay open, and `judge record` prints the command for the second round, such as `kazproof judge next project.toml --page guide/accounts.md --with product/limits.py`. A model that `judge run` asks gets the second round by itself, once for each page, with these files and these sentences alone. What is undecided after that is stored with all files that were shown.
@@ -91,17 +99,19 @@ KazProof stores what stands up to its checks and refuses the rest with the reaso
 | `wrong`, `different` | The languages differ and nothing decides, or one of them lacks something |
 | `wrong`, `conflict` | Two texts that decide contradict each other |
 | `supported` | The proof shows that the sentence is right. One quotation can stand for several sentences |
-| `partial` | One part is shown, and nothing speaks for or against another |
+| `partial` | One part is shown, and nothing speaks for or against another. `parts` names the words that are not shown, each with `subject`, `reason` and the verdict `undecided`, `supported`, `contradicted` or `no_claim`. Without a verdict it is `undecided` |
 | `no_claim` | A heading, a step, advice, an example or history. Nothing in it can be right or wrong |
 | `undecided` | The agent looked, and nothing decides it. If one of the texts that it saw changes, the sentence waits again |
 
 If something is wrong, the answer says in `change` which page has to be corrected (its letter in the package, or several such as `A, B`), or `rule`, `code` or `none`, and how grave it is. These small fields never cost a verdict that has a proof. If one of them cannot be understood, or if a line number is wrong, the verdict is stored and a note says so.
 
+A sentence that is right but missing in the other language is one entry `different`, with the page that lacks it in `change`. If a text that decides is quoted there, the sentence counts as supported as well. If a text that decides proves a sentence wrong, one entry `contradicted` is enough, also for the other language.
+
 Nobody is asked whether a whole page says the same as its version in another language. That follows from the answers about the sentences.
 
 ### The last question
 
-A page alone cannot show that another page says something else, if no text decides it. So when no page waits any more, or when `judge run` has asked about every page, one question is left. `judge next` gives all sentences that nothing decides, one line each, also advice, and asks: which of them contradict each other? The answer names them, and an empty list is a good answer:
+A page alone cannot show that another page says something else, if no text decides it. So when no page waits any more, or when `judge run` has asked about every page, one question is left. `judge next` gives all sentences that nothing decides, one line each, also advice that names a value or something to do, and asks: which of them contradict each other? The answer names them, and an empty list is a good answer:
 
 ```json
 {

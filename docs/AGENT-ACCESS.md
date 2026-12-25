@@ -153,7 +153,7 @@ The name of the file and its place depend on the agent. KazProof does not write 
 | `impact` | `kazproof impact CONFIG --keep-nothing --limit 20 [--as-of TIME] [--full]` |
 | `explain` | `kazproof explain CONFIG ID [--as-of TIME]` |
 | `uses` | `kazproof uses CONFIG ITEM --limit 50 [--related]` |
-| `judge_next` | `kazproof judge next CONFIG [--share K/N] [--kind KIND]`, only if the project has a judge |
+| `judge_next` | `kazproof judge next CONFIG [--share K/N] [--kind KIND] [--page PAGE] [--with FILE ...] [--brief] [--seen MARK]`, only if the project has a judge |
 | `judge_record` | `kazproof judge record CONFIG --answers JSON --agent NAME`, only if the project has a judge. It is the only tool that stores something |
 
 Each tool runs exactly this command, so the result is the one that `--json` prints. Findings are a result. An invalid question or a failure is marked as an error and is never an empty success.

@@ -333,11 +333,11 @@ def _other(row: Mapping[str, Any]) -> dict[str, Any]:
 def status(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     if not made(project):
-        return Outcome("judge status", {"on": project.judge, "judged": 0, "waiting": judge_queue.counted(()), "refused": [], "overruled": [], "disagree": [], "verdicts": {}, "agents": {}, "kept": 0, "evaluated": None}, [("The judge is on" if project.judge else "The judge is off") + ". Nothing was checked yet"])
+        return Outcome("judge status", {"on": project.judge, "judged": 0, "waiting": judge_queue.counted(()), "refused": [], "overruled": [], "disagree": [], "unreadable": [], "verdicts": {}, "agents": {}, "kept": 0, "evaluated": None}, [("The judge is on" if project.judge else "The judge is off") + ". Nothing was checked yet"])
     with open_store(project, clock=clock) as store:
         basis = evaluated(store)
         blind = judge_queue.unreadable(store, project) if project.judge and basis else []
-        told = tally(store, project) if basis else {"on": project.judge, "judged": 0, "waiting": judge_queue.counted(()), "refused": [], "overruled": [], "disagree": [], "verdicts": {}, "agents": {}, "kept": 0}
+        told = tally(store, project) if basis else {"on": project.judge, "judged": 0, "waiting": judge_queue.counted(()), "refused": [], "overruled": [], "disagree": [], "unreadable": [], "verdicts": {}, "agents": {}, "kept": 0}
     waiting = told["waiting"]
     lines = ["The judge is on" if told["on"] else "The judge is off"]
     lines += [f"{told['judged']} judged by AI" + (f" ({', '.join(f'{k} {n}' for k, n in told['verdicts'].items())})" if told["verdicts"] else ""), *(f"  {name}: {n}" for name, n in told["agents"].items())] if told["on"] else [f"{told['kept']} verdicts of the judge are kept and do not count"]
