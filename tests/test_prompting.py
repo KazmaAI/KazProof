@@ -376,7 +376,7 @@ class FlowTests(PromptCase):
         self.assertIn('"captured": true', told["import try"])  # So the trial can tell whether the audit fits these folders.
         self.assertIn("6 findings of an earlier audit", told["review earlier"])
         self.assertIn("6 open findings", told["next"])
-        self.assertIn("6 found", told["review search"])
+        self.assertIn("8 found", told["review search"])  # Both pages also say how fast most exports are, and not who measured that.
         self.assertIn("from the earlier audit, 2027-01-15, not judged again here", told["explain"])
         self.assertEqual({p: p.read_bytes() for p in (self.base / "old").rglob("*") if p.is_file()}, before)
         config = self.base / "new check/project.toml"

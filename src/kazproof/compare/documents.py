@@ -375,7 +375,8 @@ def _provided(governing: Passage, other: Passage) -> list[tuple[str, Difference]
 
 def _asserted(denying: Sequence[Link], others: Sequence[Link], head: str, far: Passage) -> bool:
     """`Without a ticket` on one side, and the ticket without such a word on the other one."""
-    return bool(denying) and all(x.name in DENYING for x in denying) and not any(x.name in DENYING for x in others) and head in far.words
+    return bool(denying) and all(x.name in DENYING for x in denying) and not any(x.name in DENYING for x in others) and head in far.words and not any(
+        head in concepts(x.text, far.tag)[0] for items in far.links.values() for x in items if x.name in DENYING)  # `Without a ticket` and `without a valid ticket`.
 
 
 def _begins(governing: Passage, other: Passage) -> bool:
@@ -540,7 +541,7 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     if score < SURE and kinds & {"conflict", "unclear"} and (weak or not _same_thing(governing, other, ())):
         kind = "similar"
     elif "conflict" in kinds:
-        kind = "conflict" if score >= SURE and alike and not _bare(governing) and _same_thing(governing, other, beyond) and (equal or not _short_of(governing, other)) else "unclear"
+        kind = "conflict" if score >= SURE and alike and not _bare(governing) and not _bare(other) and _same_thing(governing, other, beyond) and (equal or not _short_of(governing, other)) else "unclear"
     elif "unclear" in kinds:
         kind = "unclear"
     elif kinds & {"qualifier", "omitted", "added"}:
@@ -578,7 +579,7 @@ def _conditioned(one: Passage, other: Passage, *, inherited: bool = False) -> se
 
 def _same_thing(governing: Passage, other: Passage, beyond: Iterable[str]) -> bool:
     """Whether both name the same thing, and the page nothing else. `We keep each of them for 35 days` names none, whatever its heading is about, and `the pharmacy across the street` is no part of the clinic."""
-    if other.named & frozenset(beyond) or other.refers:
+    if other.named & frozenset(beyond) or other.refers or other.form != "cell" and not other.named and not _days(other) and not any(f.unit and f.family.startswith("count:") for f in other.values):  # `You pay 25 dollars` for what?
         return False
     return bool((other.named | other.around) & (governing.named | governing.around) or _days(other) & _days(governing))
 
@@ -954,8 +955,10 @@ def _disagree(first: Passage, second: Passage, score: float, series: Series) -> 
         return None
     if [g.kind for g in groups(first.text, first.tag)] != [g.kind for g in groups(second.text, second.tag)]:
         return None
-    if sure and score >= SURE and not (mine and theirs or all(named)):
+    if sure and score >= SURE and not (mine and theirs or all(named)) and not (_left(first, second) and _left(second, first)):  # `Files are kept for 30 days` and `most files are ready within a minute`.
         return relation
+    if first.proper & named[0] and second.proper & named[1]:
+        return None  # The fares of two districts.
     if series.differ(*named) or all(named) and _around(first, named[0]) == _around(second, named[1]):
         return None  # The same words around another name: `on coaches 2 suitcases are free` and `on ferries 3 suitcases are free`.
     told = replace(relation, differences=(*relation.differences, Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs))))) if mine or theirs else relation

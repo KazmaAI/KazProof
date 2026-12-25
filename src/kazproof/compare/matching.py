@@ -51,8 +51,8 @@ _FRAMED = {"en": re.compile(r"^(?:please )?(?P<word>tell|inform|remind|remember|
 # A denial that belongs to a thing, as in `a booking that was not paid is kept`, and none of what is said about it.
 _PART = {"en": re.compile(r"(?P<noun>[\w'-]+),? (?:that|which|who|whom|whose)(?: (?:is|are|was|were|be|been|has|have|had|do|does|did|can|could|will|would|may|must|should|i|you|we|they|he|she|it|nobody))*? (?:not|never|cannot|nobody|[\w]+n't)\b"),
          "ar": re.compile(r"(?<!\w)(?:الذي|التي|الذين|اللذان|اللتان|ممن)(?: \w+){0,2}? (?:لا|لم|لن|ليست?)(?!\w)|(?<!\w)غير (?=ال\w)")}
-_REFERS = {"en": (re.compile(r"\b(?:it|they|them|these|those)\b"), re.compile(r"^(?:which|who|whose)\b|^(?:(?:on|with|in|for|at) [^,.;]{1,40}?,? )?(?:it|they)\b(?! (?:is|was)(?: \w+){1,3} (?:to|that)\b)|\bthen\b")),
-           "ar": (re.compile(r"(?<!\w)(?:من|ل|في|ب|عن|علي)(?:ها|هم|هما|هن)(?!\w)|(?<!\w)(?:هي|هم|هما|هن)(?!\w)"), re.compile(r"^(?:و|ف)?(?:هو|هي|هم)(?!\w)|(?<!\w)(?:عندئذ|حينئذ|حينها|بعدئذ)(?!\w)|(?<!\w)ف[ت]صبح(?!\w)"))}
+_REFERS = {"en": (re.compile(r"\b(?:it|they|them|these|those)\b"), re.compile(r"^(?:which|who|whose)\b|^(?:(?:on|with|in|for|at) [^,.;]{1,40}?,? )?(?:it|they)\b(?! (?:is|was)(?: \w+){1,3} (?:to|that)\b)"), re.compile(r"\bthen\b")),
+           "ar": (re.compile(r"(?<!\w)(?:من|ل|في|ب|عن|علي)(?:ها|هم|هما|هن)(?!\w)|(?<!\w)(?:هي|هم|هما|هن)(?!\w)"), re.compile(r"^(?:و|ف)?(?:هو|هي|هم)(?!\w)"), re.compile(r"(?<!\w)(?:عندئذ|حينئذ|حينها|بعدئذ)(?!\w)|(?<!\w)ف[ت]صبح(?!\w)"))}
 ENDING, LASTING = (frozenset(map(language("en").stem, words.split())) for words in ("delete remove discard destroy erase expire end close lose dispose stop leave depart empty", "keep stay remain hold store last continue valid"))
 DENYING = frozenset(("without", "except", "unless"))
 
@@ -371,8 +371,8 @@ class Passage:
         """Whether the thing that the sentence is about stands in an earlier one, as in `it costs 3 dollars there` or `we keep them for 35 days`."""
         if self.form == "cell" or self._short not in _REFERS:
             return False
-        (anywhere, first), plain = _REFERS[self._short], folded(self.main)[0].strip()
-        return anywhere.search(plain) is not None and not self.named - self.light or first.search(plain) is not None and not self.conditions
+        (anywhere, first, later), plain = _REFERS[self._short], folded(self.main)[0].strip()
+        return anywhere.search(plain) is not None and not self.named - self.light or first.search(plain) is not None or later.search(plain) is not None and not self.conditions
 
     @cached_property
     def light(self) -> frozenset[str]:

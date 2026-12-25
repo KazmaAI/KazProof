@@ -489,6 +489,14 @@ class ChoiceTests(unittest.TestCase):
         cancel = [one("For children, the fee for a blood test in the laboratory is due 12 hours before the appointment.")]
         self.assertNotEqual(getattr(self.relation(cancel, "For children, 6 hours are enough."), "kind", "none"), "conflict", "nobody knows what the 6 hours are for")
 
+    def test_what_a_pronoun_stands_for_is_unknown(self):
+        booking = [one("Changing a booking costs $4.")]
+        self.assertEqual(self.relation(booking, "Changing a booking costs $10.").kind, "conflict")
+        for text in ("It charges $10 if a guest changes a booking.", "You pay $10."):  # `It` can be a hotel, and nobody knows what the 10 dollars are for.
+            with self.subTest(text):
+                self.assertNotIn(getattr(self.relation(booking, text), "kind", "none"), ("conflict", "agrees"))
+        self.assertEqual(self.relation([one("If a booking is not paid, it is deleted after 15 minutes.")], "If a booking is not paid, it is deleted after 30 minutes.").kind, "conflict")
+
     def test_an_amount_for_another_period_is_no_agreement(self):
         found = self.relation(cells("Team", Per_month="$24", Per_year="$240"), "Team is $240 a year or $20 a month.")
         self.assertEqual(found.kind, "unclear")
@@ -522,6 +530,13 @@ class SameThingTests(unittest.TestCase):
         for text, expected in (("You have 45 days to send a claim.", ("agrees",)), ("A claim must be sent after 45 days.", ("conflict", "unclear", "qualifier")), ("A claim must be sent within 60 days.", ("conflict",))):
             with self.subTest(text):
                 self.assertIn(self.kind(rule, text), expected)
+
+    def test_without_a_ticket_and_without_a_valid_one(self):
+        """Both deny the ticket, so the words turn nothing around."""
+        rule = "Whoever travels without a valid ticket pays $60."
+        self.assertNotEqual(self.kind(rule, "Travelling without a ticket costs $60."), "conflict")
+        self.assertNotEqual(self.kind(rule, "من يسافر دون تذكرة يدفع 60 دولارًا."), "conflict")
+        self.assertIn(self.kind(rule, "Whoever travels with a valid ticket pays $60."), ("conflict", "unclear"))
 
     def test_without_a_price(self):
         rule = "Parking is free of charge for the first 20 minutes."
@@ -583,6 +598,12 @@ class FrameTests(unittest.TestCase):
         found = peers([*self.pages("The ticket office opens at {}:15."), *more], NOW)
         self.assertEqual([{x.governing.path, x.other.path} for x in found], [{"stations/s1/index.md", "stations/s1/access.md"}])
 
+    def test_two_things_that_happen_to_one(self):
+        for first, second, tag, count in (("Export files are kept for 30 days.", "Most export files are ready within a minute.", "en", 0), ("تُحفظ ملفات التصدير لمدة 30 يومًا.", "تكون معظم ملفات التصدير جاهزة خلال دقيقة.", "ar", 0),
+                                          ("تُحفظ ملفات التصدير لمدة 30 يومًا.", "تُحفظ ملفات التصدير لمدة 14 يومًا.", "ar", 1)):
+            with self.subTest(second):
+                self.assertEqual(len(peers([one(first, path="a.md", tag=tag), one(second, path="b.md", tag=tag)], NOW)), count)
+
     def test_history_disagrees_with_nothing(self):
         for first, second, count in (("Exports are kept for 30 days.", "Exports were kept for 14 days.", 0), ("A booking that was not paid is kept for 15 minutes.", "A booking that was not paid is kept for 30 minutes.", 1), ("A parcel that was left behind is kept for 5 days.", "A parcel left behind is kept for 9 days.", 1), ("The square is closed until 14:00.", "The square is closed until 18:00.", 1)):
             with self.subTest(second, first=first):
@@ -595,7 +616,8 @@ class FrameTests(unittest.TestCase):
 
     def test_other_words_for_the_same_count_are_a_question(self):
         for first, second, count in (("The car park behind the building has 60 spaces.", "Behind the clinic there are 45 parking spaces.", 1), ("A key can send up to 120 requests a minute.", "Each key is limited to 100 requests per minute.", 1),
-                                     ("A key can send up to 100 requests a minute.", "Each key is limited to 100 requests per minute.", 0), ("On coaches, each passenger may take 2 suitcases free of charge.", "On ferries, each passenger may take 3 suitcases free of charge.", 0)):
+                                     ("A key can send up to 100 requests a minute.", "Each key is limited to 100 requests per minute.", 0), ("On coaches, each passenger may take 2 suitcases free of charge.", "On ferries, each passenger may take 3 suitcases free of charge.", 0),
+                                     ("In the Green Valley district we have 40 boats.", "The number of boats in the Salt Lakes district is 30.", 0)):
             with self.subTest(second):
                 found = peers([*page(f"# Arrival\n\n{first}\n", path="a.md")[-1:], *page(f"# Access\n\n{second}\n", path="b.md")[-1:]], NOW)
                 self.assertEqual(len(found), count)
