@@ -1,29 +1,15 @@
 """Wait for work that an interrupt cannot end by itself."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Callable
 import threading
 import time
 from typing import Any
 
-from ..domain.errors import Cancelled
+from ..domain.pace import ENDED, each, go_on, stoppable, stopped, telling
 
 NAP = 0.1
-ENDED = "stopped, everything that was stored until now is kept"
-_STOP: ContextVar[Callable[[], bool]] = ContextVar("stop", default=lambda: False)
-
-
-def stopped() -> bool:
-    """Whether an interface wants the work of this thread to end. It is asked where nothing is lost by ending."""
-    return _STOP.get()()
-
-
-def go_on() -> None:
-    """Asked before each step that may take long. It ends the work if an interface wants that."""
-    if stopped():
-        raise Cancelled(ENDED)
+__all__ = ["ENDED", "attend", "each", "go_on", "rest", "stoppable", "stopped", "telling"]
 
 
 def rest(seconds: float) -> None:
@@ -32,16 +18,6 @@ def rest(seconds: float) -> None:
     while (left := until - time.monotonic()) > 0:
         go_on()
         time.sleep(min(NAP, left))
-
-
-@contextmanager
-def stoppable(stop: Callable[[], bool]) -> Iterator[None]:
-    """Work inside the block ends at its next good moment after `stop` says so."""
-    token = _STOP.set(stop)
-    try:
-        yield
-    finally:
-        _STOP.reset(token)
 
 
 def attend(work: Callable[[], Any], stop: Callable[[], None], *, ending: float, cancelled: Callable[[], bool] = lambda: False) -> tuple[Any, bool]:

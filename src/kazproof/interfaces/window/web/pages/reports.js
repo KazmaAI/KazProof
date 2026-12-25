@@ -6,7 +6,7 @@ const PEOPLE = ["html", "dashboard", "pdf", "markdown"], TABLES = ["xlsx", "csv"
 const ENDINGS = { dashboard: ".html", markdown: ".md" };
 const WITHOUT_LANGUAGE = ["csv", "json", "jsonl", "sarif"], AS_TEXT = ["md", "json", "jsonl", "csv", "sarif"];
 const FILTERS = { severity: ["Critical", "High", "Medium", "Low"], owner: ["docs", "product", "publication", "translation", "policy", "unassigned"],
-  status: ["open", "triaged", "proposed", "applied", "awaiting_verification", "closed", "accepted", "withdrawn", "deferred"],
+  status: ["open", "triaged", "proposed", "applied", "awaiting_verification", "closed", "accepted", "withdrawn", "deferred", "uncompared"],
   since: ["new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed"], question: ["behavior", "obligation", "publication", "measurement", "translation"] };
 const LINES = 200, SIGNS = 60000; // of a preview as text
 const wishes = new Map(); // what a person chose, by project, so that another language of the window loses nothing
@@ -59,7 +59,7 @@ function missing(app, about, made, wish) {
   const readers = made.report.shown_to ?? [], closed = about.sources.filter((s) => s.readers.length);
   if (readers.length) said.push(app.t("reports.left.readers", { names: listed(app, readers) }));
   else if (wish.audience) said.push(app.t("reports.left.audience", { name: wish.audience }), ...(told.hidden?.length ? [app.t("reports.left.hidden", { list: listed(app, told.hidden.map((x) => app.t(`reports.detail.${x}`))) })] : []));
-  else if (closed.length) said.push(app.t("reports.left.closed", { sources: listed(app, closed.map((s) => s.name)), names: listed(app, [...new Set(closed.flatMap((s) => s.readers))]) }));
+  else if (closed.length) said.push(app.t("reports.left.closed", { sources: listed(app, closed.map((s) => app.parts.source(s.name))), names: listed(app, [...new Set(closed.flatMap((s) => s.readers))]) }));
   if (made.kind === "sarif") said.push(app.t("reports.left.sarif"));
   if (["html", "pdf", "markdown"].includes(made.kind)) said.push(app.t("reports.left.twins"));
   said.push(app.t("reports.left.quotes"));
@@ -89,6 +89,7 @@ async function result(root, app, about, made, wish) {
     made.folder ? el("p", {}, app.t("reports.kept"), " ", el("code", { dir: "ltr" }, made.folder)) : "",
     table([app.t("reports.file"), app.t("reports.name"), app.t("reports.size"), app.t("reports.what")], rows),
     row(made.files.length > 1 ? app.parts.button(app.t("reports.zip"), get(made.whole)) : null, made.folder || wish.readers.length || wish.audience ? null : app.parts.button(app.t("reports.keep"), app.attempt(() => make(root, app, about, { ...wish, keep: true })))),
+    made.folder || wish.readers.length || wish.audience ? "" : muted(app.t(made.kind === "dashboard" ? "reports.keep.dashboard" : "reports.keep.about")),
     made.kind === "xlsx" ? muted(app.t("reports.office")) : "",
     head(app.t("reports.left")), el("ul", { class: "left" }, missing(app, about, made, wish).map((x) => el("li", {}, x))), place);
   title.focus();
@@ -136,7 +137,7 @@ function narrowed(app, about, wish) {
   const parts = el("fieldset", { class: "plain", disabled: wish.kind === "dashboard" }, el("legend", {}, app.t("reports.only")),
     el("p", { class: "muted dashboard-note", hidden: wish.kind !== "dashboard" }, app.t("reports.only.dashboard")),
     el("div", { class: "columns" }, Object.entries(FILTERS).filter(([name]) => name !== "since" || about.since).map(([name, values]) => only(name, values.map((v) => [v, app.t(`reports.${name}.${v}`)]))),
-      about.sources.length > 1 ? only("source", about.sources.map((s) => [s.name, s.name])) : null, about.languages.length > 1 ? only("language", about.languages.map((l) => [l, tongue(app, l)])) : null),
+      about.sources.length > 1 ? only("source", about.sources.map((s) => [s.name, app.parts.source(s.name)])) : null, about.languages.length > 1 ? only("language", about.languages.map((l) => [l, tongue(app, l)])) : null),
     states.length ? el("div", { class: "columns" }, chooser("baseline", [["", app.t("reports.state.now")]], app.t("reports.baseline.hint")), chooser("compared", [["", app.t("reports.compared.usual")], ["none", app.t("reports.compared.none")]], app.t("reports.compared.hint"))) : null,
     about.audiences?.length ? field(app.t("reports.audience"), select([["", app.t("reports.audience.me")], ...about.audiences.map((x) => [x, x])], wish.audience, { on: { change: (e) => { wish.audience = e.target.value; } } }), app.t("reports.audience.hint")) : null);
   const readers = about.readers.length ? [checks(app, app.t("reports.readers"), about.readers.map((x) => [x, x]), wish.readers), muted(app.t("reports.readers.hint"))] : [];
@@ -149,6 +150,8 @@ async function show(root, app) {
   const about = await app.ask("reports.about", { project: app.project });
   root.append(title(app.t("reports.title")), muted(app.t("reports.intro")));
   if (!about.ready) {
+    const file = await app.damaged(); // Then no check is missing, and none is possible.
+    if (file) return root.append(file);
     root.append(el("section", { class: "card" }, el("p", {}, state("warn", app.t("reports.none"))), el("p", {}, app.t("reports.none.next")), el("details", { class: "more" }, el("summary", {}, app.t("reports.said")), program(app, about.reason))),
       el("div", { class: "foot" }, primary(app.t("reports.tocheck"), () => app.check())));
     return;

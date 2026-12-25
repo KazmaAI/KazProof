@@ -105,7 +105,7 @@ def told(files: Mapping[str, bytes]) -> dict[str, Told]:
             found[name] = Told({str(r[0]) for r in rows["findings"]}, {str(r[0]) for r in rows["evidence"]}, open=len(rows["open"]), causes={str(r[0]) for r in rows["causes"]})
         elif name == "report.json":
             wire = json.loads(data)
-            done = ("closed", "withdrawn", "accepted")
+            done = ("closed", "withdrawn", "accepted", "uncompared")
             left = Counter(f["severity"] for f in wire["findings"] if f["status"] not in done)
             found[name] = Told({f["id"] for f in wire["findings"]}, {p["id"] for p in wire["proofs"]}, severities=dict(left), total=sum(left.values()), open=len(wire["open"]), causes={c["id"] for c in wire["causes"]},
                                steps=next((t["total"] for t in wire["totals"] if t["table"] == "decisions"), 0))

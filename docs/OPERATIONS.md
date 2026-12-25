@@ -83,7 +83,7 @@ If the computer stops in the middle, the next run finds the last completed step.
 
 `kazproof documents project.toml` lists the files with what became of each. `--state refused` shows only the ones that could not be read, with the reason, and `--state open` only the ones where something waits for a person. `--find` looks for words in the path. It shows 50 files. `--limit` changes that number up to 500, and `--skip` leaves out the files before them.
 
-In a window, a command that takes longer than ten seconds tells from time to time how long it has been working and what it stored last. A scheduler and other programs never get these lines.
+In a window, a command that takes longer than ten seconds tells from time to time how long it has been working, what it stored last, and what it does now with how much of that is done. A scheduler and other programs never get these lines.
 
 ## 2. Save it, and bring it back
 
@@ -94,7 +94,7 @@ $ kazproof workspace backup project.toml ../saved
 Saved 12 events and 9 content files.
 ```
 
-The copy is complete and checked, or it is not written at all. It needs a new folder every time. It holds everything that the state holds, so protect it in the same way.
+The copy is complete and checked, or it is not written at all. It needs a new folder every time. It holds everything that the state holds, so protect it in the same way. If the permission file cannot be read, the copy is written all the same, but nobody can look whether it lies among documents outside of the project. The console and the window say so, and `unlooked` in `--json` has the reason.
 
 Now the disk fails. The example moves the state away for that.
 
@@ -285,6 +285,7 @@ These sizes were measured, on one computer with Windows 11, 32 processors and a 
 At every size a command was also ended by force and continued. The result was the same as that of a new workspace every time.
 
 - **Much of the space at the end is a copy** for the reader that was named with `--as`.
+- **A check repeats only what something changed.** The files are read each time, because only their content tells whether they are the same. Two pages in two languages are compared again if one of them changed, a file that they lead to, their earlier words, the list of files, the words or rules of the project, or the release of KazProof. A site is compared again as a whole. Statements are compared again if one of them changed or was not found any more, a rule, a word of the project, or if a statement begins or ends between the two days. `kazproof watch project.toml --full` compares all pages and evaluates everything again, whatever is known.
 
 - **A changed sentence repeats the whole comparison between documents.** Which sentences belong together depends on how rare their words are in the whole collection. If this takes too long, split the collection into projects whose documents have nothing to say about each other, or leave `compare` out of the daily run and do it at night.
 - **Nothing is said about other sizes.** Measure your own before you promise anything: `python tools/scale.py --internal 900 --published 100 --folder ../large` in a checkout makes such a collection, runs everything on it and prints this table. The repository keeps all numbers and the method in `handoff/PERFORMANCE_REPORT.md`.

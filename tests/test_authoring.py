@@ -208,7 +208,7 @@ class AuthoringTests(ProjectCase):
 
     def test_invalid_files_name_the_field_and_write_nothing(self):
         for old, new, message in [("schema = 1", "schema = 2", "schema"), ('source = "product"', 'source = "absent"', "absent"),
-                                  ('evidence = ["default-days"', 'evidence = ["nothing"', "nothing"),
+                                  ('evidence = ["default-days"', 'evidence = ["nothing"', "nothing"), ('evidence = ["default-days"', 'evidence = [{ source = "product" }', "unknown selector"),
                                   ('operator = "eq"', 'operator = "roughly"', "claims[0]"), ('operator = "eq"\n', "", "operator"),
                                   ('"behavior", "obligation"', '"truth"', "question"), ('translation_of = "help-en"', 'translation_of = "x"', "x"),
                                   ('id = "policy-days"', 'id = "DEFAULT-days"', "duplicate"), ("unit =", "units =", "units"),

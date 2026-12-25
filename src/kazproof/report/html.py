@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 from base64 import b64encode
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from hashlib import sha256
 from html import escape
+from io import BytesIO
 import re
+from typing import Any
 
-from .document import Block, Card, Code, Document, Excerpt, Facts, Heading, Inline, Items, Mark, Name, Paragraph, Quote, Strong, Table, Tags, Text, direction, reading
+from .document import Block, Card, Code, Document, Excerpt, Facts, Heading, Inline, Items, Mark, Name, Paragraph, Quote, Strong, Table, Tags, Text, direction, marked, reading
 from .machine import visible
 
 _TAG = re.compile(r"[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*")
@@ -121,12 +123,20 @@ class Writer:
         if isinstance(block, Card):
             about = " ".join([f'id="{escape(block.anchor)}"', f'class="{block.tone}"', *self.attributes(block.tags)])
             return f'<article {about}><h3>{self.line(block.title)}</h3>{"".join(map(self.block, block.blocks))}</article>'
-        return self.table(block)
+        return "".join(self.table(block))
 
-    def table(self, table: Table) -> str:
+    def parts(self, block: Block) -> Iterator[str]:
+        """A block in pieces. A table can have a hundred thousand rows."""
+        if isinstance(block, Table):
+            yield from self.table(block)
+        else:
+            yield self.block(block)
+
+    def table(self, table: Table) -> Iterator[str]:
         side = ['class="n"' if n in table.numbers else "" for n in range(len(table.columns))]
         head = "".join(f'<th scope="col"{" " + s if s else ""}>{self.line(c)}</th>' for c, s in zip(table.columns, side))
-        rows = []
+        label = "".join(x if isinstance(x, str) else getattr(x, "text", "") for x in table.columns[0])
+        yield f'<div class="wide" role="region" tabindex="0" aria-label="{escape(label)}"><table><thead><tr>{head}</tr></thead><tbody>'
         for number, row in enumerate(table.rows):
             about = [f'id="{escape(row.anchors[0])}"'] if row.anchors else []
             about += ['class="sum"'] if table.totals and number == len(table.rows) - 1 else []
@@ -134,10 +144,9 @@ class Writer:
             about += self.attributes(row.tags)
             cells = [self.line(c) for c in row.cells]
             cells[0] = "".join(f'<span id="{escape(a)}"></span>' for a in row.anchors[1:]) + cells[0]
-            rows.append(f"<tr{' ' if about else ''}{' '.join(about)}>{''.join(f'<td{chr(32) + s if s else str()}>{c}</td>' for c, s in zip(cells, side))}</tr>")
-        label = "".join(x if isinstance(x, str) else getattr(x, "text", "") for x in table.columns[0])
-        note = f'<p class="count">{escape(self.note)}: </p>' if self.document.choices and any(r.tags for r in table.rows) else ""
-        return f'<div class="wide" role="region" tabindex="0" aria-label="{escape(label)}"><table><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>{note}</div>'
+            yield f"<tr{' ' if about else ''}{' '.join(about)}>{''.join(f'<td{chr(32) + s if s else str()}>{c}</td>' for c, s in zip(cells, side))}</tr>"
+        note = f'<p class="count">{escape(self.note)}: </p>' if self.document.choices and any(marked(table.rows)) else ""
+        yield f"</tbody></table>{note}</div>"
 
     def attributes(self, tags: Tags) -> list[str]:
         """Numbers instead of values, so that no name from a source gets into a rule of the style sheet."""
@@ -153,22 +162,34 @@ class Writer:
         return (f'<fieldset><legend>{escape(words["filter"])}</legend>{"".join(controls)}</fieldset>' if controls else ""), "\n".join(rules)
 
 
-def write(document: Document, *, words: Mapping[str, str], detailed: str = "", others: Iterable[tuple[str, str, str]] = (), kind: type[Writer] = Writer, above: str = "findings") -> str:
+def write(document: Document, **more: Any) -> str:
+    return "".join(pieces(document, **more))
+
+
+def encoded(document: Document, **more: Any) -> bytes:
+    """The same as it is stored. The text of a large report would be in memory several times."""
+    out = BytesIO()
+    out.writelines(x.encode("utf-8") for x in pieces(document, **more))
+    return out.getvalue()
+
+
+def pieces(document: Document, *, words: Mapping[str, str], detailed: str = "", others: Iterable[tuple[str, str, str]] = (), kind: type[Writer] = Writer, above: str = "findings") -> Iterator[str]:
     """`others` are further files of the same report: label, language and file name. The filters stand above the section with the anchor `above`."""
     writer = kind(document, detailed, words["filter note"])
     controls, rules = writer.filters(words)
     style = writer.STYLE + rules
     policy = f"default-src 'none'; style-src 'sha256-{b64encode(sha256(style.encode('utf-8')).digest()).decode()}'; base-uri 'none'; form-action 'none'"
     links = [f'<a href="{escape(file)}" hreflang="{escape(tag)}" lang="{escape(tag)}">{escape(label)}</a>' for label, tag, file in others]
-    body = []
-    for block in document.blocks:
-        if controls and isinstance(block, Heading) and block.anchor == above:
-            body.append(controls)
-        body.append(writer.block(block))
     sections = [b for b in document.blocks if isinstance(b, Heading) and b.level == 2 and b.anchor]
     contents = f'<nav aria-label="{escape(document.contents)}"><ul>{"".join(f"<li><a href={chr(34)}#{escape(b.anchor)}{chr(34)}>{writer.line(b.text)}</a></li>" for b in sections)}</ul></nav>' if document.contents else ""
     skip = f'<a class="skip" href="#summary">{escape(document.skip)}</a>' if document.skip else ""
-    return (f'<!doctype html>\n<html lang="{escape(document.language)}" dir="{document.direction}">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="{escape(policy)}">\n'
+    yield (f'<!doctype html>\n<html lang="{escape(document.language)}" dir="{document.direction}">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="{escape(policy)}">\n'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex">\n<meta name="referrer" content="no-referrer">\n<title>{writer.text(document.title)}</title>\n'
             f'<style>{style}</style>\n</head>\n<body{" class=" + chr(34) + "brief" + chr(34) if document.brief else ""}>\n{skip}<header><h1>{writer.text(document.title)}</h1>{f"<p>{chr(32).join(links)}</p>" if links else ""}</header>\n'
-            f'{contents}\n<main>\n' + "\n".join(body) + "\n</main>\n</body>\n</html>\n")
+           f'{contents}\n<main>\n')
+    for block in document.blocks:
+        if controls and isinstance(block, Heading) and block.anchor == above:
+            yield controls + "\n"
+        yield from writer.parts(block)
+        yield "\n"
+    yield "</main>\n</body>\n</html>\n"

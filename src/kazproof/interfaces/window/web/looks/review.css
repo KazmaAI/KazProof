@@ -26,3 +26,4 @@ mark { background: var(--medium); color: var(--medium-ink); font-weight: 700; te
 .review-past > li > p { margin: 0; } .review-number { margin-block-start: 20px; }
 @media (max-width: 760px) { .review-form { padding: 14px 12px; } .review-side { padding: 12px; } .foot.sticks:has(.primary:not([hidden])) > button { flex: 1 1 auto; } }
 @media (forced-colors: active) { .review-answer[aria-pressed=true] { border: 3px solid Highlight; } }
+.review-stage { margin: 14px 0 8px; font-size: 1.05rem; color: var(--muted); } .review-list .rows > li:first-child .review-stage { margin-block-start: 0; }

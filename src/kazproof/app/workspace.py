@@ -71,9 +71,14 @@ def located(project: Project, source: Source, now: datetime) -> Source:
 
 def outside(project: Project, folder: Path) -> Path:
     """A folder for results, outside of everything that is read or that holds the state."""
-    folder = folder.absolute().resolve()
     if folder.is_file():
         raise InvalidInput(f"{folder.name} is a file, name a folder")
+    return apart(project, folder)
+
+
+def apart(project: Project, folder: Path) -> Path:
+    """The same for a file that is written there. The folder around it can hold the documents."""
+    folder = folder.absolute().resolve()
     for name, root in [("the state", project.state.resolve()), *((f"the source {name}", root) for name, root in _read_places(project))]:
         if overlap(folder, root):
             raise InvalidInput(f"nothing can be written there, the folder overlaps with {name}")
@@ -167,7 +172,7 @@ def back_up(config: Path, target: Path, *, state_dir: Path | None = None, permis
     target = outside(project, target)
     with open_store(project, clock=clock) as store:
         report = backup(store, target, stopped=stopped)
-    return Outcome("workspace backup", report, [f"Saved {count(report['events'], 'event')} and {count(report['blobs'], 'content file')}.", *([unknown] if unknown else [])],
+    return Outcome("workspace backup", {**report, "unlooked": unknown}, [f"Saved {count(report['events'], 'event')} and {count(report['blobs'], 'content file')}.", *([unknown] if unknown else [])],
                    artifacts=[target.name])
 
 

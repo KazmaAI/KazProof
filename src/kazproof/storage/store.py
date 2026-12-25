@@ -59,6 +59,11 @@ def _event_digest(sequence: int, time: str, actor: str, operation: str, reason: 
     return digest([sequence, time, actor, operation, reason, subjects, content, previous])
 
 
+def diverged(names: list[str]) -> Conflict:
+    """An import would write over what was decided here."""
+    return Conflict(f"{len(names)} records changed in this workspace since the earlier import: {', '.join(names[:10])}. Review them, or repeat with --keep-local to keep the local history of these records")
+
+
 @dataclass
 class RunHandle:
     """A leased unit of work. The attempt number fences off a worker that lost its lease."""
@@ -211,16 +216,14 @@ class Change:
         if not self.open:
             raise InvalidInput("this change already ended, start a new one")
         db = self.store.db
-        diverged = db.execute(
+        apart = db.execute(
             "SELECT DISTINCT s.id, coalesce(s.origin, s.id) FROM stage s JOIN main.revision v ON v.id=s.id AND v.rev=s.rev"
             " WHERE s.run=? AND v.digest<>s.digest ORDER BY s.id", (run,)).fetchall()
-        if diverged and not keep_local:
-            names = ", ".join(name for _, name in diverged[:10])
-            raise Conflict(f"{len(diverged)} records changed in this workspace since the earlier import: {names}."
-                           " Review them, or repeat with --keep-local to keep the local history of these records")
+        if apart and not keep_local:
+            raise diverged([name for _, name in apart])
         db.execute("CREATE TEMP TABLE IF NOT EXISTS adopted(id TEXT, rev INTEGER, PRIMARY KEY(id, rev)) WITHOUT ROWID")
         db.execute("DELETE FROM adopted")
-        kept = [ident for ident, _ in diverged]
+        kept = [ident for ident, _ in apart]
         db.execute("INSERT INTO adopted SELECT s.id, s.rev FROM stage s LEFT JOIN main.head h ON h.id=s.id"
                    " WHERE s.run=?1 AND s.rev > coalesce(h.rev, 0) AND s.id NOT IN (SELECT value FROM json_each(?2))",
                    (run, json.dumps(kept)))
@@ -252,7 +255,7 @@ class Change:
         counts: dict[str, int] = {}
         for *_, kind in rows:
             counts[kind] = counts.get(kind, 0) + 1
-        return {"written": dict(sorted(counts.items())), "kept_local": [name for _, name in diverged]}
+        return {"written": dict(sorted(counts.items())), "kept_local": [name for _, name in apart]}
 
     def check(self) -> None:
         for (target, rev), owner in self._targets.items():
@@ -277,6 +280,7 @@ class Store:
         self.changing = False  # A change is open and has no event yet.
         self._ended: list[str] = []  # Runs that ended in it.
         self._outer = False  # Changes are parts of a longer transaction.
+        self.past = False  # A frozen state. The same history has other newest revisions there.
         self._within = False  # A trial is under way.
         self.wait = wait
         self._locks: dict[str, sqlite3.Connection] = {}  # by operation, for the runs of this process
@@ -376,7 +380,9 @@ class Store:
             db.executemany("INSERT INTO temp.head VALUES(?,?,?)", members)
             db.execute("CREATE INDEX temp.frozen_kind ON head(kind, id)")
             db.execute("COMMIT")
-            return Store(self.root, db, readonly=True, clock=self.clock, below=self.below)
+            found = Store(self.root, db, readonly=True, clock=self.clock, below=self.below)
+            found.past = True
+            return found
         except BaseException:
             db.close()
             raise
@@ -622,6 +628,15 @@ class Store:
         _having({part: () for name in names for part in name.split(".")})
         parts = "".join(f", json_extract(v.body, '$.{name}')" for name in names)
         yield from self.db.execute(f"SELECT h.id{parts} FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev WHERE h.kind=?{clause} ORDER BY h.id", (kind, *given))
+
+    def proven(self, kind: str, *names: str) -> Iterator[tuple[Any, ...]]:
+        """The same for every newest record of a kind, and each one is held against its digest first. So whoever shows what comes knows that nobody altered it."""
+        _having({part: () for name in names for part in name.split(".")})
+        parts = "".join(f", json_extract(v.body, '$.{name}')" for name in names)
+        for body, checksum, ident, *found in self.db.execute(f"SELECT v.body, v.digest, h.id{parts} FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev WHERE h.kind=? ORDER BY h.id", (kind,)):
+            if digest_bytes(body.encode("utf-8")) != checksum:
+                raise IntegrityError(f"{ident} was altered after it was written")
+            yield (ident, *found)
 
     def kinds(self) -> list[str]:
         return [row[0] for row in self.db.execute("SELECT DISTINCT kind FROM head ORDER BY kind")]

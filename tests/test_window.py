@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app.outcome import Outcome
+from kazproof.app.waiting import each
 from kazproof.domain.errors import Incomplete, InvalidInput
 from kazproof.interfaces import cli
 from kazproof.interfaces.window import home, jobs as window_jobs, server
@@ -544,6 +545,25 @@ class JobTests(unittest.TestCase):
         go.set()
         told = self.end(job)
         self.assertEqual((told["state"], told["code"], done), ("stopped", 130, []))
+
+    def test_what_the_work_does_now(self):
+        """Ten minutes with one stored step told nobody how far it was, and no stop reached it."""
+        seen, pick = [], lambda x: {k: x[k] for k in ("last", "now", "done", "whole", "steps")}
+
+        def work():
+            for number in each([*range(4)], "Comparing"):
+                seen.append(pick(job.told()))
+                if number == 1:
+                    for listen in list(store.LISTENERS):
+                        listen("Stored")
+                    seen.append(pick(job.told()))
+                if number == 2:
+                    self.jobs.stop(job.ident)
+        with self.jobs.change:  # It begins when its name is known.
+            job = self.jobs.start("a", work)
+        self.assertEqual(self.end(job)["state"], "stopped")
+        self.assertEqual(seen, [{"last": "Comparing", "now": True, "done": 0, "whole": 4, "steps": 0}, {"last": "Comparing", "now": True, "done": 1, "whole": 4, "steps": 0},
+                                {"last": "Stored", "now": False, "done": None, "whole": None, "steps": 1}, {"last": "Comparing", "now": True, "done": 2, "whole": 4, "steps": 1}])
 
     def test_stopping_before_it_began(self):
         go, seen = threading.Event(), []

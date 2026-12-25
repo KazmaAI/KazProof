@@ -10,10 +10,10 @@ from typing import Any, Literal
 from ..domain.records import Part, Predicate
 from ..extract.languages import key as folded
 from ..extract.languages import language as pack_for
-from ..extract.quantities import UNITS, Fact, convert, facts, unit_name
+from ..extract.quantities import PRICE, UNITS, Fact, convert, facts, unit_name
 from ..extract.text import squash
 
-VERSION = "5"
+VERSION = "7"
 _ORDER = {"eq": lambda a, b: a == b, "ne": lambda a, b: a != b, "lt": lambda a, b: a < b, "le": lambda a, b: a <= b,
           "gt": lambda a, b: a > b, "ge": lambda a, b: a >= b}
 _SIGN = {"eq": "", "ne": "not ", "lt": "less than ", "le": "at most ", "gt": "more than ", "ge": "at least ", "approx": "about "}
@@ -32,7 +32,8 @@ _SAME = {"percent", "ratio", "number", "celsius", "fahrenheit", "lb", "oz"}
 _MANY = {"copy": "copies", "foot": "feet", "inch": "inches"}
 _BOUND = {"le": ("max", "maximum", "limit", "limits", "cap", "quota", "quotas"), "ge": ("min", "minimum")}
 _LIMIT = {"maximum": "le", "minimum": "ge"}
-_SHOWN = {"workday": "business day"}
+_SHOWN = {"workday": "business day", "workhour": "working hour"}
+_PRICED = {"0": "free of charge", "0.5": "half the price", "1": "the full price"}
 _SIGNED = {"celsius": "°C", "fahrenheit": "°F"}
 
 
@@ -47,6 +48,8 @@ def show(value: Any, unit: str | None = None) -> str:
         text = "nothing" if value is None else str(value)
     if not unit:
         return text
+    if unit == PRICE:
+        return _PRICED.get(text, f"{text} of the price")
     if unit in _SIGNED:
         return f"{text} {_SIGNED[unit]}"
     if unit in _SHOWN:

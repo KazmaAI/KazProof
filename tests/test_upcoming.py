@@ -11,12 +11,14 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import observing, upcoming
+from kazproof.app import observing, reader, searching, upcoming
 from kazproof.domain import records as r
 from kazproof.interfaces.cli import parse, parser
-from support import reference
+from kazproof.project import load_project
+from kazproof.storage.store import Store
+from support import office, reference
 from support.causes import DAYS, LIMIT, TRIAL, CauseCase
-from support.project import ProjectCase
+from support.project import ProjectCase, rule_toml, source_toml
 
 WORDS = {"OWNER": "docs", "VERDICT": "supported", "KIND": "narrative", "REASON": "because", "NAME": "kim"}
 
@@ -387,6 +389,120 @@ class BoundTests(CauseCase):
         self.assertIn(f"{len(whole['dependents'])} dependents", said)
         self.assertIn(f"{len(whole['dependents']) - 2} more with a higher --limit", said)
         self.cli("uses", self.config, "product/settings.toml", "--limit", "0", code=2)
+
+
+
+class BeginTests(ProjectCase):
+    """With what to begin: first what contradicts a document that decides, then two languages of which one is known to be wrong, then other sure differences, then questions, and old findings without their sentence at the end."""
+
+    PAIRS = '\n[[translations]]\nid = "help"\nsource = "help"\npages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }]\n'
+    PAGES = {
+        "policy/loans.md": "# Loans\n\nA book is returned within 14 days.\n\nA reminder is sent 3 days before the end.\n",
+        "policy/cards.md": "# Cards\n\nA lost card costs $5.\n",
+        "help/en/cards.md": "# Cards\n\nA lost card costs $9.\n",
+        "help/en/loans.md": "# Loans\n\nA book is returned within 30 days.\n\nA reminder is sent 5 days before the end.\n\nOur shelves breathe.\n",
+        "help/en/return.md": "# Return\n\nA book is returned within 14 days.\n\nThe reading room has 12 seats.\n",
+        "help/ar/return.md": "# الإرجاع\n\nيُعاد الكتاب خلال 21 يومًا.\n\nفي قاعة القراءة 15 مقعدًا.\n",
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.configure(source_toml("policy", role="obligation", extra='approval = "approved"'), source_toml("help", extra='locales = { ar = ["ar/**"] }'), rules=rule_toml("rules", "obligation", "all", ["policy"], ["help"], True) + self.PAIRS)
+        for path, text in self.PAGES.items():
+            self.write(path, text)
+        for command in ("init", "compare", "audit"):
+            self.cli(command, self.config, code=None)
+
+    def found(self) -> list[dict]:
+        return self.result("review", "search", self.config, "--limit", "200", code=None)["items"]
+
+    def test_every_list_begins_with_what_is_sure(self):
+        rows = self.found()
+        stages = [x["stage"] for x in rows]
+        self.assertEqual(stages, sorted(stages, key=upcoming.STAGES.index))
+        self.assertEqual(set(stages), {"rule", "translation", "sure", "question"})
+        self.assertEqual({x["relation"] for x in rows if x["stage"] == "rule"}, {"conflict"})
+        ended = [x["against"]["path"] for x in rows if x["stage"] == "rule"]
+        self.assertEqual(ended, sorted(ended, key=lambda x: (-ended.count(x), x)), "one correction of a document settles its places, so they stand together")
+        self.assertEqual((ended[0], ended[-1], len(set(ended))), ("loans.md", "cards.md", 2))
+        known, open_ = ([x for x in rows if x["stage"] == y and x["kind"] == "finding"] for y in ("translation", "sure"))
+        self.assertIn("14 days", known[0]["reason"])
+        self.assertIn("12", open_[0]["reason"])
+        order, after = [], []
+        while True:
+            told = self.result("next", self.config, "--limit", "3", *after, code=None)
+            order += [x["id"] for x in told["items"]]
+            if not told["after"]:
+                break
+            after = ["--after", told["after"]]
+        self.assertEqual(len(order), len(set(order)))
+        self.assertEqual([x for x in order if x.startswith("comparison:")], [x["id"] for x in rows if x["kind"] == "comparison"])
+        stage = {x["id"]: x["stage"] for x in rows}
+        causes = {x["id"]: min((stage[p["finding"]] for p in x["places"]), key=upcoming.STAGES.index) for x in self.result("next", self.config, "--limit", "10", code=None)["items"] if x["kind"] == "correct"}
+        told = [causes.get(x) or stage[x] for x in order if x in causes or x in stage]
+        self.assertEqual(told, sorted(told, key=upcoming.STAGES.index), "corrections and questions in one order")
+        self.assertIn("translation", told[1:], "a contradiction stands before the first correction")
+        queues = self.result("inbox", self.config, code=None)["queues"]
+        self.assertTrue(queues)
+        for queue in queues:  # Each owner gets the own part in the same order.
+            self.assertEqual(queue["items"], [x for x in order if x in queue["items"]])
+
+    def test_an_advice_stands_beside_its_rule(self):
+        """`Correct this page` can be wrong, and only the words of the document that decides show that."""
+        rule = {"place": "policy/loans.md:3", "text": "A book is returned within 14 days.", "language": "en"}
+        known = next(x for x in self.found() if x["stage"] == "translation")
+        self.assertEqual(self.result("review", "show", self.config, known["id"], code=None)["deciding"]["rules"], [rule])
+        cause = next(x for x in self.result("next", self.config, "--limit", "10", code=None)["items"] if any(p["finding"] == known["id"] for p in x.get("places", ())))
+        self.assertEqual(cause["places"][0]["rules"], [rule])
+        self.assertTrue(cause["places"][0]["statement"]["whole_page"])
+        told = self.cli("next", self.config, "--limit", "10", code=None)
+        self.assertIn("decides: policy/loans.md:3  “A book is returned within 14 days.”", told)
+        self.assertNotIn("says the same in Arabic", told, "the statement about two whole pages is the opposite of the finding")
+        self.assertEqual(self.result("group", "show", self.config, cause["id"], code=None)["cause"]["members"][0]["rules"], [rule])
+
+    def test_a_file_without_lines_names_its_own_places(self):
+        """Nobody finds line 5 of a Word or PDF file."""
+        text = lambda *rows: office.docx("".join(map(office.par, rows)))  # noqa: E731
+        self.write("help/en/rooms.docx", text("Rooms", "The small room has 8 chairs."))
+        self.write("help/ar/rooms.docx", text("الغرف", "في الغرفة الصغيرة 6 كراسي."))
+        self.config.write_text(self.config.read_text(encoding="utf-8").replace('pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }]', 'pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }, { from = "{lang}/{page}.docx", to = "{lang}/{page}.docx" }]'), encoding="utf-8")
+        for command in ("compare", "audit"):
+            self.cli(command, self.config, code=None)
+        found, = [x for x in self.found() if x["kind"] == "finding" and x["path"] == "ar/rooms.docx"]
+        self.assertEqual(found["against"]["place"], "help/en/rooms.docx word/document.xml /body/p[2]")
+        point, = self.result("review", "show", self.config, found["id"], code=None)["points"]
+        self.assertEqual((point["at"], point["shown_at"]), ("word/document.xml /body/p[2]",) * 2)
+        lines = next(x for x in self.found() if x["stage"] == "translation")
+        self.assertRegex(lines["against"]["place"], r"\.md:\d+$")
+
+    def test_a_list_reads_each_capture_once(self):
+        """The list of a website with thousands of pages would take minutes if every difference read the whole capture again."""
+        for n in range(6):
+            self.write(f"help/en/seat{n}.md", f"# Seat\n\nRow {n} has {n + 20} chairs.\n")
+            self.write(f"help/ar/seat{n}.md", f"# المقعد\n\nفي الصف {n} عدد الكراسي {n + 50}.\n")
+        self.cli("audit", self.config, code=None)
+        project, read = load_project(self.config), []
+        whole = Store.manifest
+        reader.Reader._known.clear()
+        with Store.open(project.state, readonly=True) as store, patch.object(Store, "manifest", lambda one, x: read.append(x.source) or whole(one, x)):
+            looked = reader.quick(store)
+            found = [x.make(looked) for x in searching.entries(looked, None)]
+        self.assertGreater(sum(bool(x["page"]) for x in found), 6)
+        self.assertLessEqual(max(map(read.count, read)), 2, read)
+
+    def test_the_overview_says_with_what_to_begin_and_why(self):
+        begin = self.result("status", self.config, code=None)["begin"]
+        self.assertEqual({k: begin[k] for k in ("stage", "document")}, {"stage": "rule", "document": "policy/loans.md"})
+        self.assertGreater(begin["count"], begin["places"])
+        self.assertNotIn("Begin with", self.cli("status", self.config, code=None), "the judge comes first")
+        self.config.write_text(self.config.read_text(encoding="utf-8") + "\n[judge]\nenabled = false\n", encoding="utf-8")
+        self.cli("audit", self.config, code=None)
+        self.assertIn(f"Begin with {begin['count']} places where a document that decides or other evidence seems to say otherwise. policy/loans.md decides about {begin['places']}", self.cli("status", self.config, code=None))
+        self.cli("review", "dismiss", self.config, "--relation", "conflict", "--reason", "x", "--actor", "kim")
+        self.assertEqual(self.result("status", self.config, code=None)["begin"]["stage"], "translation")
+        self.write("help/ar/return.md", self.PAGES["help/ar/return.md"].replace("21", "14").replace("15", "12"))
+        self.cli("audit", self.config, code=None)
+        self.assertEqual(self.result("status", self.config, code=None)["begin"]["stage"], "sure")
 
 
 if __name__ == "__main__":

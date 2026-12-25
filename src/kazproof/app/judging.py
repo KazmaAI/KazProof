@@ -21,7 +21,7 @@ from .auditing import assessor, evaluate, evaluated
 from .following import last_evaluation
 from .judge_queue import ACROSS, MOST, SHOWN, counts_line
 from .outcome import Outcome, count, quoted
-from .workspace import made, open_store
+from .workspace import apart, made, open_store
 
 LARGEST = 4_000_000  # bytes of one file with answers
 HEAD = "Package of KazProof for the AI judge"  # first line of a file with a package
@@ -140,8 +140,9 @@ def _unreadable(found: Sequence[Mapping[str, str]]) -> list[str]:
     return [f"{count(len(found), 'document')} could not be read, so nobody is asked about {'it' if len(found) == 1 else 'them'}", *(f"  {x['file']}  {x['why']}" for x in found[:10]), *([f"  and {len(found) - 10} more"] if len(found) > 10 else [])] if found else []
 
 
-def put(done: Outcome, file: Path) -> Outcome:
+def put(done: Outcome, config: Path, file: Path, *, state_dir: Path | None = None) -> Outcome:
     """The whole package as a file, because many programs cut a long output. Only a file that this wrote before is replaced."""
+    apart(load_project(config, state_dir=state_dir), file)
     try:
         if file.exists() or file.is_symlink():
             with file.open("rb") as stream:
@@ -152,8 +153,8 @@ def put(done: Outcome, file: Path) -> Outcome:
     except OSError as error:
         raise InvalidInput(f"cannot write {file.name} ({error.strerror or error})") from None
     name = (done.result.get("package") or {}).get("name", "")
-    told = [f"{'The package ' + name if name else 'The answer'} stands in {file}, {count(text.count(chr(10)), 'line')} with {len(text)} characters. Read all of it, in parts if your program cuts long files"]
-    return replace(done, result={**done.result, "text": "", "output": str(file)}, lines=[*told, *(x for x in done.lines if x.startswith("Incomplete: "))])
+    what = "The package " + name if name else "The answer"
+    return replace(done, result={**done.result, "text": "", "output": str(file)}, lines=[f"{what} stands in {file}, {count(text.count(chr(10)), 'line')} with {len(text)} characters. Read all of it, in parts if your program cuts long files", *(x for x in done.lines if x.startswith("Incomplete: "))])
 
 
 def _page_of(book: judge_sheets.Book, name: str) -> str:
@@ -300,7 +301,7 @@ def tally(store: Store, project: Project) -> dict[str, Any]:
     waits = {i for w in found for i in [w.id, *(d.id for d in w.decisions)]}
     fresh = [d for d in mine if d.id not in waits]
     single = [d for d in fresh if "differences" not in (d.extra or {})]  # A whole page only sums up what was said about its differences.
-    marked = [f for f in store.heads("finding") if judged.MARKED in (f.extra or {})]
+    marked = [f for f in store.heads("finding") if judged.MARKED in (f.extra or {}) and not judged.by_person(f, map(store.get, f.decisions))]
     answered = [c for c in store.heads("comparison") if c.role == judged.ROLE]
     by: Counter[str] = Counter([*(d.actor for d in single), *(f.extra[judged.MARKED]["by"] for f in marked), *(c.actor for c in answered if not any(c.id in ((d.extra or {}).get("comparisons") or ()) for d in fresh))])
     overruled = []
@@ -308,7 +309,7 @@ def tally(store: Store, project: Project) -> dict[str, Any]:
         before = next((x for x in reversed(store.history(d.id)[:-1]) if x.basis != "reviewed"), None)
         if before is not None and before.basis == judged.BASIS and before.verdict != d.verdict:
             overruled.append(d)
-    return {"on": project.judge, "judged": sum(by.values()), "waiting": judge_queue.counted(found), "refused": judge_answers.refused(store, found), "overruled": [_row(store, d) for d in overruled], "disagree": [_other(x) for x in judge_seen.Reader(store).rows() if judge_seen.belongs(x, "disagree")] if project.judge else [],
+    return {"on": project.judge, "judged": sum(by.values()), "waiting": judge_queue.counted(found), "refused": judge_answers.refused(store, found), "overruled": [_row(store, d) for d in overruled], "disagree": [_other(x) for x in judge_seen.opposites(store)] if project.judge else [],
             "verdicts": dict(sorted(Counter([*(d.verdict for d in single), *(f.extra[judged.MARKED]["verdict"] for f in marked)]).items())), "agents": dict(sorted(by.items())), "kept": 0 if project.judge else sum(1 for _ in _silent(store))}
 
 

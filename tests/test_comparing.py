@@ -48,6 +48,11 @@ class ComparingCase(ProjectCase):
     def accept(self, *idents: str) -> None:
         self.cli("review", "accept", self.config, *idents, "--reason", "same subject", "--actor", "rana")
 
+    def agree(self) -> None:
+        """What somebody does who read the list: equal words with one answer, everything else by its ID."""
+        listed = [x["agrees_with"] for x in self.result("statements", self.config, "--lacking", "agrees")["statements"]]
+        self.accept(*(x["comparison"] for x in listed if not x["confirmed"]))
+
     def dismiss(self, *idents: str) -> None:
         self.cli("review", "dismiss", self.config, *idents, "--reason", "another product", "--actor", "rana")
 
@@ -75,6 +80,20 @@ class ProposalTests(ComparingCase):
         state = self.result("audit", self.config, code=3)["state"]
         self.assertEqual((state["comparisons"], state["findings"], state["unlinked"], state["agreeing"], state["differing"]), ({"conflict": 1}, {}, 0, 3, 1))
 
+    def test_what_the_program_says_about_pairs_of_pages_is_no_statement(self):
+        """KazProof writes down that a page says the same in Arabic. Two such sentences name files with other numbers, and nobody wrote either of them."""
+        for n in (12, 13):
+            self.write(f"help/hall-{n}.md", f"# Hall {n}\n\nThe lift is on the left.\n")
+            self.write(f"help/hall-{n}.ar.md", f"# القاعة {n}\n\nالمصعد على اليسار.\n")
+        with self.config.open("a", encoding="utf-8") as stream:
+            stream.write('\n[[translations]]\nid = "halls"\nsource = "help"\nlanguages = ["ar"]\npages = [{ from = "{page}.md", to = "{page}.ar.md" }]\n')
+        before = self.every()
+        self.cli("audit", self.config, code=None)
+        self.write("help/more.md", "# More\n\nThe lift is slow.\n")  # So that everything is compared again.
+        found = self.every()
+        self.assertEqual({k for k in found if "says the same in" in k}, set())
+        self.assertEqual({k: v["relation"] for k, v in found.items()}, {k: v["relation"] for k, v in before.items()})
+
     def test_what_counts_as_without_evidence(self):
         """Only what no document that decides speaks of. What agrees waits for a person and keeps the check incomplete."""
         self.page("data", [*HELP, "The office has 12 rooms."])
@@ -83,13 +102,15 @@ class ProposalTests(ComparingCase):
         self.assertEqual(state(), {"unlinked": 1, "agreeing": 3, "differing": 1, "verdicts": {}})
         listed = lambda what: [x["text"] for x in self.result("statements", self.config, "--lacking", what)["statements"]]  # noqa: E731
         self.assertEqual((listed("evidence"), listed("agrees")), (["The office has 12 rooms."], [HELP[0], HELP[2], HELP[3]]))
-        self.assertIn("agrees with policy/retention.md:8  Invoices are kept for 7 years.", self.cli("statements", self.config, "--lacking", "agrees"))
+        told = self.cli("statements", self.config, "--lacking", "agrees")
+        self.assertIn("agrees with policy/retention.md:8  Invoices are kept for 7 years.", told)
+        self.assertEqual((told.count("has the same words as"), told.count("waits for somebody who compares both sentences")), (1, 3))
         self.cli("baseline", "freeze", self.config, "--reason", "x", "--actor", "rana")
         blocked = {x["reason"]: x["count"] for x in self.result("baseline", "verify", self.config, code=None)["blockers"]}
         self.assertEqual((blocked["statements without evidence"], blocked["statements that agree with a document that decides, not confirmed"]), (1, 3))
         self.dismiss(self.every()[HELP[2]]["comparison"])
         self.assertEqual(state(), {"unlinked": 2, "agreeing": 2, "differing": 1, "verdicts": {}}, "a person said that it is about something else")
-        self.cli("review", "accept", self.config, "--relation", "same", "--relation", "agrees", "--reason", "the same", "--actor", "rana")
+        self.agree()
         self.assertEqual(state(), {"unlinked": 2, "agreeing": 0, "differing": 1, "verdicts": {"supported": 2}})
         self.page("data", ["We keep invoices for 9 years.", "The office has 12 rooms."])
         self.assertEqual([state()[k] for k in ("unlinked", "agreeing", "differing")], [1, 0, 0])
@@ -104,25 +125,26 @@ class ProposalTests(ComparingCase):
             audit, status = self.run_json("audit", self.config, code=None), self.run_json("status", self.config, code=None)
             return [audit["result"]["state"]["agreeing"], audit["completeness"], status["result"]["reach"], status["result"]["complete"], status["completeness"], self.result("report", self.config, code=None)["report"]["complete"]]
         self.assertEqual(said(), [1, "partial", "partial", False, "partial", False])
-        self.cli("review", "accept", self.config, "--relation", "same", "--relation", "agrees", "--reason", "the same", "--actor", "rana")
+        self.agree()
         self.assertEqual(said(), [0, "complete", "complete", True, "complete", True])
 
     def test_one_answer_for_many_leaves_out_what_another_document_contradicts(self):
         """With two rules a statement can agree with one document that decides and differ from another one."""
         self.write("contract/a.md", "---\neffective_from: 2027-01-01\n---\n# Contract\n\nInvoices are kept for 10 years.\n")
+        self.page("data", [POLICY[0], *HELP[1:3], POLICY[3]])
         self.configure(source_toml("policy", role="obligation", extra='approval = "approved"'), source_toml("contract", role="obligation", extra='approval = "approved"'), source_toml("help"),
                        rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True) + rule_toml("contract", "obligation", "all", ["contract"], ["help"], True))
         self.compared()
         self.result("audit", self.config, code=None)
         listed = [x["agrees_with"]["comparison"] for x in self.result("statements", self.config, "--lacking", "agrees")["statements"]]
-        told = self.cli("review", "accept", self.config, "--relation", "same", "--relation", "agrees", "--reason", "the same", "--actor", "rana")
+        told = self.cli("review", "accept", self.config, "--relation", "same", "--reason", "the same", "--actor", "rana")
         self.assertIn("another document that decides says something else: 1", told)
         with Store.open(load_project(self.config).state, readonly=True) as store:
             self.assertEqual({c.id for c in store.heads("comparison") if c.status == "accepted"}, set(listed))
             rows = list(store.heads("comparison"))
             for order in (rows, rows[::-1]):  # One difference counts more than any agreement, whichever is stored first.
                 with patch.object(store, "heads", lambda kind, order=order, **_: iter(order)):
-                    self.assertEqual({store.get(store.get(k).claim).text: v.relation for k, v in comparing.beside(store).items()}[HELP[0]], "conflict")
+                    self.assertEqual({store.get(store.get(k).claim).text: v.relation for k, v in comparing.beside(store).items()}[POLICY[0]], "conflict")
         self.assertEqual(len(listed), 2)
 
     def test_a_contradiction_comes_before_what_is_only_unclear(self):
@@ -179,11 +201,25 @@ class ProposalTests(ComparingCase):
             self.watch()
             self.assertEqual(self.verdicts(), {HELP[0]: verdict}, number)
 
-    def test_all_of_a_kind_can_be_accepted_at_once(self):
-        self.every()
-        self.cli("review", "accept", self.config, "--relation", "same", "--relation", "agrees", "--reason", "read them all", "--actor", "rana")
+    def test_one_answer_for_all_is_only_for_equal_words(self):
+        """An agreement in other words is confirmed by its ID, because a wrong one would hide a mistake for good."""
+        found = self.every()
+        for kinds in (("agrees",), ("same", "agrees")):
+            told = self.failure("review", "accept", self.config, *(a for k in kinds for a in ("--relation", k)), "--reason", "read them all", "--actor", "rana")
+            self.assertIn("confirmed by their IDs", told)
+        self.cli("review", "accept", self.config, "--relation", "same", "--reason", "read them all", "--actor", "rana")
+        self.watch()
+        self.assertEqual(sorted(self.verdicts()), [HELP[2]])
+        self.accept(found[HELP[0]]["comparison"], found[HELP[3]]["comparison"])
         self.watch()
         self.assertEqual(sorted(self.verdicts()), sorted((HELP[0], HELP[2], HELP[3])))
+
+    def test_the_agreements_that_wait_are_named_with_the_work(self):
+        self.every()
+        told = self.cli("audit", self.config, code=None)
+        self.assertIn("kazproof statements --lacking agrees shows both sentences", told)
+        self.assertNotIn("--relation agrees", told)
+        self.assertIn("Waiting for somebody who compares both sentences: 3 statements that agree with a document that decides", self.cli("next", self.config, code=None))
 
     def test_an_answered_comparison_waits_no_longer(self):
         found = self.every()
@@ -236,6 +272,67 @@ class ProposalTests(ComparingCase):
         self.dismiss(ident)
         self.watch()
         self.assertEqual(self.verdicts(), {HELP[1]: "insufficient"})
+
+
+class NearestTests(ComparingCase):
+    """What found no rule is not buried, and what was set aside is told."""
+
+    def listed(self) -> list[dict]:
+        self.cli("compare", self.config, code=None)
+        self.cli("audit", self.config, code=None)
+        return self.result("statements", self.config, "--lacking", "evidence")["statements"]
+
+    def test_the_nearest_rule_stands_beside_a_statement_without_one(self):
+        self.page("data", ["Blue is a calm colour for a room.", "Whoever leaves us gets the invoices of the last 9 years.", "The office has a small garden."])
+        found = self.listed()
+        self.assertEqual(found[0]["text"], "Whoever leaves us gets the invoices of the last 9 years.", "a value comes before a greeting")
+        near = found[0]["closest"]
+        self.assertEqual((near["path"], near["text"]), ("retention.md", POLICY[0]))
+        self.assertGreaterEqual(float(near["score"]["decimal"]), 0.25)
+        self.assertTrue(all("closest" not in x for x in found[1:]))
+        self.assertEqual(self.result("status", self.config, code=None)["standing"]["stated"], 1)
+        self.assertIn("could not tell whether both speak of the same thing", self.cli("statements", self.config, "--lacking", "evidence"))
+        self.assertEqual(self.result("audit", self.config, code=None)["state"]["findings"], {}, "it is no finding")
+
+    def test_an_arabic_statement_meets_a_rule_by_value_and_known_words(self):
+        self.write("help/ar.md", "# بياناتك\n\nأهلًا بكم في صفحتنا.\n\nتبقى الدردشات القديمة عندنا 30 يومًا.\n")
+        self.configure(source_toml("policy", role="obligation", extra='approval = "approved"'), source_toml("help", extra='locales = { ar = ["ar.md"] }'),
+                       rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True))
+        found = {x["text"]: x.get("closest", {}).get("text") for x in self.listed()}
+        self.assertEqual(found.get("تبقى الدردشات القديمة عندنا 30 يومًا."), POLICY[1])
+
+    def test_pages_that_were_set_aside_are_named(self):
+        self.write("policy/old.md", "---\nstatus: archived\n---\n# Old rules\n\nInvoices are kept for 5 years.\n")
+        self.write("help/draft.md", "---\ndraft: true\n---\n# Plans\n\nInvoices are kept for 3 years.\n")
+        told = self.cli("compare", self.config, code=None)
+        self.assertIn("Set aside, and compared with nothing: 2 pages", told)
+        found = self.result("compare", self.config, code=None)["aside"]
+        self.assertEqual([(x["source"], x["path"], x["state"], x["governs"]) for x in found], [("policy", "old.md", "archived", True), ("help", "draft.md", "draft", False)])
+        self.assertEqual(self.result("status", self.config, code=None)["aside"], found)
+        self.assertEqual(self.compared()[HELP[1]]["governing"]["path"], "retention.md")
+
+    def test_nothing_is_set_aside_without_a_reason(self):
+        self.assertEqual(self.result("compare", self.config, code=None)["aside"], [])
+
+
+class OwnSentenceTests(ComparingCase):
+    def test_the_sentences_of_the_program_are_never_compared(self):
+        """An audit stores one statement about each whole page and its version, such as `a.md says the same in Arabic as b.md`. Nobody wrote them."""
+        for tag, lines in (("en", HELP), ("ar", ["نحتفظ بالفواتير لمدة 7 سنوات.", "تُحذف رسائل الدردشة بعد 90 يومًا."])):
+            for n in range(3):
+                self.write(f"help/{tag}/page-{n}.md", f"# {n}\n\n" + "\n\n".join(lines) + "\n")
+        self.configure(source_toml("policy", role="obligation", extra='approval = "approved"'), source_toml("help", extra='locales = { ar = ["ar/**"] }'),
+                       rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True) + '\n[[translations]]\nid = "help"\nsource = "help"\npages = [{ from = "en/{page}.md", to = "{lang}/{page}.md" }]\n')
+        self.every()
+        self.cli("audit", self.config, code=None)
+        self.every()
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            own = {o.id for o in store.heads("occurrence") if o.method in ("site", "translation")}
+            self.assertTrue(own, "the audit stored statements about whole pages")
+            sides = {i for c in store.heads("comparison") for i in (c.governing, c.other, c.also) if i}
+            self.assertEqual(sides & own, set())
+            last = comparing.compared(store).stats
+            self.assertEqual({i for ids in last["unmatched"].values() for i in ids} & own, set())
 
 
 class ChangeTests(ComparingCase):

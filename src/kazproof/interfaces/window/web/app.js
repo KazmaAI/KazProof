@@ -86,14 +86,21 @@ export const app = {
     if (found === undefined) { console.error(`no text ${name}`); return name; }
     return found.replace(/\{(\w+)\}/g, (_, k) => apart(values[k] ?? `{${k}}`));
   },
+  // Every page of a project needs its project file. If that cannot be read, nothing is wrong with the stored data, and only its text helps. Nothing if the file is all right.
+  async damaged(file = null) {
+    file ??= app.project ? await app.ask("settings.look", { project: app.project }).catch(() => null) : null;
+    return file?.problem ? el("section", { class: "card" }, el("p", {}, parts.state("error", app.t("reports.set.damaged"))), parts.program(file.problem), el("p", { class: "muted" }, app.t("reports.set.damaged.next")), parts.row(parts.primary(app.t("reports.set.damaged.go"), () => app.go(`/project/${app.project}/settings/text`)))) : null;
+  },
   async ask(name, body = {}) { const told = await call("POST", `/api/ask/${name}`, body); return told.outcome ?? told.result; },
   // Sentences and values of the program itself are English. This gives the words of the window for those that have some, and nothing for the others.
   async known(values) {
     const wanted = [...new Set(values.filter(Boolean))].slice(0, 500);
     if (app.language !== "ar" || !wanted.length) return () => "";
     const { found } = await app.ask("core.arabic", { texts: wanted });
-    return (value) => found[value] ?? "";
+    return (value) => parts.renamed(found[value] ?? "");
   },
+  // How the sources of a project are called on the pages. See `sources` in parts.js.
+  async names(project) { parts.sources(project ? (await app.ask("projects.names", { project }).catch(() => ({}))).names : {}); },
   // Long work: a box with time, last step and a way to stop. Resolves with the finished job. It goes on if the person opens another page or loads this one again.
   async start(name, body = {}, { title = app.t("app.working"), quiet = false } = {}) {
     const { job } = await call("POST", `/api/start/${name}`, body, { "X-KazProof-Title": encodeURIComponent(title), "X-KazProof-Place": encodeURIComponent(location.hash.slice(1) || "/") });
@@ -249,7 +256,7 @@ function draw() {
     box.classList.toggle("waits", told.state === "waiting");
     if (some) { share.max = told.whole; share.value = told.done; }
     time.textContent = stopping ? app.t("app.stopping") : told.state === "waiting" ? app.t("app.waiting") : [app.t("app.since", { time: app.lasting(told.seconds) }), some ? app.t("app.share", { done: app.number(told.done), whole: app.number(told.whole) }) : told.steps ? app.t("app.stored", { steps: app.number(told.steps) }) : ""].filter(Boolean).join(" · ");
-    last.textContent = told.last ? app.t(told.steps ? "app.laststep" : "app.now", { step: parts.sentence(told.last) }) : told.seconds > 20 ? app.t("app.goon") : "";
+    last.textContent = told.last ? app.t(told.steps && !told.now ? "app.laststep" : "app.now", { step: parts.sentence(told.last) }) : told.seconds > 20 ? app.t("app.goon") : "";
     stop.disabled = Boolean(stopping);
   }
 }
@@ -350,6 +357,7 @@ async function show(stay = false, given) {
   if (!again) history.replaceState({ entry: `${Date.now()}-${turn}` }, "");
   const same = last === history.state.entry;
   last = history.state.entry;
+  document.body.dataset.entry = last; // The address changes a moment before its page is called for. Until both say the same, the page belongs to the former address.
   if (!stay && !same && Date.now() > read) at("said").replaceChildren();
   page.setAttribute("aria-busy", "true");
   typed = false;
@@ -377,11 +385,14 @@ async function show(stay = false, given) {
   const late = setTimeout(arrive, 200);
   document.title = `${app.t(found?.[0].title ?? "app.nopage")} · KazProof`;
   try {
+    if (found?.[0].project) await app.names(app.project);
+    if (turn !== shown) return;
     if (found) await found[0].show(root, app, path.slice(found[1].length + 1));
     else root.append(parts.title(app.t(unknown ? "app.noproject" : "app.nopage")), parts.text(app.t(unknown ? "app.noproject.about" : "app.nopage.about")), parts.row(parts.primary(app.t("app.home"), () => app.go("/"))));
   } catch (problem) {
     console.warn(problem);
-    if (turn === shown) root.replaceChildren(parts.title(app.t("app.failed")), parts.refusal(problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null));
+    const file = path.startsWith("/project/") ? await app.damaged() : null;
+    if (turn === shown) root.replaceChildren(...file ? [parts.title(app.t(found[0].title)), file] : [parts.title(app.t("app.failed")), parts.refusal(problem.message), el("p", { class: "muted" }, app.t(problem.code === 4 ? "app.defect" : "app.kept")), parts.row(parts.button(app.t("app.again"), () => show()), app.project && path.startsWith("/project/") && path !== CARE.replace(":project", app.project) ? parts.button(app.t("app.care"), () => app.go(CARE.replace(":project", app.project))) : null)]);
   }
   clearTimeout(late);
   if (turn !== shown) return;

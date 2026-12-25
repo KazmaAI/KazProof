@@ -251,6 +251,8 @@ class Held:
             reasons.append("the settings of the sources changed")
         if then.imported != now.imported:
             reasons.append("the verdict of the earlier audit changed")
+        if then.more != now.more:
+            reasons.append("what a person said about single differences changed")
         before, after, same = {x.selector.id: x for x in then.rows}, {x.selector.id: x for x in now.rows}, set()
         for ident in sorted(before.keys() | after.keys()):
             old, new = before.get(ident), after.get(ident)
@@ -259,7 +261,7 @@ class Held:
                 same.add(r.make_id("evidence", ident))
                 if row.binding.method in (DERIVED, *PAIRED) and self._unchanged_files(row, None, event):
                     continue  # Another version finds more or less in the same files.
-                reasons.append(f"{_label(row)}: {'evidence was added' if old is None else 'evidence was removed'}")
+                reasons.append(f"{_label(row)}: evidence was added" if old is None else f"{_label(row)}: evidence was removed")
                 continue
             told = []
             if old.settings != new.settings or old.binding.role != new.binding.role or old.said != new.said:

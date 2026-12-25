@@ -9,11 +9,12 @@ from dataclasses import dataclass, field
 from html import escape
 import io
 import re
+from typing import Any
 import zipfile
 
 from ..domain.errors import InvalidInput
 from .compose import Composer
-from .document import Block, Card, Document, Excerpt, Facts, Heading, Items, Paragraph, leaning, spoken, visible
+from .document import Block, Card, Document, Excerpt, Facts, Heading, Items, Later, Paragraph, leaning, spoken, visible
 from .machine import ACTIVE, Table, tables
 from .texts import Words
 from .view import NONE, Report
@@ -65,11 +66,11 @@ def fitted(text: str, cut: str) -> str:
 class Sheet:
     name: str
     widths: tuple[int, ...]
-    rows: list[list[tuple[Value, int]]] = field(default_factory=list)
+    rows: Any = field(default_factory=list)  # each one a list of values with their styles
     filtered: bool = False  # whether the first row names the columns of all the others. If not, the sheet is prose
 
     def xml(self, rtl: bool, cut: str) -> Iterator[str]:
-        last = f"{column(max((len(r) for r in self.rows), default=1) - 1)}{max(len(self.rows), 1)}"
+        last = f"{column((len(self.widths) if self.filtered else max((len(r) for r in self.rows), default=1)) - 1)}{max(len(self.rows), 1)}"
         view = f'<sheetView{" rightToLeft=" + chr(34) + "1" + chr(34) if rtl else ""} workbookViewId="0"'
         fit = "" if self.filtered else '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
         yield (f'{_HEAD}<worksheet xmlns="{_MAIN}">{fit}<dimension ref="A1:{last}"/><sheetViews>{view}'
@@ -152,7 +153,13 @@ def sheets(report: Report, words: Words) -> Iterator[Sheet]:
     for table in tables(report):
         if table.name not in names or not table.rows and report.shared:
             continue
-        shown = [n for n, name in enumerate(table.columns) if not (report.shared or name in SELDOM) or any(row[n] not in (None, "") for row in table.rows) and not (name == "owner" and report.hides("owners"))]
+        doubt = {n for n, name in enumerate(table.columns) if report.shared or name in SELDOM}
+        empty = set(doubt)
+        for row in table.rows if doubt else ():
+            empty -= {n for n in empty if row[n] not in (None, "")}
+            if not empty:
+                break
+        shown = [n for n, name in enumerate(table.columns) if n not in doubt or n not in empty and not (name == "owner" and report.hides("owners"))]
         yield _sheet(table, shown, names[table.name], words)
 
 
@@ -161,7 +168,14 @@ def _sheet(table: Table, shown: list[int], name: str, words: Words) -> Sheet:
         raise InvalidInput(f"a spreadsheet has no room for {len(table.rows)} {table.name}, select a part of the report")
     ways = [_translated(words, table.name, table.columns[n]) for n in shown]
     head = [(words.name("column", table.columns[n]) or table.columns[n], HEADER) for n in shown]
-    return Sheet(name, tuple(_WIDE.get(table.columns[n], 18) for n in shown), [head, *([(visible(x) if isinstance(x := way(row[n]), str) else x, PLAIN) for n, way in zip(shown, ways)] for row in table.rows)], True)
+    make = table.rows.make if isinstance(table.rows, Later) else lambda row: row
+
+    def one(item: Any) -> list[tuple[Value, int]]:
+        if item is None:
+            return head
+        row = make(item)
+        return [(visible(x) if isinstance(x := way(row[n]), str) else x, PLAIN) for n, way in zip(shown, ways)]
+    return Sheet(name, tuple(_WIDE.get(table.columns[n], 18) for n in shown), Later([None, *(table.rows.items if isinstance(table.rows, Later) else table.rows)], one), True)
 
 
 def write(report: Report, language: str) -> bytes:
@@ -191,5 +205,5 @@ def write(report: Report, language: str) -> bytes:
         for name, pieces in parts:
             about = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))  # no clock, so that the same report gives the same file
             about.compress_type, about.create_system, about.external_attr = zipfile.ZIP_DEFLATED, 3, 0o644 << 16
-            archive.writestr(about, "".join(pieces).encode("utf-8"))
+            archive.writestr(about, b"".join(x.encode("utf-8") for x in pieces))
     return out.getvalue()

@@ -4,12 +4,15 @@ A person wins over the judge, and the judge over the rules. Nothing is ever take
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
+from typing import Any
 
 from ..domain import records as r
+from ..domain.wire import plain
 from ..storage.store import Store
 from .links import JUDGED, PAIRED, decisions
+from .points import ANSWERS, said_of
 
 ROLE = "judge"
 METHOD = BASIS = JUDGED  # of a decision, and the method of evidence that a judge named
@@ -25,8 +28,16 @@ def who(decision: r.Decision) -> str:
     return WHO[decision.basis]
 
 
+def by_person(item: r.Finding, answers: Iterable[r.Decision]) -> bool:
+    """Whether a person spoke of the differences that this finding is about, and not only of the whole pages."""
+    members, said = (item.extra or {}).get("members") or {}, {d.id: said_of(d) for d in answers}
+    return any(members.values()) and all(k in said.get(ident, {}) for ident, keys in members.items() for k in keys)
+
+
 def by(item: r.Finding, answers: Iterable[r.Decision]) -> str:
     """Who said last that this is wrong. Of several places the least sure one counts."""
+    if by_person(item, answers := list(answers)):
+        return PERSON
     if MARKED in (item.extra or {}):
         return AI
     found = {who(a) for a in answers if a.basis != BASIS or "members" not in (item.extra or {})} or {RULES}
@@ -37,14 +48,14 @@ def by(item: r.Finding, answers: Iterable[r.Decision]) -> str:
 
 def doubted(item: r.Finding, answers: Iterable[r.Decision], on: bool) -> bool:
     """Whether only rules found it, and the judge that has the last word has not looked."""
-    return on and item.status not in r.CLOSED and by(item, answers) == RULES
+    return on and item.status not in r.IDLE and by(item, answers) == RULES
 
 
 def verdicts(store: Store) -> int:
     """How many answers an AI gave that count now, also those about single differences of two pages and about two documents."""
     whole = [d for d in decisions(store) if d.basis == BASIS]
     told = {c for d in whole for c in (d.extra or {}).get("comparisons", ())}
-    return sum("differences" not in (d.extra or {}) for d in whole) + sum(MARKED in (f.extra or {}) for f in store.heads("finding")) + sum(c.role == ROLE and c.id not in told for c in store.heads("comparison"))
+    return sum("differences" not in (d.extra or {}) for d in whole) + sum(MARKED in (f.extra or {}) and by(f, map(store.get, f.decisions)) == AI for f in store.heads("finding")) + sum(c.role == ROLE and c.id not in told for c in store.heads("comparison"))
 
 
 CLAIMED, FINE = ("contradicted", "conflict", "outdated", "disagreement", "different"), ("supported", "same", "agrees")  # what rules say if something is wrong in their eyes, and if nothing is
@@ -75,6 +86,26 @@ def last(store: Store, head: r.Decision | None) -> r.Decision | None:
         if item.basis == BASIS:
             return item
     return None
+
+
+def summed(store: Store, now: Any, old: r.Decision, said: Mapping[str, Mapping[str, str]], at: str, actor: str = "") -> r.Decision | None:
+    """The verdict about two whole pages when the judge or a person has spoken of each of their differences. `said` is what people said about single ones, and `now` how the pages compare. Nothing if the judge has not spoken here, or somebody still has to."""
+    if not actor and (old.basis != BASIS or "differences" not in (old.extra or {})):
+        return None
+    found = [f for f in store.referrers(old.id, kind="finding", role="decisions") if (f.extra or {}).get("members")]
+    own = [f.extra["members"].get(old.id) or () for f in found]
+    marks = [(f.extra or {}).get(MARKED) for f in found]
+    people = [[said[k] for k in keys] if keys and all(k in said for k in keys) else [] for keys in own]
+    if not any(m and not p for m, p in zip(marks, people)) or not all(m or p or f.status in r.IDLE for m, p, f in zip(marks, people, found)):
+        return None
+    if any(p.verdict == "insufficient" for p in (old.breakdown or ())):
+        return None
+    told = [(any(x["verdict"] != "supported" for x in p), x["reason"]) for p in people for x in p[:1]] + [(m["verdict"] in ("different", "insufficient"), m["reason"]) for m, p in zip(marks, people) if m and not p]
+    wrong = [why for bad, why in told if bad]
+    before_ = {"says": old.verdict, "by": who(old)} if old.basis != BASIS else plain((old.extra or {}).get("rules"))
+    return replace(old, rev=old.rev + 1, occurrence=now.occurrence.ref, verdict="contradicted" if wrong else "supported", reason=". ".join(dict.fromkeys(x.rstrip(".") for x in wrong or [why for _, why in told]))[:2000] + ".", method=METHOD, basis=BASIS, role=ROLE, actor=actor or old.actor,
+                   decided_at=at, dependency_key=now.read, breakdown=(), evidence=tuple(e.ref for e in now.records if e.kind == "evidence"), citations=tuple(dict.fromkeys(x for m, p in zip(marks, people) if m and not p for x in m["proof"])),
+                   extra={"rules": before_, "change": "none", "differences": [f.id for f in found], **({ANSWERS: plain(said)} if said else {})}, decision_owner=None)
 
 
 def asks(store: Store, packet: r.Packet, on: bool) -> bool:

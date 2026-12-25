@@ -11,9 +11,10 @@ from itertools import count
 from math import log
 import re
 
+from ..domain.pace import each
 from ..domain.scope import Scope
 from ..extract.languages import folded, key, language
-from ..extract.quantities import Fact, counted, facts, label_unit, named, numbered, rhythms
+from ..extract.quantities import PRICE, UNITS, Fact, counted, facts, label_unit, named, numbered, rhythms
 from ..extract.text import squash
 from .groups import groups
 
@@ -34,6 +35,31 @@ _AGAINST = {word: frozenset(other for pair in (*_PAIRS_AGAINST, *_ACTIONS) if wo
 ACTIONS = frozenset().union(*_ACTIONS)
 CONTRARY = {frozenset(x.split()) for x in ("before after", "before from", "until after", "until from", "with without", "if unless", "at unless", "above below", "inside outside")}  # Both cannot hold for the same thing.
 APART = {frozenset(x.split()) for x in ("before during", "after during", "before at", "after at", "before if", "to from", "into out", "at outside", "until during")}  # They say something else, and nobody can tell whether it matters.
+_TELLING = frozenset("another others again instead both few several own".split())  # Short words that change what a sentence says.
+_BEFORE_NOUN = frozenset("a an the this that these those each every any no all some of for by with from in on per your our their its his her my whose".split())
+_DEGREE = frozenset(key(w) for w in "enough sufficient necessary possible كاف كافية ضروري ممكن longest shortest latest earliest highest lowest largest smallest longer shorter later earlier higher lower larger smaller أطول أقصر أقصى أدنى أعلى أقل أكبر أصغر".split())  # They tell how much or how well, and not of what.
+SOONER, LATER = (frozenset(key(w) for w in words.split()) for words in ("before until till up under below قبل حتى لغاية دون تحت", "after from since over above بعد من منذ فوق"))  # What stands before a value and says on which side of it something is.
+FEWER, MORE = (frozenset(key(w) for w in words.split()) for words in ("less fewer lower shorter smaller cheaper earlier younger أقل أدنى أقصر أصغر أرخص أبكر", "more higher longer larger bigger dearer later older أكثر أعلى أطول أكبر أغلى"))
+_IDLE = frozenset(key(w) for w in "us me him them itself themselves ourselves yourself yourselves myself anything something everything anyone someone everyone anybody somebody everybody value values date dates لنا لكم لهم إياه إياها قيمة قيم تاريخ تواريخ".split())  # Who is spoken to, and that a value or a day follows.
+_BEFORE_VERB = frozenset("i you we they he she it to not never who".split())
+GENERAL = frozenset(language(tag).concept(w) for tag, words in (("en", "thing item object article product goods piece amount sum file content kind type sort person people"), ("ar", "شخص أشخاص شيء أشياء غرض أغراض منتج منتجات سلعة سلع قطعة قطع مبلغ مبالغ ملف ملفات محتوى عملية عمليات نوع"))
+                    for w in words.split())  # They stand for nearly every other noun.
+_NOBODY = re.compile(r"\b(?:nobody|nothing|no one)\b")
+# Without a price. `Pay nothing` denies no more than `free of charge` does.
+_FREE = {"en": re.compile(r"(?<!feel )(?<!not )(?<!never )(?<!n't )\bfree(?: of (?:any )?charge)?\b(?! (?:of|from|to|spaces?|seats?|rooms?|places?|time|plans?|tiers?|editions?|versions?|accounts?)\b)|\b(?:at|for) no (?:extra |additional )?(?:cost|charge)\b|\bwithout (?:any |a |an )?(?:extra |additional )?(?:charge|costs?|fee)\b"
+                          r"|\b(?:pays?|costs?|charges?) nothing\b|\bnothing is charged\b|\bno (?:fee|charge|costs?)\b"),
+         "ar": re.compile(r"(?<!غير )(?<!ليس )(?<!ليست )(?<!\w)(?:[وبف]?(?:ال)?مجان\w*|[وف]?(?:بلا|بدون|من دون|دون) (?:اي )?(?:مقابل|رسوم?|تكلف[هة])|[وف]?لا (?:[تين]دفع\w*|[ين]كلف\w*) (?:اي )?شي\w*)(?!\w)")}
+# `Tell customers that they can…` says what follows.
+_FRAMED = {"en": re.compile(r"^(?:please )?(?P<word>tell|inform|remind|remember|note|explain)\b(?: [\w'-]+){0,4}? that\b"), "ar": re.compile(r"^(?P<word>اخبر\w*|ابلغ\w*|ذكر\w*|تذكر\w*|لاحظ\w*|اعلم\w*)(?: \w+){0,3}? (?:ب?ان|ب?انه|ب?انها|ب?انهم)(?!\w)")}
+# A denial that belongs to a thing, as in `a booking that was not paid is kept`, and none of what is said about it.
+_PART = {"en": re.compile(r"(?P<noun>[\w'-]+),? (?:that|which|who|whom|whose)(?: (?:is|are|was|were|be|been|has|have|had|do|does|did|can|could|will|would|may|must|should|i|you|we|they|he|she|it|nobody))*? (?:not|never|cannot|nobody|[\w]+n't)\b"),
+         "ar": re.compile(r"(?<!\w)(?:الذي|التي|الذين|اللذان|اللتان|ممن)(?: \w+){0,2}? (?:لا|لم|لن|ليست?)(?!\w)|(?<!\w)غير (?=ال\w)")}
+_REFERS = {"en": (re.compile(r"\b(?:it|they|them|these|those)\b"), re.compile(r"^(?:which|who|whose)\b|^(?:(?:on|with|in|for|at) [^,.;]{1,40}?,? )?(?:it|they)\b(?! (?:is|was)(?: \w+){1,3} (?:to|that)\b)"), re.compile(r"\bthen\b")),
+           "ar": (re.compile(r"(?<!\w)(?:من|ل|في|ب|عن|علي)(?:ها|هم|هما|هن)(?!\w)|(?<!\w)(?:هي|هم|هما|هن)(?!\w)"), re.compile(r"^(?:و|ف)?(?:هو|هي|هم)(?!\w)"), re.compile(r"(?<!\w)(?:عندئذ|حينئذ|حينها|بعدئذ)(?!\w)|(?<!\w)ف[ت]صبح(?!\w)"))}
+ENDING, LASTING = (frozenset(map(language("en").stem, words.split())) for words in ("delete remove discard destroy erase expire end close lose dispose stop leave depart empty", "keep stay remain hold store last continue valid"))
+PRICED = frozenset(language("en").stem(w) for w in "free fee price pay cost charge money".split()) | {"unit:money", f"unit:{PRICE}"}  # What says no more than that something has a price, or none.
+_COSTS = frozenset(("free", "unit:money", f"unit:{PRICE}"))
+HAVING = frozenset(language("en").stem(w) for w in "include cover contain comprise offer provide give get allow permit bring".split())  # What a table says without a verb.
 DENYING = frozenset(("without", "except", "unless"))
 
 
@@ -105,6 +131,28 @@ def states(text: str, tag: str) -> tuple[tuple[str, int, int], ...]:
     return tuple((language("en").stem(pack.state.get(word, word)), places[start], places[end - 1] + 1) for word, start, end in found)
 
 
+_SECTION = re.compile(r"\s*\d+(?:[.\u066b-]\d+)+[.)]?\s+|\s*\d+[.)]\s+")
+
+
+def leading(text: str) -> int:
+    """Where a text begins behind the number of its section, as in `1.2 Visitors…`."""
+    return found.end() if (found := _SECTION.match(text)) else 0
+
+
+@lru_cache(maxsize=65536)
+def ordinals(text: str, tag: str) -> tuple[tuple[str, int], ...]:
+    """Places in an order, such as `the third day`, with the stem of what is counted."""
+    pack, result = language(tag), []
+    stated = [f for f in facts(text, tag)]
+    words = [*_TOKEN.finditer(text)]
+    for at, word in enumerate(words):
+        if (number := pack.word(pack.ordinals, word[0])) is None or any(f.start < word.end() and word.start() < f.end for f in stated):
+            continue
+        beside = words[at - 1:at] if pack.article and key(word[0]).startswith(pack.article) else words[at + 1:at + 2]  # `اليوم الثالث`, but `ثالث يوم`.
+        result.append((min(concepts(beside[0][0], tag)[0], default="") if beside else "", int(str(number))))
+    return tuple(result)
+
+
 @dataclass(frozen=True)
 class Link:
     """How a part of a sentence stands to the thing that it names first, as in `before every rental`."""
@@ -145,7 +193,7 @@ def links(text: str, tag: str) -> tuple[Link, ...]:
     return tuple(result)
 
 
-_TIME = ("duration", "calendar", "workday")
+_TIME = ("duration", "calendar", "workday", "workhour")
 _IMPLIED = {kind: frozenset(language("en").stem(w) for w in words.split()) for kind, words in {
     "time": "time duration long period", "clock": "hour time clock", "money": "price fee amount sum", "data": "size space", "ratio": "rate share"}.items()}
 
@@ -161,6 +209,11 @@ def unvalued(text: str, tag: str) -> str:
     for item in sorted({*((x.start, x.end) for x in (*facts(text, tag), *rhythms(text, tag), *named(text, tag))), *((x.at, x.end) for x in numbered(text, tag))}, reverse=True):
         text = text[:item[0]] + " " * (item[1] - item[0]) + text[item[1]:]
     return text
+
+
+def nothing(fact: Fact) -> bool:
+    """Whether it is the price of what costs nothing. `Passage.gratis` says that too, so it counts as an amount only beside another part of a price, such as the half."""
+    return fact.unit == PRICE and fact.value == 0
 
 
 @dataclass(frozen=True)
@@ -215,11 +268,13 @@ class Passage:
     @cached_property
     def words(self) -> Mapping[str, float]:
         """Weight of each word. Conditions and exceptions count less, because a page may leave them out."""
-        body, _, foreign = concepts(unvalued(self.main, self.tag), self.tag)
+        text = self.main if not self.gratis or self._short not in _FREE else _FREE[self._short].sub(lambda m: " " * len(m[0]), folded(self.main)[0])
+        body, _, foreign = concepts(unvalued(text, self.tag), self.tag)
+        body |= {"free", *(("fee",) if any(re.search(r"fee|charge|رسوم|رسم", m[0]) for m in _FREE[self._short].finditer(folded(self.text)[0])) else ())} if self.gratis else {"free"} if any(map(nothing, self.values)) else set()
         body = _grouped(body, self.main, self.tag)
         result = {w: _FOREIGN if w in foreign else 1.0 for w in sorted(body)}
         for kind in self.measures:  # What is measured identifies a statement. How much is what gets compared.
-            result = {w: v for w, v in result.items() if w not in _IMPLIED.get(kind, ())} | {f"unit:{kind}": _MEASURE}
+            result = {w: v for w, v in result.items() if w not in _IMPLIED.get(kind, ())} | {f"unit:{kind}": 1.0 if kind == PRICE else _MEASURE}
         paced = {language("en").stem(u) for f in self.values for u in f.per}
         result = {w: _QUALIFIER if w in paced else v for w, v in result.items()}
         for phrase in (*self.conditions, *self.exceptions):
@@ -249,6 +304,8 @@ class Passage:
     def amounts(self) -> Mapping[str, Fact]:
         """How many of which things, for each that is counted once."""
         found = [(min(names), fact) for word, fact in counted(self.main, self.tag) if (names := concepts(word, self.tag)[0])]
+        if self.form == "cell" and len(single := [f for f in self.values if f.kind == "number" and (f.unit is None or f.family.startswith("count:"))]) == 1 and not found:
+            found = [(name, single[0]) for label in self.context[-2:] for name in sorted(concepts(unvalued(label, self.tag), self.tag)[0])]  # The column says what is counted.
         often = Counter(name for name, _ in found)
         return {name: fact for name, fact in found if often[name] == 1}
 
@@ -273,7 +330,7 @@ class Passage:
     def measures(self) -> tuple[str, ...]:
         paces = rhythms(self.main, self.tag)
         steady = {x.stated.start for x in paces if x.stated}  # `Every seven days` and `weekly` measure the same.
-        found = {measure(f) for f in self.values if (f.unit or f.kind in ("date", "clock")) and f.start not in steady}
+        found = {measure(f) for f in self.values if (f.unit or f.kind in ("date", "clock")) and f.start not in steady and not nothing(f)}
         return tuple(sorted(found | {x.kind for x in named(self.main, self.tag)} | ({"rhythm"} if paces else set())))
 
     @cached_property
@@ -288,9 +345,137 @@ class Passage:
         return {w for w in self.words.keys() - other.words.keys() - other.around if self.words[w] > _QUALIFIER}
 
     @cached_property
+    def named(self) -> frozenset[str]:
+        """The words of `words` that name a thing or a property. A verb says what happens to it."""
+        pack, english = language(self.tag), language("en")
+        acts, names = set(), set()
+        words = [key(w) for w in _TOKEN.findall(self.main)]
+        verbal = [pack.has(pack.verbs, w) or re.fullmatch(pack.verb, w) is not None for w in words]
+        for at, word in enumerate(words):
+            before, behind = words[at - 1] if at else "", words[at + 1:at + 2]
+            noun = pack is english and word not in pack.auxiliaries and (before in _BEFORE_NOUN or at > 0 and verbal[at - 1] and before not in pack.auxiliaries or before not in _BEFORE_VERB and before not in pack.auxiliaries and (verbal[at + 1:at + 2] == [True] or behind in (["that"], ["which"], ["of"])))
+            leads = at == 0 and pack.verb_first and self.form != "cell" and not word.startswith(pack.article) and bool(behind) and any(behind[0].startswith(p) for p in pack.prefixes if p.endswith(pack.article) or p == "لل")  # `أعد الكتاب`
+            act = verbal[at] and not noun or leads or word in _DEGREE or pack is english and word.endswith("ly")  # `The export` and `exports are kept`, but `we export`.
+            (acts if act else names).update(concepts(word, self.tag)[0])
+        for phrase in (*self.conditions, *self.exceptions):
+            names |= concepts(unvalued(phrase, self.tag), self.tag)[0] if phrase not in self.main else set()
+        return frozenset(w for w in self.words if not w.startswith("unit:") and (w not in acts or w in names or w in self.proper)) - spans()
+
+    @cached_property
+    def home(self) -> frozenset[str]:
+        """Proper names that the title of the page has as well, such as the station that the page is about. A language without capitals shows them only as words that nobody translated."""
+        pack = language(self.tag)
+        if not self.context or self.form == "cell":
+            return frozenset()
+        title = {key(w) for w in _TOKEN.findall(self.context[0])}
+        words = [m[0] for m in _TOKEN.finditer(self.main)]
+        foreign = concepts(self.main, self.tag)[2]
+        return frozenset(name for at, word in enumerate(words) if key(word) in title and (at and word[:1].isupper() if pack.capital else True) for name in concepts(word, self.tag)[0] if pack.capital or name in foreign)
+
+    @cached_property
+    def proper(self) -> frozenset[str]:
+        """Names with a capital letter inside of the sentence."""
+        words = [m[0] for m in _TOKEN.finditer(self.main)]
+        return frozenset(name for word in words[1:] if language(self.tag).capital and word[:1].isupper() for name in concepts(word, self.tag)[0])
+
+    @cached_property
+    def refers(self) -> bool:
+        """Whether the thing that the sentence is about stands in an earlier one, as in `it costs 3 dollars there` or `we keep them for 35 days`."""
+        if self.form == "cell" or self._short not in _REFERS:
+            return False
+        (anywhere, first, later), plain = _REFERS[self._short], folded(self.main)[0].strip()
+        return anywhere.search(plain) is not None and not self.named - self.light or first.search(plain) is not None or later.search(plain) is not None and not self.conditions
+
+    @cached_property
+    def light(self) -> frozenset[str]:
+        """Words that tell nothing of their own: those without a meaning by themselves, those that make a value a bound, and those of a duty, which are compared as such."""
+        pack, (plain, places) = language(self.tag), folded(self.main)
+        marks = [m.span() for pattern in (pack.negation, *(p for p, _ in (*pack.modality, *pack.quantifiers))) for m in re.finditer(pattern, plain) if m[0]]
+        found = {(places[a], places[b - 1] + 1) for a, b in (*marks, *(m.span() for m in _linking(self.tag).finditer(plain) if m[0]))}
+        words = [*_TOKEN.finditer(self.main)]
+        if (framed := _FRAMED.get(self._short)) and (m := framed.match(plain)):
+            found.add((places[m.start("word")], places[m.end("word") - 1] + 1))
+        for fact in self.values:
+            if fact.kind == "version" and (before := [w.span() for w in words if w.end() <= fact.start]):
+                found.add(before[-1])  # What stands before its number.
+            if fact.operator != "eq" and fact.start:
+                near, at = folded(self.main[:fact.start])
+                for pattern in (*(p for p, _ in pack.bounds), *(re.escape(p) for p, _ in pack.comparators)):
+                    if m := re.search(rf"(?:{pattern})\s*\Z", near):  # `ألا يزيد وزن الحقيبة على` holds a noun. A word that the bound does without says something of its own.
+                        parts = [*re.finditer(r"\S+", m[0])]
+                        found |= {(at[m.start() + x.start()], at[m.start() + x.end() - 1] + 1) for x in parts if len(parts) == 1 or not re.fullmatch(rf"(?:{pattern})\s*", squash(m[0][:x.start()] + m[0][x.end():]))}
+        often, seldom = Counter(), Counter()
+        for word in words:
+            plain = key(word[0])
+            forms = (plain, *(plain[len(p):] for p in pack.prefixes if plain.startswith(p)))
+            idle = plain == "مقابل" and self.gratis or plain in pack.filler and plain not in _TELLING or any(x in _IDLE for x in forms) or any(x in pack.stop for x in forms[1:]) or any(a <= word.start() < b for a, b in found)
+            for name in concepts(word[0], self.tag)[0]:
+                (often if idle else seldom)[name] += 1
+        return frozenset(often.keys() - seldom.keys())
+
+    @property
+    def _short(self) -> str:
+        return self.tag.casefold().partition("-")[0]
+
+    @cached_property
+    def gratis(self) -> bool:
+        """Whether something has no price."""
+        pattern = _FREE.get(self._short)
+        return pattern is not None and pattern.search(folded(self.said if self.form == "cell" else self.text)[0]) is not None  # `Free` can be the name of a row. In `not free of charge` the value is there as well, and denied.
+
+    def priced(self, phrase: str) -> bool:
+        """Whether a condition such as `without a fee` only says that something has no price."""
+        return self.gratis and _FREE[self._short].search(folded(phrase)[0]) is not None
+
+    @cached_property
+    def refused(self) -> bool:
+        """Whether its conditions deny something, as in `if the first key is not broken`. `Unless it is broken` says the same."""
+        pack, times = language(self.tag), len(self.exceptions)
+        for phrase in (*self.conditions, *self.exceptions):
+            plain = re.sub(rf"{pack.neutral}|^ما لم ", " ", folded(phrase)[0])  # `ما لم` is `unless`.
+            times += len(re.findall(pack.negation, plain)) + len(_NOBODY.findall(plain)) + concepts(phrase, self.tag)[1]
+        return times % 2 == 1
+
+    @cached_property
+    def lacking(self) -> bool:
+        """Whether it speaks of a thing that something is denied of, such as a booking that was not paid."""
+        return self._parts()[1]
+
+    def _parts(self) -> tuple[str, bool]:
+        """The folded assertion without the denials that belong to a thing or a price, and whether there was one of a thing."""
+        plain, pack, found = folded(self.main)[0], language(self.tag), False
+        if self.gratis:
+            plain = _FREE[self._short].sub(" ", plain)
+        if (pattern := _PART.get(self._short)) is None:
+            return plain, False
+        for match in reversed([*pattern.finditer(plain)]):
+            if (noun := match.groupdict().get("noun")) and pack.has(pack.verbs, noun) and not self._names(noun):  # `We promise that data is not sold`.
+                continue
+            plain, found = plain[:match.start()] + " " + plain[match.end():], True
+        return plain, found
+
+    def _names(self, word: str) -> bool:
+        return not concepts(word, self.tag)[0].isdisjoint(self.named)
+
+    def acts(self) -> tuple[bool, bool]:
+        """Whether something ends or lasts, as in `we remove` and `it may stay`."""
+        return not ENDING.isdisjoint(self.words), not LASTING.isdisjoint(self.words)
+
+    def ends(self, other: Passage) -> bool:
+        """Whether one tells how long something lasts and the other one when it ends."""
+        (mine, kept), (theirs, stays) = self.acts(), other.acts()
+        return mine and stays and not theirs or theirs and kept and not mine
+
+    @cached_property
     def denied(self) -> bool:
         """`not included` and `excluded` mean the same."""
-        return ((self.polarity == "negative" or self.modality == "must_not") + concepts(self.main, self.tag)[1]) % 2 == 1
+        plain, part = self._parts()
+        said = self.polarity == "negative" or self.modality == "must_not"
+        if said and (part or self.gratis):  # Then the denial may be the one that was taken out.
+            pack = language(self.tag)
+            rest = re.sub(pack.neutral, " ", plain)
+            said = re.search(pack.negation, rest) is not None or any(name == "must_not" and re.search(pattern, rest) for pattern, name in pack.modality)
+        return ((said or _NOBODY.search(plain) is not None) + concepts(plain if part or self.gratis else self.main, self.tag)[1]) % 2 == 1
 
     @cached_property
     def values(self) -> tuple[Fact, ...]:
@@ -298,11 +483,18 @@ class Passage:
         text = self.text
         for phrase in self.exceptions:
             text = text.replace(phrase, " " * len(phrase))
-        found = facts(text, self.tag)
+        found = [f for f in facts(text, self.tag) if f.start >= leading(text)]  # The number of a section is no amount.
         if self.form == "cell" and (single := [f for f in found if f.kind == "number" and f.start >= len(text) - len(self.said)]) and all(f.unit is None for f in single):
             unit = label_unit(self.context[-1], self.tag) if self.context else None
             found = [replace(f, unit=unit) if f in single else f for f in found]
         return tuple(found)
+
+
+@lru_cache(maxsize=1)
+def spans() -> frozenset[str]:
+    """Stems of the units of time, which name nothing."""
+    pack = language("en")
+    return frozenset(pack.stem(w) for w, unit in pack.units.items() if UNITS.get(unit, ("",))[0] in _TIME)
 
 
 @lru_cache(maxsize=65536)
@@ -343,7 +535,91 @@ class Series:
         mine, theirs = left.alone(right), right.alone(left)
         if not mine or not theirs:
             return False
-        return any(not theirs.isdisjoint(self._others.get(w, ())) for w in mine) or any(self._names(left, w) for w in mine) or any(self._names(right, w) for w in theirs)
+        return self.differ(mine, theirs) or any(self._names(left, w) for w in mine) or any(self._names(right, w) for w in theirs)
+
+    def differ(self, mine: Iterable[str], theirs: Iterable[str]) -> bool:
+        """Whether a list anywhere has one of these words where it has one of the others."""
+        theirs = frozenset(theirs)
+        return any(not theirs.isdisjoint(self._others.get(w, ())) for w in mine)
+
+
+class Frames:
+    """Finds the same sentence on several pages, each about its own thing, such as `There are 12 platforms` on the page of every station. The titles tell the things apart.
+
+    Two or three such pages may as well speak of the same thing, so they say nothing.
+    """
+
+    def __init__(self, passages: Iterable[Passage]):
+        self._passages = [p for p in passages if p.context]
+        self._titles = {p.context[0]: frozenset(map(key, _TOKEN.findall(p.context[0]))) for p in self._passages}
+        self._told: dict[str, tuple[str, tuple[str, ...]]] = {}
+        pages: dict[tuple[str, tuple[str, ...]], dict[tuple[str, str], str]] = defaultdict(dict)
+        for passage in self._passages:
+            if frame := self._frame(passage):
+                pages[frame][passage.at[:2]] = passage.context[0]
+        self._usual: dict[tuple[str, tuple[str, ...]], frozenset[str]] = {}  # what most titles of the pages with this sentence have
+        for frame, titles in pages.items():
+            names = Counter(w for t in titles.values() for w in self._titles[t])
+            usual = frozenset(w for w, n in names.items() if n * 2 >= len(titles))
+            if len({self._titles[t] - usual for t in titles.values()}) >= SERIES:
+                self._usual[frame] = usual
+        self._pages: dict[tuple[str, str], list[Passage]] = defaultdict(list)
+        for passage in self._passages if self._usual else ():
+            self._pages[passage.at[:2]].append(passage)
+        self._title = {page: self._titles[members[0].context[0]] for page, members in self._pages.items()}
+        self._places: dict[str, set[tuple[str, str]]] = defaultdict(set)
+        folders: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
+        for page, title in self._title.items():
+            folders[self._folder(page)].append(page)
+            for word in title:
+                self._places[word].add(page)
+        self._folders = {folder: (pages_, frozenset.intersection(*(self._title[p] for p in pages_))) for folder, pages_ in folders.items()}  # with the words that all titles in it have
+        self._often: dict[frozenset[str], bool] = {}  # whether more than a few titles have all of these words
+        self._related: dict[tuple[tuple[str, str], frozenset[str]], list[tuple[str, str]]] = {}
+
+    @staticmethod
+    def _folder(page: tuple[str, str]) -> tuple[str, str]:
+        return page[0], page[1].rpartition("/")[0]
+
+    def _frame(self, passage: Passage) -> tuple[str, tuple[str, ...]] | None:
+        if not passage.context:
+            return None
+        if passage.id not in self._told:
+            title = self._titles[passage.context[0]]
+            self._told[passage.id] = passage.tag, tuple(w for w in map(key, _TOKEN.findall(unvalued(passage.text, passage.tag))) if w not in title and not w.isdigit())
+        frame = self._told[passage.id]
+        return frame if len(frame[1]) > FRAME else None
+
+    def spread(self, passage: Passage) -> bool:
+        """Whether many pages have this sentence, each for its own thing."""
+        return self._frame(passage) in self._usual
+
+    def beside(self, passage: Passage) -> list[Passage]:
+        """What can be about the same thing as such a sentence: pages of its folder and pages that share a name, unless they are about another thing."""
+        page, usual = passage.at[:2], self._usual[self._frame(passage)]
+        if (page, usual) not in self._related:
+            near = {*self._folders[self._folder(page)][0], *(x for w in self._title[page] - usual for x in self._places[w])}
+            self._related[page, usual] = sorted(x for x in near if not self._other(page, x, usual)) if self._title[page] - usual else []
+        return [p for x in self._related[page, usual] for p in self._pages[x] if p.id != passage.id]
+
+    def apart(self, left: Passage, right: Passage) -> bool:
+        """Whether one of them stands on many pages, and the page of the other one is about something else."""
+        usual = next((self._usual[f] for f in (self._frame(left), self._frame(right)) if f in self._usual), None)
+        return usual is not None and bool(left.context and right.context) and self._other(left.at[:2], right.at[:2], usual)
+
+    def _other(self, one: tuple[str, str], far: tuple[str, str], usual: frozenset[str]) -> bool:
+        """Whether the title of each page has a name that the other one lacks, and nothing says that both are about one thing."""
+        mine, theirs = self._title[one] - usual, self._title[far] - usual
+        if one == far or not mine - theirs or not theirs - mine:
+            return False
+        both = mine & theirs
+        if not both or all(any(c.isdigit() for w in x for c in w) for x in (mine - theirs, theirs - mine)):  # `Line 101 to the harbour` and `line 102 to the harbour`.
+            return True
+        if (folder := self._folder(one)) == self._folder(far) and both <= self._folders[folder][1]:
+            return False  # The folder of one station.
+        if both not in self._often:
+            self._often[both] = len(set.intersection(*(self._places[w] for w in both))) > SERIES
+        return self._often[both]
 
 
 class Index:
@@ -352,7 +628,7 @@ class Index:
     def __init__(self, governing: Iterable[Passage], others: Iterable[Passage] = ()):
         self.passages = sorted(governing, key=lambda p: p.at)
         everything = [*self.passages, *others]
-        seen = Counter(w for p in everything for w in p.words)
+        seen = Counter(w for p in each(everything, "Looking at the words of every statement") for w in p.words)
         size = max(2, len(everything))
         self._common = {w: 1 + log(size / n) / log(size) for w, n in seen.items()}
         self._postings: dict[str, list[int]] = defaultdict(list)
@@ -368,6 +644,34 @@ class Index:
     @cached_property
     def series(self) -> Series:
         return Series(self._everything)
+
+    @cached_property
+    def named(self) -> Mapping[str, frozenset[str]]:
+        """Words that are a name here and a common word elsewhere, such as a plan called `Start`, with their stems. The name stands alone in a table and has its capital letter inside of a sentence."""
+        labels = {key(x): concepts(x, p.tag)[0] for p in self.passages if p.form == "cell" and language(p.tag).capital for x in p.context[-2:-1] if _TOKEN.fullmatch(x) and x[:1].isupper()}
+        result = {}
+        for passages in (self.passages, self._everything) if labels else ():  # What decides knows its own names best.
+            told: Counter[str] = Counter()
+            for passage in passages:
+                if passage.form not in ("cell", "heading", "title") and language(passage.tag).capital:
+                    for word in _TOKEN.findall(passage.said)[1:]:
+                        if (plain := key(word)) in labels:
+                            told[plain] += 1 if word[:1].isupper() else -1
+            result |= {w: labels[w] for w, n in told.items() if n > 0}
+            labels = {w: x for w, x in labels.items() if w not in told}
+        return result
+
+    def _misnamed(self, rule: Passage, passage: Passage) -> bool:
+        """Whether a sentence has the name in the table only as a common word, as in `it has not started`."""
+        if rule.form != "cell" or passage.form == "cell" or not self.named:
+            return False
+        pack = language(passage.tag)
+        for label in rule.context[-2:-1]:
+            if stems := self.named.get(key(label)):
+                same = [w[0] for w in _TOKEN.finditer(passage.text) if not concepts(w[0], passage.tag)[0].isdisjoint(stems)]
+                if same and not any(w[:1].isupper() if pack.capital else re.match(r"[وفبك]?(?:ال|لل)", key(w)) for w in same):  # An Arabic name of a plan has its article.
+                    return True
+        return False
 
     def weight(self, word: str) -> float:
         return self._common.get(word, 2.0)
@@ -401,7 +705,7 @@ class Index:
         for word, value in values.items():
             if word in words:
                 got += value
-            elif word in around or word in _AGAINST and not _AGAINST[word].isdisjoint(words):
+            elif word in around or word in _AGAINST and not _AGAINST[word].isdisjoint(words) or word in _COSTS and one.gratis != other.gratis and not _COSTS.isdisjoint(words):  # `Free of charge` answers what something costs.
                 got += value * _CONTEXT
         return got, total
 
@@ -459,9 +763,9 @@ class Index:
             self._sets[word] = frozenset(self._postings[word])
         return self._sets[word]
 
-    def nearest(self, passage: Passage, *, least: float = NEAR, limit: int = CANDIDATES) -> list[tuple[float, Passage]]:
-        """Best passages first."""
+    def nearest(self, passage: Passage, *, least: float = NEAR, limit: int = CANDIDATES, every: bool = False) -> list[tuple[float, Passage]]:
+        """Best passages first. `every` keeps those about another thing of a list."""
         best = self._choose(passage, limit * 8)
         scored = [(round(self.score(self.passages[n], passage), 6), n) for n in best if self.passages[n].id != passage.id]
         close = [(s, self.passages[n]) for s, n in sorted(scored, key=lambda x: (-x[0], x[1])) if s >= least]
-        return [(s, p) for s, p in close if not self.series.apart(p, passage)][:limit]
+        return [(s, p) for s, p in close if (every or not self.series.apart(p, passage)) and not self._misnamed(p, passage)][:limit]

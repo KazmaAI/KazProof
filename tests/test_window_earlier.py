@@ -10,6 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.app import ruling
 from kazproof.app.present import BECAME
 from kazproof.interfaces.window.server import WEB
 from support.browser import CHROME, Browser
@@ -41,8 +42,10 @@ class ActionTests(OldWindowCase):
         for language, texts in TEXTS.items():
             for kind in BECAME:
                 self.assertIn(f"earlier.became.{kind}", texts, language)
-            for kind in ("near", "line", "changed", "gone", "unread", "unmapped", "longer"):
+            for kind in ("near", "line", "changed", "gone", "unread", "unmapped", "longer", "corrected", "valued"):
                 self.assertIn(f"earlier.today.{kind}", texts, language)
+            for says, old in ruling.TOLD:
+                self.assertIn("earlier.decides.words" if says == ruling.WORDS else f"earlier.decides.{says}.{'old' if old else 'now'}", texts, language)
 
 
 @unittest.skipUnless(CHROME, "needs a browser")
@@ -188,6 +191,19 @@ class PageTests(OldWindowCase):
         told = self.open("earlier")
         self.assertIn("Findings without a source: 6", told)
         self.assertIn(TEXTS["en"]["earlier.today.unmapped"], told)
+
+    def test_what_a_deciding_document_says_stands_beside_it(self):
+        self.bring()
+        self.cli("compare", self.config, code=None)
+        self.check()
+        for language, texts in TEXTS.items():
+            with self.subTest(language):
+                told = self.open("earlier", language)
+                for key in ("earlier.decides.against.old", "earlier.decides.same.old", "earlier.decides.same.now"):
+                    self.assertIn(texts[key], told)
+                self.assertIn("A chair can be returned within 21 days.", told)
+                self.assertIn(texts["earlier.decides.same.old"], self.open(f"review/finding/{self.of('F-10')}", language))
+                self.assertNotIn(texts["earlier.decides.same.old"], self.open(f"review/finding/{self.of('F-5')}", language))
 
     def test_narrow_and_dark(self):
         self.bring()

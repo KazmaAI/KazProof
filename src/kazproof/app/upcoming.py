@@ -1,6 +1,7 @@
 """The next pieces of work, each with everything that is needed to look at it. Looking changes nothing."""
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,14 +13,16 @@ from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import canonical, plain
 from ..evidence import judged
 from ..evidence.assess import Assessment, Assessor
+from ..evidence.links import PAIRED
 from ..evidence.points import points_of
 from ..project import Project, load_project
 from ..review import causes
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, grouping, present, reviewing, suggesting
+from . import comparing, grouping, present, reviewing, settling, suggesting
 from .auditing import assessor, inputs, standing, summary_line
 from .following import evaluated, last_evaluation
 from .outcome import Outcome, count
+from .reader import quick
 from .tracing import title
 from .workspace import open_store
 
@@ -63,6 +66,8 @@ COMMANDS = {
 }
 
 
+# With what somebody begins. What contradicts a document that decides is settled, and one correction often settles many of them. A question can wait, and an old finding whose sentence is gone needs no correction.
+STAGES = ("rule", "translation", "sure", "question", "past")
 CARRIED = "An earlier audit said that these places are wrong, and nobody judged them here. A person looks at what stands there now. If it is still wrong, somebody writes a correction."
 
 
@@ -70,6 +75,7 @@ CARRIED = "An earlier audit said that these places are wrong, and nobody judged 
 class Piece:
     id: str
     kind: str
+    stage: str
     make: Callable[[], dict[str, Any]]  # reads the evidence, so only for what is shown
 
 
@@ -80,10 +86,10 @@ def quoted(text: str, complete: bool = True) -> dict[str, Any]:
 
 
 def statement(store: Store, worker: Assessor, occurrence: r.Occurrence) -> dict[str, Any]:
-    """A statement never stands without its headings and the cases for which it holds. If its page does not have these words now, `today` says what stands there."""
+    """A statement never stands without its headings and the cases for which it holds. With `whole_page`, KazProof made it about two pages, such as that both say the same, and the finding says that this is wrong. If its page does not have these words now, `today` says what stands there."""
     claim = store.get(occurrence.claim)
     scope = {k: v for k, v in {**plain(claim.scope.dims), "effective_from": claim.scope.effective_from, "effective_to": claim.scope.effective_to}.items() if v}
-    return {"claim": claim.id, "occurrence": occurrence.id, "place": title(store, occurrence.id), "language": occurrence.language, "under": list(claim.context or (occurrence.locator.heading if occurrence.locator else ())), "holds_for": scope, **quoted(claim.text), **present.Today(store, worker.view).beside(occurrence)}
+    return {"claim": claim.id, "occurrence": occurrence.id, "place": title(store, occurrence.id), "language": occurrence.language, "under": list(claim.context or (occurrence.locator.heading if occurrence.locator else ())), "holds_for": scope, **({"whole_page": True} if occurrence.method in PAIRED else {}), **quoted(claim.text), **present.Today(store, worker.view).beside(occurrence)}
 
 
 def _differences(one: r.Evidence) -> tasks.Passage:
@@ -131,7 +137,7 @@ class Pool:
 def _place(store: Store, pool: Pool, found: r.Finding, ref: str) -> dict[str, Any]:
     decision = store.get(ref)
     occurrence = store.get(r.split_ref(decision.occurrence)[0])
-    return {"finding": found.id, "judged": judged.by(found, [decision]), "severity": found.severity, "question": decision.question, "verdict": decision.verdict, "reason": decision.reason, "actual": found.actual, "suggested_fix": found.suggested_fix,
+    return {"finding": found.id, "judged": judged.by(found, [decision]), "severity": found.severity, "question": decision.question, "verdict": decision.verdict, "reason": decision.reason, "actual": found.actual, "suggested_fix": found.suggested_fix, "rules": settling.rules(store, found),
             "statement": statement(store, pool.worker, occurrence), "evidence": pool.about(occurrence.id, decision.question)}
 
 
@@ -154,7 +160,7 @@ def cause_commands(row: dict[str, Any], kind: str, fix: r.Remediation | None, co
 
 
 def waits(found: r.Finding) -> bool:
-    return found.status not in (*r.CLOSED, "deferred")
+    return found.status not in (*r.IDLE, "deferred")
 
 
 def is_wrong(found: r.Finding) -> bool:
@@ -162,13 +168,47 @@ def is_wrong(found: r.Finding) -> bool:
     return waits(found) and found.status != "awaiting_verification"
 
 
+def finding_stage(store: Store, today: present.Today, item: r.Finding) -> str:
+    """How sure a finding is, and whether somebody knows which document to correct."""
+    answers = [store.get(d) for d in item.decisions]
+    places = [store.get(r.split_ref(a.occurrence)[0]) for a in answers]
+    if places and places[0].method in PAIRED:
+        return "translation" if ((item.extra or {}).get(settling.MARK) or {}).get("right") in ("original", "version") else "sure"
+    if item.origin is not None and all(a.basis == "imported" for a in answers):  # Only an earlier audit said that this is wrong.
+        became = present.whole([today.of(o, today.said(o.id)) for o in places])
+        return "past" if became in (present.CHANGED, present.GONE) else "sure" if became == present.STANDS else "question"
+    return "rule" if any(a.verdict == "contradicted" for a in answers) else "sure"
+
+
+def row_stage(row: Mapping[str, Any]) -> str:
+    return comparing.stage(row["comparison"]["relation"]) if row["kind"] == "comparison" else "question"
+
+
+def _grouped(store: Store, found: list[reviewing.Question]) -> list[reviewing.Question]:
+    """What contradicts one document that decides stands together, the document with the most places first, and there one sentence after the other."""
+    store = quick(store)
+    ruling = {x.governing: store.get(x.governing) for x in found if x.governing and x.stage == "rule"}
+    places = {i: (o.source.partition(":")[2], o.locator.path or o.path) for i, o in ruling.items()}
+    many = Counter((x.relation, *places[x.governing]) for x in found if x.governing in places and x.stage == "rule")
+
+    def key(item: reviewing.Question) -> tuple[Any, ...]:
+        if item.stage != "rule" or item.governing is None:
+            return (STAGES.index(item.stage),)
+        source, path = places[item.governing]
+        at = ruling[item.governing].locator
+        return (0, comparing.WORK.index(item.relation), -many[item.relation, source, path], source, path, at.line or 0, at.inside)
+    return sorted(found, key=key)  # The order inside of each group stays.
+
+
 def cause_rows(store: Store) -> Iterator[tuple[dict[str, Any], str, r.Remediation | None]]:
-    """Each cause that waits, what it waits for and the correction that is on its way. What somebody or the AI judged comes before what only rules found, and then the gravest first, in the order of the reports. What somebody accepted or put off is not listed."""
-    rows = grouping.rows(store)
+    """Each cause that waits, what it waits for and the correction that is on its way. First what is sure, see `STAGES`. In each stage, what somebody or the AI judged comes before what only rules found, and then the gravest first, in the order of the reports. What somebody accepted or put off is not listed."""
+    rows, today = grouping.rows(store), present.newest(store)
     listed = [*(x for x in rows["causes"] if x["status"] in causes.ACTIVE), *rows["proposals"]]
     on = (evaluated(store) or {}).get("judge", True)
     doubted = {x["id"]: all(judged.doubted(f, [store.get(d) for d in f.decisions], on) for f in map(store.get, x["findings"])) for x in listed}  # What only rules found can be no mistake at all.
-    for row in sorted(listed, key=lambda x: (doubted[x["id"]], r.SEVERITIES.index(x["severity"]), r.OWNERS.index(x["owner"]), -len(x["places"]), x["id"])):
+    for row in listed:
+        row["stage"] = min((finding_stage(store, today, f) for f in map(store.get, row["findings"]) if waits(f)), key=STAGES.index, default=STAGES[-1])
+    for row in sorted(listed, key=lambda x: (STAGES.index(x["stage"]), doubted[x["id"]], r.SEVERITIES.index(x["severity"]), r.OWNERS.index(x["owner"]), -len(x["places"]), x["id"])):
         if any(waits(store.get(f)) for f in row["findings"]):
             fix = next((f for f in reversed(grouping.fixes(store, row["id"])) if f.status in STEPS), None) if row["status"] != "proposal" else None
             kind = "disputed" if row["status"] == "disputed" else STEPS[fix.status] if fix else "correct"
@@ -176,7 +216,7 @@ def cause_rows(store: Store) -> Iterator[tuple[dict[str, Any], str, r.Remediatio
 
 
 def _causes(store: Store, worker: Assessor, config: str) -> list[Piece]:
-    return [Piece(row["id"], kind, lambda row=row, kind=kind, fix=fix: _cause(store, worker, row, kind, fix, config)) for row, kind, fix in cause_rows(store)]
+    return [Piece(row["id"], kind, row["stage"], lambda row=row, kind=kind, fix=fix: _cause(store, worker, row, kind, fix, config)) for row, kind, fix in cause_rows(store)]
 
 
 def _waiting(store: Store, worker: Assessor, row: dict[str, Any], ident: str, config: str) -> dict[str, Any]:
@@ -197,14 +237,19 @@ def row_commands(row: dict[str, Any], ident: str, config: str) -> list[str]:
     return commands_for(_told_as(row), config, id=ident, occurrence=row["occurrence"], claim=row["claim"], question=row["question"] or "")
 
 
+def queue(store: Store, worker: Assessor | None, judge: bool) -> Iterator[tuple[str, reviewing.Question]]:
+    """Each question for a person with its ID, in the order of `STAGES`."""
+    for item in _grouped(store, reviewing.questions(store, lambda: worker, judge)):
+        yield item.packet or item.comparison or (reviewing.decision_id(item.occurrence, item.question) if item.question else item.occurrence), item
+
+
 def queue_rows(store: Store, worker: Assessor | None, judge: bool) -> Iterator[tuple[str, dict[str, Any]]]:
-    """Each question for a person with its ID."""
-    for row in reviewing.waiting_rows(store, lambda: worker, judge):
-        yield row["packet"] or (row["comparison"]["comparison"] if row["kind"] == "comparison" else reviewing.decision_id(row["occurrence"], row["question"]) if row["question"] else row["occurrence"]), row
+    store = quick(store)
+    return ((ident, item.row(store)) for ident, item in queue(store, worker, judge))
 
 
 def _queue(store: Store, worker: Assessor, config: str) -> list[Piece]:
-    return [Piece(ident, row["kind"], lambda row=row, ident=ident: _waiting(store, worker, row, ident, config)) for ident, row in queue_rows(store, worker, worker.judge)]
+    return [Piece(ident, item.kind, item.stage, lambda item=item, ident=ident: _waiting(store, worker, item.row(store), ident, config)) for ident, item in queue(store, worker, worker.judge)]
 
 
 def stale(store: Store, project: Project, basis: Mapping[str, Any]) -> list[str]:
@@ -226,7 +271,7 @@ def _apart(pair: dict[str, Any] | None) -> list[str]:
     if pair["other"] is None:
         return [f"    {pair['relation']}  {x['other']}" for x in pair["differences"]]
     side = pair["governing"]
-    return [*([f"    {pair['relation']}  {comparing.at(side)}  {' '.join(side['text'].split())[:160]}"] if side else []), *(f"    {x}" for x in comparing.told(pair))]
+    return [*([f"    {pair['relation']}  {comparing.at(side)}  “{' '.join(side['text'].split())[:160]}”"] if side else []), *(f"    {x}" for x in comparing.told(pair))]
 
 
 def _now(said: dict[str, Any]) -> list[str]:
@@ -240,7 +285,7 @@ def _told(item: dict[str, Any]) -> list[str]:
         by = {x["judged"] for x in item["places"]}
         lines = [f"{item['id']}  {item['kind']}  {item['severity']}  for {item['owner']}{'  judged by AI' if by == {judged.AI} else ''}{'  found by rules, not judged yet' if item['doubted'] else ''}", f"  {item['title'][:160]}", f"  {item['remedy'][:300]}"]
         for place in item["places"]:
-            lines += [f"  {place['statement']['place']}  {' '.join(place['statement']['text'].split())[:160]}", *(f"    {x}" for x in _now(place["statement"])), f"    {(place['actual'] or place['reason'])[:300]}  {' '.join(place['evidence'])}".rstrip()]
+            lines += [f"  {place['statement']['place']}" + ("" if "whole_page" in place["statement"] else f"  {' '.join(place['statement']['text'].split())[:160]}"), *(f"    {x}" for x in _now(place["statement"])), f"    {(place['actual'] or place['reason'])[:300]}  {' '.join(place['evidence'])}".rstrip(), *(f"    decides: {x['place']}  “{' '.join(x['text'].split())[:160]}”" for x in place["rules"][:2])]
         lines += [f"  and {item['more_places']} more places"] if item["more_places"] else []
         lines += [f"    {name}  {x}" for name, x in found.items()]
     else:
@@ -260,7 +305,7 @@ def upcoming(config: Path, *, limit: int = SHOWN, after: str | None = None, kind
         basis = last_evaluation(store)
         worker = assessor(store, project, basis["moment"])
         named = typed or config.name
-        every = [*_causes(store, worker, named), *_queue(store, worker, named)]
+        every = sorted([*_causes(store, worker, named), *_queue(store, worker, named)], key=lambda x: STAGES.index(x.stage))
         pieces = [x for x in every if not chosen or x.kind in chosen]
         start = 0
         if after is not None:
@@ -279,5 +324,9 @@ def upcoming(config: Path, *, limit: int = SHOWN, after: str | None = None, kind
     result = {"items": shown, "waiting": len(pieces), "left": left, "after": shown[-1]["id"] if shown and left else None, "kinds": {k: n for k in KINDS if (n := sum(x.kind == k for x in every))}, "moment": basis["moment"], "standing": state}
     lines = [f"{count(len(pieces), 'piece')} of work" + (f", {count(len(shown), 'piece')} shown, {left} after them" if shown else ""), *(y for x in shown for y in _told(x))]
     lines += ["", f"Go on with --after {result['after']}"] if left else []
+    if state["agreeing"]:
+        lines.append(f"Waiting for somebody who compares both sentences: {count(state['agreeing'], 'statement')} that agree with a document that decides. kazproof statements --lacking agrees lists them with both")
+    if state["stated"]:
+        lines.append(f"Without evidence, but with a value, a denial or a duty: {count(state['stated'], 'statement')}. kazproof statements --lacking evidence shows them first, with the nearest one that decides")
     lines += [*(f"Incomplete: {x['detail']}" for x in diagnostics), f"Standing: {summary_line(state)}"]
     return Outcome("next", result, lines, completeness="partial" if diagnostics else "complete", diagnostics=diagnostics, suppressed=left)

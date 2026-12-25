@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -11,15 +12,17 @@ import threading
 import time
 from typing import get_args, get_type_hints
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import comparing, listing, overview, reviewing, searching, surface
+from kazproof.app import comparing, listing, overview, reader, reviewing, surface
 from kazproof.domain import records as r
 from kazproof.domain.errors import InvalidInput
 from kazproof.interfaces.window.actions import results
 from kazproof.project import doctor
+from kazproof.report.places import split
 from kazproof.sources.feed import INCOMPLETE, WITHHELD
 from kazproof.sources.files import plain_file
 from kazproof.sources.transcripts import UNRECOGNIZED
@@ -135,6 +138,58 @@ class OverviewTests(ResultCase):
         told = self.status(now=True)
         self.assertEqual(told["next"], "check")
         self.assertEqual([g["reason"] for x in told["sources"] for g in x["gaps"]], ["source_unavailable"])
+
+    def test_a_document_that_decides_and_cannot_be_read_is_always_named(self):
+        """Nobody sees in the results that a rule is missing, so it does not hide behind the first ten of the others."""
+        for n in range(12):
+            self.write(f"help/en/{n:02}.pdf", b"%PDF-1.4\n%broken\n")
+        self.write("policy/zz.pdf", b"%PDF-1.4\n%broken\n")
+        first = self.job("projects.first", project=self.id)["result"]
+        self.assertEqual([(x["path"], x["decides"]) for x in first["files"]][:2], [("zz.pdf", True), ("en/00.pdf", False)])
+        listed = self.status()["listed"]
+        self.assertEqual((listed[0]["path"], [x["decides"] for x in listed].count(True), len(listed)), ("zz.pdf", True, 10))
+        self.write("policy/part.html", "<!doctype html><html lang=en><title>Hours</title><body><h1>Hours</h1>\n<p>The hall opens at 9:00.</p>\n<iframe src='x.html'></iframe></body></html>")  # Read in part, which is less grave than not at all.
+        self.check()
+        self.assertEqual([x["path"] for x in self.status()["listed"]][:3], ["zz.pdf", "part.html", "en/00.pdf"])
+        for n in range(11):
+            self.write(f"policy/{n:02}.pdf", b"%PDF-1.4\n%broken\n")
+        (self.base / "policy/zz.pdf").unlink()
+        self.check()
+        listed = self.status()["listed"]
+        self.assertEqual([(x["path"], x["state"]) for x in listed], [*((f"{n:02}.pdf", "refused") for n in range(11)), ("part.html", "partly")])
+        self.assertTrue(all(x["decides"] for x in listed), "every one of them, also behind the tenth, and before the refused ones of the others")
+
+    def test_what_is_new_between_two_languages_is_never_the_statement_that_they_agree(self):
+        self.check()
+        self.write("help/en/new.md", "# Cards\n\nA lost card costs $5.\n")
+        self.write("help/ar/new.md", "# البطاقات\n\nالبطاقة المفقودة تكلف 9 دولارات.\n")
+        self.check()
+        new = [x for x in self.status()["since"]["listed_points"] if x["kind"] == "finding" and x["path"] == "ar/new.md"]
+        self.assertEqual([(x["text"], "$9" in x["told"] or "9 USD" in x["told"]) for x in new], [("البطاقة المفقودة تكلف 9 دولارات.", True)])
+
+    def test_statements_that_can_be_wrong_stand_first(self):
+        self.write("help/en/more.md", "# More\n\nOur cat sleeps on the counter.\n\nThe reading room has 12 seats.\n\nDogs are not welcome in the garden.\n\nThe roof is green.\n")
+        self.write("help/ar/more.md", "# المزيد\n\nالسقف أخضر.\n\nيجب إغلاق النوافذ مساءً.\n")
+        self.check()
+        found = self.console("statements", "--lacking", "evidence")["result"]
+        marks = [x["stated"] for x in found["statements"]]
+        self.assertEqual((marks, marks.count(True)), (sorted(marks, reverse=True), found["stated"]))
+        said = {x["text"]: x["stated"] for x in found["statements"]}
+        for text, first in (("The reading room has 12 seats.", True), ("Dogs are not welcome in the garden.", True), ("يجب إغلاق النوافذ مساءً.", True), ("Our cat sleeps on the counter.", False), ("السقف أخضر.", False)):
+            if text in said:
+                self.assertEqual(said[text], first, text)
+        self.assertGreaterEqual(len(said), 3)
+        told = self.status()
+        self.assertEqual((told["standing"]["stated"], told["standing"]["unlinked"]), (found["stated"], found["total"]))
+        self.assertNotIn("stated", self.console("statements")["result"])
+
+    def test_a_folder_stands_for_every_document_in_it(self):
+        self.check()
+        listed = lambda *words: [x["path"] for x in self.console("documents", *words)["result"]["documents"]]  # noqa: E731
+        self.assertEqual(listed("--source", "help", "--path", "en"), ["en/account.md", "en/loans.md"])
+        self.assertEqual(listed("--source", "help", "--path", "ar/"), ["ar/account.md", "ar/loans.md"])
+        self.assertEqual((listed("--path", "en/loans.md"), listed("--path", "e")), (["en/loans.md"], []))
+        self.assertEqual({x["path"] for x in self.console("statements", "--path", "ar")["result"]["statements"]}, {"ar/account.md", "ar/loans.md"})
 
     def test_the_first_check_and_what_it_found(self):
         self.assertEqual(self.check()["outcome"]["command"], "audit")
@@ -576,17 +631,17 @@ class DefectTests(ResultCase):
     def test_a_look_while_a_check_begins(self):
         """Another window can begin one between two questions to the store."""
         self.check()
-        real = Store.runs
+        real = Store.ended
 
-        def runs(store, *words, **given):
+        def ended(store, *words, **given):
             found = real(store, *words, **given)
             if not started:
                 with Store.open(self.config.parent / ".kazproof") as other:
                     started.append(other.start_run("audit", "f" * 64, owner="kim").id)
             return found
         started: list[str] = []
-        Store.runs = runs
-        self.addCleanup(setattr, Store, "runs", real)
+        Store.ended = ended
+        self.addCleanup(setattr, Store, "ended", real)
         self.assertIsNotNone(self.status()["check"])
         self.assertTrue(started)
         self.assertEqual(self.status()["interrupted"]["operation"], "audit")
@@ -622,7 +677,7 @@ class SpeedTests(ResultCase):
         self.addCleanup(setattr, stores.Store, "_checked", staticmethod(real))
         stores.Store._checked = staticmethod(lambda body, checksum, ref: read.append(ref) or real(body, checksum, ref))
         listing._HELD.clear()
-        searching.Reader._known.clear()
+        reader.Reader._known.clear()
         first = self.status()["waiting"]
         before = len(read)
         self.assertLess(before, 2 * len(set(read)))  # A record was read up to five times.
@@ -859,14 +914,118 @@ class PageTests(ResultCase):
                     if rest == "/documents":  # Side by side if there is room, and one below the other if not.
                         self.assertEqual(self.page.js(f"getComputedStyle(document.querySelector('{PAGE} .results-files > li')).gridTemplateColumns.split(' ').length"), 1 if width == 400 else 3)
 
+    def test_what_other_parts_of_the_program_tell_is_shown_if_it_is_there(self):
+        """Documents that say themselves that they are replaced, and the closest sentence of a document that decides. Nothing stands there without them."""
+        self.write("help/en/more.md", "# More\n\nThe reading room has 12 seats.\n\nOur cat sleeps on the counter.\n")
+        self.check()
+        near = {"source": "policy", "path": "lending.md", "line": 5, "at": "page 3 box 72 60 118 72", "language": "en", "text": "The hall offers room for 15 readers.", "score": "0.41"}
+        aside = [{"source": "policy", "path": "lending-2019.md", "state": "archived", "told": "Replaced by the edition of March 2026.", "governs": True}, {"source": "help", "path": "en/loans.md", "state": "draft", "told": "", "governs": False}]
+        whole, listed = overview.status, listing.statements
+
+        def status(*given, **more):
+            told = whole(*given, **more)
+            return replace(told, result={**told.result, "aside": aside})
+
+        def statements(*given, **more):
+            told = listed(*given, **more)
+            return replace(told, result={**told.result, "statements": [{**x, "closest": near} if "12 seats" in x["text"] else {k: v for k, v in x.items() if k != "closest"} for x in told.result["statements"]]})
+        for language in ("en", "ar"):
+            texts = {k: v for area in ("results", "review") for k, v in json.loads((WEB / f"texts/{area}.{language}.json").read_text(encoding="utf-8")).items()}
+            self.ask("person.set", language=language)
+            self.visit("", anew=True)
+            self.assertNotIn(texts["results.aside.about"], self.page.text("main"))
+            stated = self.status()["standing"]["stated"]
+            self.assertGreaterEqual(stated, 1)
+            self.assertIn(texts["results.incomplete.stated"].replace("{count}", str(stated)), self.page.text("main").replace("\u2068", "").replace("\u2069", ""))
+            self.visit("/review/evidence/evidence")
+            rows = self.page.js("[...document.querySelectorAll('.review-open')].map(x => x.innerText)")
+            self.assertLess(next(n for n, x in enumerate(rows) if "12 seats" in x), next(n for n, x in enumerate(rows) if "cat sleeps" in x), "what can be wrong stands first")
+            with patch.object(overview, "status", status), patch.object(listing, "statements", statements):
+                self.visit("", anew=True)
+                self.assertIn(texts["results.aside.about"], self.page.text("main"))
+                self.assertIn("policy/lending-2019.md", self.page.text("main"))
+                rows = self.page.js(f"[...document.querySelectorAll('.card')].find((x) => x.innerText.includes({json.dumps(texts['results.aside.about'])})).innerText")
+                for part in (texts["results.aside.archived"], "Replaced by the edition of March 2026.", texts["results.aside.draft"]):
+                    self.assertIn(part, rows)
+                self.assertEqual(rows.count(texts["results.decides.not"]), 1, "only one of them would decide")
+                self.visit("/review/evidence/evidence")
+                for part in (texts["review.lack.closest"], near["text"], texts["review.lack.closest.about"], "policy/lending.md", split(near["at"], language)[1]):
+                    self.assertIn(part, self.page.text("main"))
+                self.assertEqual(self.page.js("document.querySelectorAll('.review-near').length"), 1)
+
+    def test_with_what_to_begin_and_the_rule_beside_an_advice(self):
+        """The overview says it with the number, the list has a heading for each kind of work, and `Correct this page` never stands without the words of the document that decides."""
+        self.check()
+        self.visit("", anew=True)
+        self.assertEqual(self.page.js("document.querySelectorAll('.results-begin').length"), 0, "as long as something waits for the judge, that comes first")
+        self.config.write_text(self.config.read_text(encoding="utf-8") + "\n[judge]\nenabled = false\n", encoding="utf-8")
+        self.check()
+        rule = "Only librarians can delete a member account."
+        items = [x for x in self.ask("review.list", project=self.id, limit=200, state=["waiting"])["result"]["items"]]
+        known = next(x for x in items if x["stage"] == "translation")
+        cause = next(x["id"] for x in self.console("next", "--limit", "10")["result"]["items"] if any(p["finding"] == known["id"] for p in x.get("places", ())))
+        for language in ("en", "ar"):
+            texts = {k: v for area in ("results", "review", "correct") for k, v in json.loads((WEB / f"texts/{area}.{language}.json").read_text(encoding="utf-8")).items()}
+            self.ask("person.set", language=language)
+            self.visit("", anew=True)
+            begin = self.status()["begin"]
+            self.assertEqual(self.page.text(".results-begin p"), texts[f"results.begin.{begin['stage']}"].replace("{count}", str(begin["count"])))
+            self.visit("/review")
+            self.assertEqual(self.page.js("[...document.querySelectorAll('h3.review-stage')].map(x => x.innerText)"), [texts[f"review.stage_.{x}"] for x in dict.fromkeys(x["stage"] for x in items[:20])])
+            self.visit(f"/review/finding/{known['id']}")
+            self.assertIn(rule, self.page.text(".review-right"))
+            self.visit(f"/correct/cause/{cause}")
+            self.assertIn(texts["correct.rule"], self.page.text("main"))
+            self.assertIn(rule, self.page.text("main"))
+
+    def program_words(self) -> list[str]:
+        """Latin sentences of the page that no document of the project holds and that nobody marked as English. A name in a sentence stands between signs of its own."""
+        texts = self.page.js("""(() => {
+          for (let n = 0; n < 4; n++) document.querySelectorAll('main details').forEach((x) => { x.open = true; });
+          const found = [], walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+          while (walk.nextNode()) { const x = walk.currentNode; if (!x.parentElement.closest('[lang=en], code, kbd, option, time')) found.push(x.data); }
+          return found; })()""")
+        squash = lambda x: " ".join(re.sub(r"<[^>]*>|[#*`\[\]…]", " ", x).split())  # noqa: E731
+        written = squash(" ".join(p.read_text(encoding="utf-8", errors="replace") for p in self.base.rglob("*") if p.suffix in (".md", ".toml", ".html") and ".kazproof" not in p.parts))
+        return [x for x in texts if re.search(r"[A-Za-z]{2,}(?:[ ,]+[A-Za-z]{2,}){2}|\b(?:line|page|paragraph) \d", bare := re.sub(r"[\u2066\u2068][^\u2069]*\u2069", " ", x)) and squash(bare) not in written]
+
+    def test_no_sentence_of_the_program_is_english_in_the_arabic_window(self):
+        """On every page and piece. Only what is marked as the exact words of the program can be English."""
+        self.write("help/ar/loans.md", (self.base / "help/ar/loans.md").read_text(encoding="utf-8").replace("21", "14"))
+        self.check()
+        self.write("help/en/new.md", "# Cards\n\nA lost card costs $5. Members can keep a book for 60 days.\n\nThe reading room breathes.\n")
+        self.write("help/ar/new.md", "# البطاقات\n\nالبطاقة المفقودة تكلف 9 دولارات. يمكن للأعضاء الاحتفاظ بالكتاب لمدة 60 يومًا.\n")
+        self.write("policy/lending.md", (self.base / "policy/lending.md").read_text(encoding="utf-8") + "\nMembers can keep a book for 30 days.\n")
+        self.write("help/en/frame.html", "<!doctype html><html lang=en><title>Hours</title><body><h1>Hours</h1>\n<p>The hall opens at 9:00.</p>\n<iframe src='x.html'></iframe></body></html>")
+        self.spoil()
+        self.check()
+        self.ask("person.set", language="ar", look="light", person="Rana")
+        self.visit("", anew=True)
+        new = [x for x in self.status()["since"]["listed_points"] if x["change"] == "new" and x["kind"] == "finding" and x["path"] == "ar/new.md"]
+        self.assertTrue(new, "a difference between two languages is new")
+        for x in new:
+            self.assertNotIn("same", x["text"])
+            self.assertIn(x["text"], (self.base / "help/ar/new.md").read_text(encoding="utf-8").replace("#", ""))
+        self.assertNotIn("تقول", self.page.text(".results-points blockquote"))
+        self.assertIn("9", self.page.text(".results-points"))
+        found = self.ask("review.list", project=self.id, limit=200, state=["all"])["result"]["items"]
+        pieces = [f"/review/{'again' if x['kind'] == 'recheck' else x['id'].split(':')[0].replace('occ', 'statement').replace('claim', 'statement')}/{x['id']}" for x in found]
+        self.assertGreater(len(pieces), 5)
+        self.assertEqual(self.program_words(), [])
+        for rest in ("/documents", "/documents/statements", "/documents/file/help/en%2Fnew.md/", "/review", *(f"/review/evidence/{x}" for x in ("evidence", "agrees", "proof")), *pieces, "/correct", "/approve", "/care", "/reports", "/earlier",
+                     *(f"/settings/{x}" for x in ("", "pairs", "languages", "words", "sources", "rules", "limits", "permissions"))):
+            with self.subTest(rest):
+                self.visit(rest)
+                self.assertEqual(self.program_words(), [])
+
     def test_a_page_that_a_damaged_project_file_prevents_says_so_in_arabic(self):
         """The whole page is refused then, with the words of the program in the language of the window and the English ones below."""
         self.check()
         self.config.write_text(self.config.read_text(encoding="utf-8") + '\n[[internal]]\nid = "x"\nnames = ["y"]\n', encoding="utf-8", newline="\n")
         self.ask("person.set", language="ar", look="light")
         self.visit("/review", anew=True)
-        self.assertIn("تعذّر عرض هذه الصفحة", self.page.text("main"))
-        self.assertRegex(self.page.text("main .state, main .k-state, main [class*=state]"), "ينقص الإعداد .*internal\\[0\\]\\.reason")
+        self.assertIn("تعذّرت قراءة ملف المشروع", self.page.text("main .state, main .k-state, main [class*=state]"))
+        self.assertRegex(self.page.text("main .k-program"), "ينقص الإعداد .*internal\\[0\\]\\.reason")
         self.assertEqual(self.page.text("main [lang=en]"), "missing internal[0].reason")
         self.assertEqual(self.page.js(FOREIGN), [])
         self.ask("person.set", language="en", look="light")
@@ -1085,6 +1244,32 @@ class PageTests(ResultCase):
                 self.assertIn("Look at the stored data", text)
                 self.assertNotIn("Supported", text)
                 self.assertEqual(self.page.js(f"[...document.querySelectorAll('{PAGE} [lang=en]')].map(x => [x.dir, x.innerText.includes('database')])"), [["ltr", True]])
+
+    def test_a_damaged_project_file_is_no_damage_of_the_stored_data(self):
+        """Two pages offered an empty state for it, and a third one said that nothing was checked. Only the text of the file has to be put right."""
+        self.check()
+        whole = self.config.read_text(encoding="utf-8")
+        places = ("", "/documents", "/documents/statements/", "/documents/file/help/en%2Floans.md/", "/review", "/correct", "/reports", "/earlier", "/approve", "/settings")
+        for language, words in (("en", ("The project file cannot be read. No check is possible until it is corrected.", "The history and your documents are not affected", "Open the text")), ("ar", None)):
+            self.home.set(language=language)
+            told = words or [json.loads((ROOT / "src/kazproof/interfaces/window/web/texts/reports.ar.json").read_text(encoding="utf-8"))[f"reports.set.damaged{x}"] for x in ("", ".next", ".go")]
+            for rest in places:
+                with self.subTest(rest, language=language):
+                    self.write("project.toml", whole + "\n[[nonsense\n")
+                    self.visit(rest, anew=True)
+                    text = self.page.text(PAGE)
+                    for part in told:
+                        self.assertIn(part, text)
+                    for wrong in ("stored data", "empty state", "Nothing was checked", "البيانات المحفوظة", "بحالة فارغة"):
+                        self.assertNotIn(wrong, text)
+                    self.assertEqual(self.primaries(), [told[2]])
+                    self.write("project.toml", whole)
+                    self.visit(rest, anew=True)
+                    self.assertNotIn(told[0], self.page.text(PAGE))
+        self.write("project.toml", whole + "\n[[nonsense\n")
+        self.visit("/reports", anew=True)
+        self.page.click(f"{PAGE} button.primary", told[2])
+        self.page.wait(f"location.hash.endsWith('/settings/text') && !!document.querySelector('{PAGE} textarea')")
 
     def test_checks_of_their_own(self):
         self.check()

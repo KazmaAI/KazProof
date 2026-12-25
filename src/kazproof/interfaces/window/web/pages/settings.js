@@ -1,7 +1,7 @@
 // The settings of a project, for people who do not know the form of its file. The program checks every change before it is written, and nothing here knows its rules.
 import { layouts, told as pairsOf } from "../pairs.js";
 import { setting } from "../judged.js";
-const TABS = ["pairs", "words", "sources", "rules", "limits", "permissions", "text"];
+const TABS = ["pairs", "languages", "words", "sources", "rules", "limits", "permissions", "text"];
 const ROLES = ["publication", "obligation", "behavior", "translation", "measurement"], SEVERITIES = ["Critical", "High", "Medium", "Low"];
 const MEGA = 1024 * 1024;
 const drafts = new Map(), saved = new Map(); // what was typed and not saved, and what the last saving said, by project and part
@@ -61,7 +61,7 @@ function ticks(app, label, hint, choices, chosen, touched) {
   return el("fieldset", { class: "checks" }, el("legend", {}, label), el("p", { class: "muted" }, hint), choices.map((x) => el("label", {}, el("input", { type: "checkbox", value: x, checked: chosen.includes(x), on: { change: (e) => {
     if (e.target.checked) chosen.push(x); else chosen.splice(chosen.indexOf(x), 1);
     touched();
-  } } }), " ", el("span", { dir: "auto" }, x))));
+  } } }), " ", el("span", { dir: "auto" }, app.parts.source(x)))));
 }
 
 function rowBox(app, rows, row, name, draw, ...inside) {
@@ -110,14 +110,14 @@ const pairs = {
   draw(app, data, rows, touched, draw, file, act) {
     const { el, button, card, link, muted, primary, state } = app.parts, says = (name, values) => app.t(`reports.set.pairs.${name}`, values);
     if (data.languages.length < 2) return [el("p", {}, says("why")), el("p", {}, state("warn", says("alone"))), el("div", { class: "row" }, button(app.t("reports.set.tab.limits"), () => app.go(place(app, "limits"))))];
-    const choices = data.sources.filter((x) => SEVERAL.includes(x.role)).map((x) => [x.id, x.id]), seen = el("div", { "aria-live": "polite" }, app.parts.busy(says("looking")));
+    const choices = data.sources.filter((x) => SEVERAL.includes(x.role)).map((x) => [x.id, app.parts.source(x.id)]), seen = el("div", { "aria-live": "polite" }, app.parts.busy(says("looking")));
     app.ask("settings.pairs", { project: app.project }).then((found) => {
       const { now, found: more } = found, open = rows.some((x) => !x.old);
       seen.replaceChildren(...[
         now.declared ? (now.rows.length ? null : el("p", {}, state("off", says("apart")))) : el("p", {}, state("warn", says("none"))),
         ...(now.rows.length ? pairsOf(app, now) : []),
         more ? card(el("h2", {}, says(now.rows.length ? "more" : "found")), ...pairsOf(app, more), el("div", { class: "row" }, (open ? button : primary)(says("take"), app.attempt(() => act({ edits: JSON.stringify(more.edits) }))), now.declared ? null : button(says("no"), app.attempt(() => act(null))))) : null,
-        !more && found.first ? el("p", {}, state("warn", says("first", { first: tongue(app, found.first), main: tongue(app, data.languages[0]) })), " ", link(app.t("reports.set.tab.limits"), () => app.go(place(app, "limits")))) : null,
+        found.first ? el("p", {}, state("warn", says("first", { first: tongue(app, found.first), main: tongue(app, data.languages[0]) })), " ", link(app.t("reports.set.tab.languages"), () => app.go(place(app, "languages")))) : null,
         !more && !now.rows.length && !found.first ? muted(says("nothing")) : null, now.rows.length || more ? null : layouts(app)].flat().filter(Boolean));
     }).catch((problem) => seen.replaceChildren(el("p", {}, state("error", says("unseen"))), program(app, problem.message)));
     const way = (x, w) => el("div", { class: "row k-way" }, app.parts.field(says("from"), line(app, w, "from", touched, { dir: "ltr", spellcheck: "false" })), app.parts.field(says("to"), line(app, w, "to", touched, { dir: "ltr", spellcheck: "false" })), link(app.t("reports.set.remove"), () => { x.pages.splice(x.pages.indexOf(w), 1); draw(true); }, { "aria-label": `${app.t("reports.set.remove")}: ${w.from}` }));
@@ -164,7 +164,7 @@ const sources = {
       others(x).map((l) => app.parts.field(app.t("reports.set.locales", { name: tongue(app, l) }), several(app, x.locales, l, touched), its("locales.hint"))),
       field(app, "owner", line(app, x, "owner", touched)), field(app, "readers", several(app, x, "readers", touched, { dir: "auto" })), field(app, "size", number(app, x, "size", touched, { step: "any", placeholder: "20" })),
       x.kind === "live" ? field(app, "max_pages", number(app, x, "max_pages", touched, { min: "1", placeholder: "1000" })) : null, x.kind === "live" || x.kind === "feed" || x.elsewhere ? field(app, "max_age_days", number(app, x, "max_age_days", touched, { min: "1", placeholder: "7" })) : null));
-    return [el("p", {}, its("sources.why")), rows.map((x) => rowBox(app, rows, x, x.id || its("sources.new"), draw, fresh(x), where(x),
+    return [el("p", {}, its("sources.why")), rows.map((x) => rowBox(app, rows, x, x.id ? app.parts.source(x.id) : its("sources.new"), draw, fresh(x), where(x),
       el("div", { class: "columns" }, field(app, "role", choice(app, x, "role", touched, ROLES.map((r) => [r, app.t(`reports.role.${r}`)])), first(x)), field(app, "approval", choice(app, x, "approval", touched, ["unstated", "approved", "draft"].map((a) => [a, app.t(`reports.approval.${a}`)])), first(x))), more(x))),
       button(its("sources.add"), () => { rows.push({ old: "", id: "", kind: "files", elsewhere: false, root: "", role: "publication", approval: "unstated", locales: {} }); draw(true, "fieldset.entry:last-of-type input"); })];
   },
@@ -189,17 +189,21 @@ const rules = {
 };
 
 const text = (value) => value === undefined ? "" : String(value);
-// A language counts only where a source says which of its pages are written in it. A new one gets the names that a new project has.
-const spoken = (data, now) => lines(now.languages).slice(1).filter((l) => !data.languages.includes(l)).flatMap((l) => data.sources.flatMap((x, i) => !["files", "html"].includes(x.kind) || x.language || x.locales?.[l] ? [] : [{ at: `sources[${i}].locales.${l}`, to: [`**/${l}/**`, `**/*.${l}.*`] }]));
 const limits = {
   read: (data) => ({ languages: data.languages.join("\n"), as_of: data.as_of.slice(0, 19), age: text(data.figures?.max_age_days), questions: text(data.gate?.questions), tables: text(data.gate?.tables), ...Object.fromEntries(SEVERITIES.map((x) => [x, text(data.gate?.new?.[x])])) }),
   changes(data, was, now) {
     const gate = data.gate ?? {}, left = (k) => now[k] !== "", some = SEVERITIES.some(left);
     const none = !some && !left("questions") && !left("tables");
     const changed = [...SEVERITIES, "questions", "tables"].some((k) => was[k] !== now[k]);
-    return [...list("languages", was.languages, now.languages), ...spoken(data, now), ...(was.as_of === now.as_of ? [] : [{ at: "as_of", to: `${now.as_of.length === 16 ? `${now.as_of}:00` : now.as_of}Z` }]),
+    return [...list("languages", was.languages, now.languages), ...(was.as_of === now.as_of ? [] : [{ at: "as_of", to: `${now.as_of.length === 16 ? `${now.as_of}:00` : now.as_of}Z` }]),
       ...(was.age === now.age ? [] : now.age === "" ? [{ at: "figures.max_age_days", remove: true }] : [{ at: "figures.max_age_days", to: Number(now.age) }]),
       ...(!changed ? [] : none && data.gate ? [{ at: "gate", remove: true }] : [...(gate.new && !some ? [{ at: "gate.new", remove: true }] : simple("gate.new", was, now, SEVERITIES, whole)), ...simple("gate", was, now, ["questions", "tables"], whole)])];
+  },
+  // The program adds the signs that documents in the other languages need, also those in the language that was the main one.
+  whole: async (app, edits, now) => {
+    if (!edits.some((x) => x.at === "languages")) return edits;
+    const [main, ...others] = lines(now.languages);
+    try { return [...(await app.ask("settings.languages", { project: app.project, main, languages: [main, ...others] })).result.edits, ...edits.filter((x) => x.at !== "languages")]; } catch { return edits; }
   },
   missing: (app, now) => !lines(now.languages).length ? app.t("reports.set.languages.empty") : now.as_of ? "" : app.t("reports.set.as_of.empty"),
   draw(app, data, now, touched, draw) {
@@ -275,7 +279,7 @@ function form(root, app, part, file) {
     const missing = kind.missing(app, draft.values);
     if (missing) { box.replaceChildren(app.parts.state("error", missing)); box.focus(); return; }
     const edits = kind.changes(file.data, draft.first, draft.values);
-    if (edits.length) await save(app, part, file, { edits: JSON.stringify(kind.whole ? await kind.whole(app, edits) : edits) }, refused); else touched();
+    if (edits.length) await save(app, part, file, { edits: JSON.stringify(kind.whole ? await kind.whole(app, edits, draft.values) : edits) }, refused); else touched();
   }));
   const undo = button(app.t("reports.set.undo"), () => { drafts.delete(draft.key); app.go(location.hash.slice(1)); });
   const touched = () => { const changed = !same(draft.first, draft.values); keep.hidden = draft.digest !== file.digest; undo.hidden = !changed; note.textContent = app.t(changed ? "reports.set.open" : "reports.set.asfile"); };
@@ -329,24 +333,41 @@ function permissions(root, app, file) {
   const covers = (kind, rule, asked) => !rule.ended && (kind === "examples" ? rule.examples.includes(asked) : rule.sources.includes(asked));
   const one = (kind) => {
     const asked = (file.asks?.[kind] ?? []).map((x) => x.source ?? x), rules = allowed[kind] ?? [], lacking = asked.filter((x) => !rules.some((r) => covers(kind, r, x)));
-    const tone = lacking.length ? ["warn", may("lacking", { names: listed(app, lacking) })] : rules.some((r) => !r.ended) ? ["ok", may(asked.length || ["models", "sharing"].includes(kind) ? "allowed" : "unused")] : ["off", may(["models", "sharing"].includes(kind) ? "off" : "not")];
+    const tone = lacking.length ? ["warn", may("lacking", { names: listed(app, lacking.map(app.parts.source)) })] : rules.some((r) => !r.ended) ? ["ok", may(asked.length || ["models", "sharing"].includes(kind) ? "allowed" : "unused")] : ["off", may(["models", "sharing"].includes(kind) ? "off" : "not")];
     const about = (r) => el("li", {}, el("bdi", {}, r.name), r.places.filter(Boolean).map((x) => [" ", code(x)]), " ", r.ended ? state("warn", may("ended", { date: day(r.until) })) : el("span", { class: "muted" }, r.until ? may("until", { date: day(r.until) }) : may("always")), r.private ? el("div", {}, state("warn", may("private"))) : null, r.ignore_robots ? el("div", {}, state("warn", may("robots"))) : null);
     const name = (x) => {
       const box = input("", { dir: "ltr" }), why = el("div", { role: "alert", tabindex: "-1" });
       const go = button(may("folder.allow"), app.attempt(async () => {
         why.replaceChildren();
-        if (!box.value.trim()) { why.replaceChildren(el("p", {}, state("error", app.t("app.needed", { name: may("folder", { name: x }) })))); box.focus(); return; }
+        if (!box.value.trim()) { why.replaceChildren(el("p", {}, state("error", app.t("app.needed", { name: may("folder", { name: app.parts.source(x) }) })))); box.focus(); return; }
         try { await app.start("folders.permit", { project: app.project, folders: [{ source: x, path: box.value.trim() }] }, { title: may("folder.saving") }); }
         catch (problem) { if (elsewhere(problem)) throw problem; why.replaceChildren(el("p", {}, state("error", may("folder.failed"))), program(app, problem.message)); why.focus(); return; }
         app.say(may("folder.done"));
         app.go(place(app, "permissions"));
       }));
-      const choose = app.pick ? button(may("folder.pick"), app.attempt(async () => { const found = await app.pick({ show: "folders", title: may("folder", { name: x }), path: box.value.trim() }); if (found) box.value = found; box.focus(); })) : null;
-      return [el("div", { class: "row name-folder" }, app.parts.field(may("folder", { name: x }), box, may("folder.hint")), choose, go), why];
+      const choose = app.pick ? button(may("folder.pick"), app.attempt(async () => { const found = await app.pick({ show: "folders", title: may("folder", { name: app.parts.source(x) }), path: box.value.trim() }); if (found) box.value = found; box.focus(); })) : null;
+      return [el("div", { class: "row name-folder" }, app.parts.field(may("folder", { name: app.parts.source(x) }), box, may("folder.hint")), choose, go), why];
     };
     return el("section", { class: "card" }, head(may(kind)), el("p", {}, state(...tone)), muted(may(`${kind}.about`)), rules.length ? el("ul", {}, rules.map(about)) : null, kind === "folders" ? lacking.map(name).flat() : null);
   };
   root.append(el("section", { class: "card" }, head(may("own")), el("p", {}, state("ok", may("own.always"))), muted(may("own.about"))), KINDS.map(one).reduce((all, x) => { all.append(x); return all; }, document.createDocumentFragment()), muted(may("byhand")));
+}
+
+// Documents that were read in the wrong language, each with the way to set it right.
+async function reading(root, app, file) {
+  const { el, button, card, empty, muted, paged, primary, state, tag } = app.parts, says = (name, values) => app.t(`reports.set.read.${name}`, values), named = (x) => tongue(app, x);
+  const found = (await app.ask("settings.languages", { project: app.project })).result, rows = found.misread, main = found.languages[0];
+  const box = el("div", { class: "refused", tabindex: "-1", role: "alert" }), refused = (message) => { box.replaceChildren(el("p", {}, state("error", app.t("reports.set.refused"))), program(app, message)); box.focus(); };
+  const act = (given) => app.attempt(() => save(app, "languages", file, given, refused, "settings.read"));
+  const others = (read) => [...new Set([...found.languages, "en", "ar"])].filter((x) => x !== read), said = (all, language) => all.map(({ source, path }) => ({ source, path, language }));
+  const one = (x) => el("div", {}, el("bdi", { dir: "ltr" }, app.parts.placed(`${x.source}/${x.path}`)), el("div", { class: "row" }, el("span", { class: "muted" }, says("in", { language: named(x.read) })),
+    x.next !== x.read ? tag(says("next", { language: named(x.next) }), "good") : others(x.read).map((y) => button(says("as", { language: named(y) }), act({ read: said([x], y) }), { class: "small", "aria-label": `${says("as", { language: named(y) })}: ${x.path}` }))));
+  const left = rows.filter((x) => x.next === x.read), groups = [...new Set(left.map((x) => `${x.source} ${x.read}`))].map((key) => left.filter((x) => `${x.source} ${x.read}` === key)).filter((all) => all.length > 1);
+  root.append(el("p", {}, says("why")), box, ...[
+    found.first ? card(el("p", {}, state("warn", says("better", { first: named(found.first), more: app.number(found.orders[found.first]), main: named(main), count: app.number(found.orders[main]) }))), el("div", { class: "row" }, primary(says("take", { language: named(found.first) }), act({ main: found.first })))) : null,
+    rows.length ? el("h2", {}, says("found", { count: app.number(found.total) })) : empty(says("none"), says("none.about"), button(app.t("reports.set.tab.sources"), () => app.go(place(app, "sources")))),
+    ...groups.map((all) => el("div", { class: "row" }, muted(says("all.about", { source: app.parts.source(all[0].source), count: app.number(all.length) })), others(all[0].read).map((y) => button(says("all", { language: named(y) }), act({ read: said(all, y) }))))),
+    rows.length ? paged({ rows, draw: one, size: 25, label: app.t("reports.set.tab.languages") }) : null].filter(Boolean));
 }
 
 function overview(root, app, file) {
@@ -364,11 +385,11 @@ async function show(root, app, rest = "") {
   root.classList.add("reports");
   root.append(title(app.t("reports.set.title")), tabs(app, part), ...[told(app, part)].filter(Boolean));
   if (file.problem && part !== "text") {
-    root.append(el("section", { class: "card" }, el("p", {}, state("error", app.t("reports.set.damaged"))), program(app, file.problem), muted(app.t("reports.set.damaged.next")), el("div", { class: "row" }, app.parts.primary(app.t("reports.set.damaged.go"), () => app.go(place(app, "text"))))));
+    root.append(await app.damaged(file));
     return;
   }
   if (file.problem) root.append(el("section", { class: "card" }, el("p", {}, state("error", app.t("reports.set.damaged"))), program(app, file.problem)));
-  if (part === "") overview(root, app, file); else if (part === "text") editor(root, app, file); else if (part === "permissions") permissions(root, app, file); else form(root, app, part, file);
+  if (part === "") overview(root, app, file); else if (part === "text") editor(root, app, file); else if (part === "permissions") permissions(root, app, file); else if (part === "languages") await reading(root, app, file); else form(root, app, part, file);
 }
 
 export const pages = [{ path: "/project/:project/settings", title: "reports.set.title", project: true, show }];

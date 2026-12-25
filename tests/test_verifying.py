@@ -612,6 +612,56 @@ class ComparedTests(Steps, ComparingCase):
         self.assertEqual(self.fix("verify", row["id"])["status"], "verified")
 
 
+class TableTests(Steps, ComparingCase):
+    """A correction in a cell. Its record also names the row and the column, and the approved words are those of the cell alone."""
+
+    PLANS = {"en": ("| Plan | Storage |", "| Team | {} GB |"), "ar": ("| الباقة | مدة الحفظ |", "| الفريق | {} يومًا |")}
+    RIGHT, WRONG = {"en": 50, "ar": 14}, {"en": 100, "ar": 30}
+
+    def table(self, language: str, value: object) -> str:
+        head, row = self.PLANS[language]
+        return "\n".join((head, "| --- | --- |", row.format(value)))
+
+    def approved(self, language: str) -> str:
+        self.policy("retention", [self.table(language, self.RIGHT[language])])
+        self.page("data", [self.table(language, self.WRONG[language])])
+        self.cli("snapshot", self.config)
+        (row,) = [x for x in self.compared("--relation", "conflict").values()]
+        self.accept(row["comparison"])
+        self.watch()
+        (found,) = self.result("group", "list", self.config)["proposals"]
+        self.cli("group", "confirm", self.config, found["id"], "--reason", "Read it", "--actor", "sam")
+        fix = self.run_json("fix", "propose", self.config, found["id"], "--actor", "lee", code=None)["result"]["fix"]
+        self.assertEqual([(x["before"], x["after"]) for x in fix["places"]], [(self.cell(language, self.WRONG[language]), self.cell(language, self.RIGHT[language]))])
+        self.cli("fix", "approve", self.config, found["id"], "--reason", "Fine", "--actor", "kim")
+        return found["id"]
+
+    def cell(self, language: str, value: object) -> str:
+        return self.PLANS[language][1].format(value).split("|")[2].strip()
+
+    def test_the_approval_of_a_cell_stays(self):
+        for number, language in enumerate(("en", "ar")):
+            with self.subTest(language):
+                if number:
+                    self.setUp()
+                    self.configure(source_toml("policy", role="obligation", extra='approval = "approved"\nlanguage = "ar"'), source_toml("help", extra='language = "ar"'), rules=rule_toml("policy", "obligation", "all", ["policy"], ["help"], True))
+                cause = self.approved(language)
+                self.page("data", [self.table(language, self.RIGHT[language])])
+                fix = self.fix("applied", cause, actor="bob")
+                self.assertEqual((fix["status"], fix["editor"], fix["approved_by"], fix["editors"]), ("awaiting_verification", "lee", "kim", ["lee"]))
+                self.assertEqual(self.fix("verify", cause, actor="bob")["status"], "verified")
+
+    def test_other_words_in_the_cell_or_around_it(self):
+        right = self.table("en", 50)
+        for page in (right.replace("50 GB", "50 GB per person"), right.replace("Storage", "Storage per person"), self.table("en", 60)):
+            with self.subTest(page):
+                self.setUp()
+                cause = self.approved("en")
+                self.page("data", [page])
+                fix = self.fix("applied", cause, actor="bob", code=None)
+                self.assertEqual((fix["editor"], fix["approved_by"]), ("bob", None))
+
+
 class EarlierTests(Steps, EarlierCase):
     def cause(self, name: str) -> str:
         found = self.finding(name).id

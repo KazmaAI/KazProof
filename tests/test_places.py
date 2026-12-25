@@ -26,7 +26,7 @@ KNOWN = (
     ("slide 3 ppt/presentation.xml /sldIdLst[1]/sldId[3]", "slide 3", "الشريحة 3"), ("page 1 ppt/slides/slide1.xml /cSld/spTree/sp[1]/txBody/p[1]; slide 2 ppt/slides/slide2.xml /cSld/spTree/sp[1]/txBody/p[1]", "slide 1, text box 1, paragraph 1; slide 2, text box 1, paragraph 1", "الشريحة 1، مربع النص 1، الفقرة 1؛ الشريحة 2، مربع النص 1، الفقرة 1"),
     ("Prices!B7", "sheet Prices, cell B7", "ورقة العمل Prices، الخلية B7"), ("'Price list; new'!A1:C1", "sheet Price list; new, cells A1 to C1", "ورقة العمل Price list; new، الخلايا من A1 إلى C1"), ("الأسعار!B4", "sheet الأسعار, cell B4", "ورقة العمل الأسعار، الخلية B4"),
     ("Prices!B4; Prices!B5", "sheet Prices, cell B4; sheet Prices, cell B5", "ورقة العمل Prices، الخلية B4؛ ورقة العمل Prices، الخلية B5"), ("Prices!B4 xl/drawings/drawing1.xml /twoCellAnchor[3]/sp[1]/txBody/p[1]", "sheet Prices, cell B4, text box", "ورقة العمل Prices، الخلية B4، مربع نص"),
-    ("the file", "the whole file", "الملف كله"),
+    ("the file", "the whole file", "الملف كله"), ("line 32", "line 32", "السطر 32"),
 )
 bare = lambda text: text and re.sub("[\u2066-\u2069]", "", text)  # noqa: E731
 

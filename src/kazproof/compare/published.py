@@ -19,7 +19,7 @@ from ..extract.quantities import facts
 from ..extract.regions import PROSE, Document
 from ..extract.text import squash
 
-VERSION = "2"
+VERSION = "4"
 SCREENS, PRINT, SETTING = "screens", "paper", "setting"  # conditions that the page itself has, beside the captured views
 SEVERE = ("warning", "danger", "caution", "important", "alert", "critical", "error", "attention")
 _QUOTES = str.maketrans({"\u201c": '"', "\u201d": '"', "\u201e": '"', "\u00ab": '"', "\u00bb": '"', "\u2018": "'", "\u2019": "'", "\u02bc": "'", "\u2013": "-", "\u2014": "-",
@@ -59,6 +59,8 @@ class Point:
     open: bool = False
     note: str = ""  # what explains it, for example an earlier revision
     rests: tuple[str, ...] = ()  # further files that decide it, each with its source
+    opposed: bool = False  # both texts say something about it, each the opposite, as `only members` and `everybody`
+    part: str = ""  # tells it from other differences of the same sentences, so that an answer to one says nothing about the others
     recalled: bool = False  # seen earlier, and what decides it cannot be read now
 
 

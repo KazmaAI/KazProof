@@ -1,15 +1,18 @@
 // Overview, checks, documents and what was read from them. What a result means is decided by the commands and only put into words here.
-import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, program, quote, row, select, sentence, spot as stands, state, tabs, tag, text, to } from "../parts.js";
+import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, placed, primary, program, quote, row, select, sense, sentence, source as called, spot as stands, state, tabs, tag, text, to } from "../parts.js";
 import * as judged from "../judged.js";
 import { standing as present } from "../present.js";
 
-const ROWS = 50, PARTS = 100;
+const ROWS = 50, PARTS = 100, SHOWN = 10;
 const POINTS = 5; // of one statement. The one that decides can stand against hundreds of pages
-const STATES = ["refused", "partly", "unknown", "waiting", "read", "other", "left-out"], MORE = ["changed", "open"];
-const TROUBLE = ["refused", "partly", "unknown"];
-const TONES = { refused: "error", partly: "warn", unknown: "warn", waiting: "off", read: "ok", other: "off", "left-out": "off" };
+const STATES = ["refused", "partly", "unknown", "missing", "picture", "empty", "waiting", "read", "other", "left-out"], MORE = ["changed", "open"];
+const TROUBLE = ["refused", "partly", "unknown", "missing", "picture", "empty"];
+const TONES = { refused: "error", partly: "warn", unknown: "warn", missing: "warn", picture: "warn", empty: "warn", waiting: "off", read: "ok", other: "off", "left-out": "off" };
 const GRADES = { Critical: "critical", High: "high", Medium: "medium" };
-const WHY = ["unreadable", "too_large", "link", "unavailable", "pointer", "submodule", "changed_while_reading", "malformed", "unsupported", "excluded", "not_permitted", "limit", "too_many_files", "unrecognized", "missing", "source_unavailable", "missing_revision", "left_out", "denied", "incomplete_sync", "too_old", "withheld", "unsafe_path", "unrendered", "negotiated", "query", "recognition", "connector", "language"];
+const WHY = ["unreadable", "too_large", "link", "unavailable", "pointer", "submodule", "changed_while_reading", "malformed", "unsupported", "excluded", "not_permitted", "limit", "too_many_files", "unrecognized", "missing", "source_unavailable", "missing_revision", "left_out", "denied", "incomplete_sync", "too_old", "withheld", "unsafe_path", "unrendered", "negotiated", "query", "recognition", "connector", "language", "shown", "linked"];
+const PATHS = ["left_out", "shown", "linked"]; // Their detail is a name and no sentence.
+const ASIDE = ["archived", "draft", "ended"]; // why a document does not count
+const SHOWS = { finding: "finding", comparison: "difference" };
 const REASONS = ["agreeing", "unlinked", "undecided", "unfound", "undocumented"];
 const VERDICTS = ["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope", "no_claim"];
 const CHECKS = ["watch", "impact", "compare", "translations", "site", "inventory", "doctor"], ALWAYS = ["watch", "impact", "doctor"], DATED = ["watch", "impact", "compare"];
@@ -24,7 +27,7 @@ const mix = (app, key, pieces, given = {}, kind = "p") => el(kind, given, app.t(
 // Signs that turn the direction or show nothing could make one name look like another.
 const plain = (name) => name.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, (x) => `‹${x.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}›`);
 const named = (value) => el("bdi", { class: "results-file", dir: "ltr" }, plain(value));
-const file = (x) => named(`${x.source}/${x.path}`);
+const file = (x) => named(`${called(x.source)}/${x.path}`);
 // The day in the project, which is the same everywhere on earth.
 const day = (iso) => el("time", { datetime: iso, dir: "ltr" }, iso.slice(0, 10));
 // A sentence of the program itself. It is always English and never stands alone.
@@ -34,8 +37,10 @@ const counted = (app, key, count) => app.t(key, { count: app.number(count) });
 const list = (rows, kind = "") => el("ul", { class: `results-plain ${kind && `results-${kind}`}` }, rows.map((x) => el("li", {}, x)));
 const sum = (found) => Object.values(found ?? {}).reduce((a, b) => a + b, 0);
 const misfit = (x) => x.reason === "language"; // It is written in another language than the project says, so nothing in it was understood.
-export const cause = (app, x) => [app.t(`results.why.${WHY.includes(x.reason) ? x.reason : "other"}`), x.at && x.at !== "page" ? [" ", stands(x.at)] : null, misfit(x) ? null : x.detail && x.reason !== "left_out" ? el("span", { class: "muted results-detail", ...(sentence(x.detail) === x.detail ? { lang: "en", dir: "ltr" } : {}) }, sentence(x.detail)) : x.detail ? [" ", named(x.detail)] : null];
+export const cause = (app, x) => [app.t(`results.why.${WHY.includes(x.reason) ? x.reason : "other"}`), x.at && x.at !== "page" ? [" ", stands(x.at)] : null, misfit(x) ? null : x.detail && !PATHS.includes(x.reason) ? el("span", { class: "muted results-detail", ...(sentence(x.detail) === x.detail ? { lang: "en", dir: "ltr" } : {}) }, sentence(x.detail)) : x.detail ? [" ", named(x.detail)] : null];
 const why = (app, x) => [...cause(app, x), misfit(x) ? [" ", to(app.t("results.languages"), place.languages(app))] : null];
+// What is lost with a document that decides and that nobody read.
+const unheard = (app, x) => (x.decides && ["refused", "partly", "unknown", "picture"].includes(x.state) ? el("div", {}, app.t(x.state === "partly" ? "results.unheard.part" : "results.unheard")) : null);
 const grade = (app, x) => x.kind === "finding" ? tag(app.t(`results.severity.${x.grade}`), GRADES[x.grade]) : x.kind === "comparison" ? tag(judged.maybe(app, x, x.grade, app.t(`results.relation.${x.grade}`)), "info") : tag(app.t(`results.kind.${x.kind}`), "decide");
 const language = (app, tag_) => { try { return new Intl.DisplayNames(app.language, { type: "language" }).of(tag_); } catch { return tag_; } };
 
@@ -48,8 +53,9 @@ const place = {
   review: (app) => `/project/${app.project}/review`,
   lacking: (app, what) => `/project/${app.project}/review/evidence/${what}`,
   correct: (app) => `/project/${app.project}/correct`,
-  languages: (app) => `/project/${app.project}/settings/limits`,
+  languages: (app) => `/project/${app.project}/settings/languages`,
   pairs: (app) => `/project/${app.project}/settings/pairs`,
+  sources: (app) => `/project/${app.project}/settings/sources`,
   runs: (app) => `/project/${app.project}/care`,
   report: (app) => `/project/${app.project}/reports`,
 };
@@ -138,12 +144,15 @@ const undecided = (waits) => waits.findings - waits.correct - waits.corrected;
 function open(app, seen) {
   const { standing: found, files, waiting: waits } = seen;
   const lead = { agreeing: "agrees", unlinked: "evidence", unproven: "proof" }; // Here a person can do something about it.
-  const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], ...REASONS.map((x) => [found[x], x]), [weak(seen), "unproven"]].filter(([n]) => n);
+  const lines = [[["refused", "partly", "unknown"].reduce((n, k) => n + (files[k] ?? 0), 0), "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], [waits.uncompared, "uncompared"], ...REASONS.map((x) => [found[x], x]), [weak(seen), "unproven"]].filter(([n]) => n);
   const kinds = { findings: undecided(waits), differences: waits.kinds.comparison ?? 0 };
   kinds.questions = waits.decide - kinds.findings - kinds.differences;
   const of = Object.values(kinds).filter((n) => n > 0).length > 1 ? muted(app.t("results.incomplete.open.of", Object.fromEntries(Object.entries(kinds).map(([k, n]) => [k, app.number(Math.max(0, n))])))) : null;
-  return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => { const said = counted(app, `results.incomplete.${key}`, n); return lead[key] ? to(said, place.lacking(app, lead[key])) : [said, key === "open" ? of : null]; }))) : null;
+  return lines.length ? el("div", {}, text(app.t("results.incomplete")), list(lines.map(([n, key]) => { const said = counted(app, `results.incomplete.${key}`, n); return lead[key] ? [to(said, place.lacking(app, lead[key])), key === "unlinked" ? without(app, found) : null] : [said, key === "open" ? of : null]; }))) : null;
 }
+
+// Which of the statements without evidence a person has to look at. The report counts those that nobody classified on a line of their own, so the page names them too.
+const without = (app, found) => [found.stated ? muted(app.t("results.incomplete.stated", { count: app.number(found.stated) })) : null, found.unclassified ? muted(counted(app, "results.incomplete.unclassified", found.unclassified)) : null];
 
 // Whether the documents in two languages are compared with each other. Without this line, nobody learns that a difference between them stays unseen.
 function pairs(app, found) {
@@ -152,6 +161,12 @@ function pairs(app, found) {
   return [none.length ? el("div", { class: "results-pairs" }, state("warn", app.t("results.pairs.none", { first: language(app, found.pairs[0].original), second: many(none) })), text(app.t("results.pairs.none.about")), row(button(app.t("results.pairs.set"), () => app.go(place.pairs(app))))) : null,
     some.map((x) => el("p", { class: "muted" }, app.t("results.pairs.some", { language: language(app, x.language), count: app.number(x.alone) }), " ", to(app.t("results.pairs.look"), place.pairs(app)))),
     found.apart ? el("p", { class: "muted" }, app.t("results.pairs.apart"), " ", to(app.t("results.pairs.look"), place.pairs(app))) : null];
+}
+
+// With what to begin, and why. The list in Review and the text for an agent have the same order.
+function begins(app, found) {
+  if (!found) return null;
+  return el("div", { class: "results-begin" }, text(app.t(`results.begin.${found.stage}`, { count: app.number(found.count) })), found.places > 1 ? el("p", {}, app.t("results.begin.document", { count: app.number(found.places) }), " ", named(placed(found.document))) : null);
 }
 
 function waiting(app, seen) {
@@ -163,8 +178,8 @@ function waiting(app, seen) {
   const part = (key, count, rows, more) => el("div", { class: "results-part" }, el("h3", {}, counted(app, key, count)), rows, more);
   const numbers = (group, entries) => el("dl", { class: "results-numbers" }, entries.map(([k, n]) => el("div", {}, el("dt", {}, group === "relation" ? maybe(k) : app.t(`results.${group}.${k}`)), el("dd", {}, app.number(n)))));
   const maybe = (k) => judged.maybe(app, { who: seen.judge?.on && seen.judge.waiting.total ? "rules" : "" }, k, app.t(`results.relation.${k}`));
-  return card(head(app.t("results.waits")), judged.counts(app, seen.judge && { on: seen.judge.on, rules: seen.judge.waiting.total, ai: seen.judge.judged }),
-    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct || found.corrected ? text(counted(app, "results.findings.open", undecided(found))) : null, found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, found.corrected ? text(counted(app, "results.incomplete.corrected", found.corrected)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
+  return card(head(app.t("results.waits")), begins(app, judged.first(seen, seen.next) ? null : seen.begin), judged.counts(app, seen.judge && { on: seen.judge.on, rules: seen.judge.waiting.total, ai: seen.judge.judged }),
+    found.findings ? part("results.findings", found.findings, row(Object.entries(found.severity).map(([k, n]) => tag(`${app.t(`results.severity.${k}`)}: ${app.number(n)}`, GRADES[k]))), [found.correct || found.corrected ? text(counted(app, "results.findings.open", undecided(found))) : null, found.correct ? text(counted(app, "results.incomplete.correct", found.correct)) : null, found.corrected ? text(counted(app, "results.incomplete.corrected", found.corrected)) : null, found.uncompared ? text(counted(app, "results.incomplete.uncompared", found.uncompared)) : null, causes && causes < found.findings ? muted(counted(app, "results.causes", causes)) : null]) : null,
     found.kinds.comparison ? part("results.differences", found.kinds.comparison, numbers("relation", Object.entries(found.relations))) : null,
     asked.length ? part("results.questions", asked.reduce((a, [, n]) => a + n, 0), numbers("kind", asked)) : null,
     row(found.decide ? to(app.t("results.review"), place.review(app)) : null, found.correct || found.corrected ? to(app.t("results.correct"), place.correct(app)) : null, old));
@@ -192,27 +207,38 @@ function fresh(app, seen) {
 
 // One thing that waits, with what the document says and what is wrong with it.
 const spot = (app, x) => [row(grade(app, x), x.path ? el("span", {}, file(x), x.line ? el("span", { class: "muted" }, ` · ${app.t("results.line", { line: app.number(x.line) })}`) : null) : null, el("span", { class: "gap" }), button(app.t("results.show"), () => app.go(place.point(app, x)), { "aria-label": `${app.t("results.show")}: ${x.text || x.path || ""}` })),
-  x.text ? quote(x.text) : null, present(app, x.today), x.told ? el("p", { class: "muted", dir: "auto" }, x.told) : null];
+  x.text ? quote(x.text.replaceAll("\uFFFC", "[…]")) : null, present(app, x.today), x.told ? ours(x.told) : null];
+// A sentence of the program about a document. What has no words in the language of the window is marked as English.
+const ours = (value) => { const said = sentence(value); return el("p", { class: "muted", dir: sense(said), ...(said === value && document.documentElement.lang !== "en" ? { lang: "en" } : {}) }, said); };
 
 function unread(app, seen) {
   const silent = seen.now?.not_asked ?? [], gaps = seen.sources.flatMap((s) => s.gaps.map((g) => ({ ...g, source: s.source }))), left = seen.files["left-out"] ?? 0;
   if (!seen.check && !seen.unread && !gaps.length && !seen.begun) return null;
   const parts = [];
-  if (gaps.length) parts.push(list(gaps.map((g) => [named(g.source), g.subject !== g.source && g.subject !== "*" ? [" ", named(g.subject)] : null, ": ", why(app, { ...g, at: "" })]), "lines"));
-  if (seen.unread) parts.push(text(counted(app, "results.missed.count", seen.unread)), list(seen.listed.map((x) => [state(TONES[x.state], app.t(`results.state.${x.state}`)), " ", to(file(x), place.file(app, x)), x.why.length ? el("div", {}, why(app, x.why[0])) : null]), "lines"),
+  if (gaps.length) parts.push(list(gaps.map((g) => [named(called(g.source)), g.subject !== g.source && g.subject !== "*" ? [" ", named(g.subject)] : null, ": ", why(app, { ...g, at: "" })]), "lines"));
+  if (seen.unread) parts.push(text(counted(app, "results.missed.count", seen.unread)), list(seen.listed.map((x) => [x.decides ? [tag(app.t("results.decides"), "decide"), " "] : null, state(TONES[x.state], app.t(`results.state.${x.state}`)), " ", to(file(x), place.file(app, x)), x.why.length ? el("div", {}, why(app, x.why[0])) : null, unheard(app, x)]), "lines"),
     row(button(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") })))));
-  if (seen.never_read.length) parts.push(mix(app, "results.missed.never", { sources: seen.never_read.map((x, n) => [n ? " " : "", named(x)]) }));
+  if (seen.never_read.length) parts.push(mix(app, "results.missed.never", { sources: seen.never_read.map((x, n) => [n ? " " : "", named(called(x))]) }));
   if (left) parts.push(row(text(counted(app, "results.missed.left", left)), to(app.t("results.show"), place.list(app, { state: "left-out" }), { "aria-label": `${app.t("results.show")}: ${app.t("results.state.left-out")}` })));
-  if (silent.length) parts.push(mix(app, "results.missed.silent", { sources: silent.map((x, n) => [n ? " " : "", named(x)]) }, { class: "muted" }));
+  if (silent.length) parts.push(mix(app, "results.missed.silent", { sources: silent.map((x, n) => [n ? " " : "", named(called(x))]) }, { class: "muted" }));
   if (seen.files.waiting) parts.push(row(text(counted(app, "results.incomplete.waiting", seen.files.waiting)), to(app.t("results.show"), place.list(app, { state: "waiting" }), { "aria-label": `${app.t("results.show")}: ${app.t("results.state.waiting")}` })));
   if (!parts.length) parts.push(text(app.t("results.missed.none")));
   return card(head(app.t("results.missed")), ...parts);
 }
 
+// Documents that hold no more or not yet, by their own words, their date or a later edition. The program names them if it knows any, those first that would decide otherwise.
+function aside(app, seen) {
+  const all = Array.isArray(seen.aside) ? seen.aside : [];
+  if (!all.length) return null;
+  const one = (x) => [x.governs ? [tag(app.t("results.decides.not"), "medium"), " "] : null, to(file(x), place.file(app, x)), ASIDE.includes(x.state) ? el("span", { class: "muted" }, " · ", app.t(`results.aside.${x.state}`)) : null, x.told ? quote(x.told) : null];
+  return card(head(app.t("results.aside")), text(app.t("results.aside.about")), list(all.slice(0, SHOWN).map(one), "lines"),
+    all.length > SHOWN ? details(counted(app, "results.more", all.length - SHOWN), list(all.slice(SHOWN).map(one), "lines")) : null, muted(app.t("results.aside.change")), row(to(app.t("results.aside.sources"), place.sources(app))));
+}
+
 function sources(app, seen) {
   const states = (found) => Object.entries(found).filter(([k]) => k !== "left-out").map(([k, n]) => el("div", {}, `${app.t(`results.state.${k}`)}: ${app.number(n)}`));
   return card(head(app.t("results.sources")), el("ul", { class: "results-plain results-sources" }, seen.sources.map((x) => el("li", {},
-    el("div", {}, to(named(x.source), place.list(app, { source: x.source, state: [...STATES].join(" ") })), el("div", { class: "muted" }, app.t(`results.role.${x.role}`))),
+    el("div", {}, to(named(called(x.source)), place.list(app, { source: x.source, state: [...STATES].join(" ") })), el("div", { class: "muted" }, app.t(`results.role.${x.role}`))),
     el("div", {}, sum(x.files) ? states(x.files) : app.t("results.sources.none")),
     el("div", { class: "muted" }, x.captured ? mix(app, "results.sources.read", { time: app.time(x.captured) }) : app.t("results.sources.never"))))));
 }
@@ -266,12 +292,12 @@ async function overview(root, app) {
   const draw = (found) => {
     seen = found;
     upper = el("div", {}, answer(app, seen, act));
-    return [upper, el("div", { class: "results-pair" }, [waiting, fresh, unread, sources, earlier].map((x) => x(app, seen)))];
+    return [upper, el("div", { class: "results-pair" }, [waiting, fresh, unread, aside, sources, earlier].map((x) => x(app, seen)))];
   };
   const above = left ? card(state(left.tone, app.t(left.key)), text(app.t(`${left.key}.about`)), left.detail ? told(left.detail) : null) : null;
   root.append(el("h1", {}, app.t("results.title")), above ?? "");
   try { await looking(app, root, async (now) => (await app.ask("results.status", { project, now })).result, draw, { above, same: (found, first) => !sum(found.now.files) && !found.now.not_asked.length && found.next === first.next }); }
-  catch (problem) { root.querySelector(".results-looking").remove(); root.append(broken(app, problem)); return; }
+  catch (problem) { root.querySelector(".results-looking").remove(); root.append(await app.damaged() ?? broken(app, problem)); return; }
   root.append(checks(app, seen));
   if (asked && running !== project && !seen.interrupted?.under_way) act.check(); // Somebody pressed “Check now” on another page.
 }
@@ -308,23 +334,23 @@ async function documents(root, app, asked) {
     const total = el("p", { role: "status" }, counted(app, "results.documents.count", found.total));
     if (!found.documents.length) return [total, asked.find || chosen || asked.source || skip ? empty(app.t("results.nofit"), app.t("results.documents.nofit"), button(app.t("app.allagain"), () => app.go(place.list(app)))) : empty(app.t("results.documents.none"), app.t("results.documents.none.about"), primary(app.t("results.overview"), () => app.go(place.overview(app))))];
     return [total, el("ul", { class: "results-plain results-files" }, found.documents.map((x) => el("li", {},
-      el("div", {}, to(file(x), place.file(app, x)), x.why.length ? el("div", {}, why(app, x.why[0])) : null, x.before ? el("div", { class: "muted" }, app.t("results.before"), " ", named(x.before)) : null),
+      el("div", {}, to(file(x), place.file(app, x)), x.why.length ? el("div", {}, why(app, x.why[0])) : null, unheard(app, x), x.before ? el("div", { class: "muted" }, app.t("results.before"), " ", named(x.before)) : null),
       el("div", {}, state(TONES[x.state], app.t(`results.state.${x.state}`)), x.change ? el("div", { class: "muted" }, app.t(`results.change.${x.change}`)) : null),
       el("div", { class: "muted" }, x.statements ? el("div", {}, counted(app, "results.statements.count", x.statements)) : null, x.open ? el("div", {}, el("strong", {}, counted(app, "results.here", x.open))) : null)))),
     pager(app, found.documents.length, skip, found.total, (to_) => go({ skip: to_ }))];
   };
   root.append(el("h1", {}, app.t("results.documents")), text(app.t("results.documents.about")), modes(app, "list"), search(app, "results.search.documents", asked, field(app.t("results.filter"), which), go));
-  if (asked.source) root.append(row(mix(app, "results.filter.source", { source: named(asked.source) }), link(app.t("results.filter.sources"), () => go({ source: "" }))));
+  if (asked.source) root.append(row(mix(app, "results.filter.source", { source: named(called(asked.source)) }), link(app.t("results.filter.sources"), () => go({ source: "" }))));
   const bare = (x) => JSON.stringify([x.documents, x.total, x.counts]);
   try { await looking(app, root, async (now) => (await app.ask("results.documents", { ...given, now })).result, draw, { enough: (first) => first.workspace && !states.includes("changed"), same: (found, first) => bare(found) === bare(first) }); }
-  catch (problem) { root.querySelector(".results-looking").remove(); root.append(broken(app, problem)); }
+  catch (problem) { root.querySelector(".results-looking").remove(); root.append(await app.damaged() ?? broken(app, problem)); }
 }
 
 // One statement with its place, what was answered and what waits there.
 function statement(app, x, where) {
   return el("li", {}, row(where ? to(file(x), place.file(app, x)) : null, el("span", { class: "muted" }, x.line ? app.t("results.line", { line: app.number(x.line) }) : x.at ? stands(x.at) : null, x.context.at(-1)?.trim() ? [" · ", el("bdi", { dir: "auto" }, x.context.at(-1))] : null), el("span", { class: "gap" }), tag(app.t(`results.sort.${x.disposition}`))),
     quote(x.text, { lang: x.language }), present(app, x.today, { lang: x.language }), x.answers.map((a) => el("p", { class: "muted" }, `${app.t(`results.question.${a.question}`)}: ${verdict(app, a.verdict)}`, a.basis === "imported" ? ` · ${app.t("review.earlieraudit")}` : null, judged.beside(app, { judged: "ai", reviewed: "person" }[a.basis]))),
-    x.open.slice(0, POINTS).map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p), { "aria-label": `${app.t("results.show")}: ${x.text}` }))), x.open.length > POINTS ? muted(counted(app, "results.more", x.open.length - POINTS)) : null);
+    x.open.slice(0, POINTS).map((p) => row(grade(app, p), to(app.t(`results.show.${SHOWS[p.kind] ?? "question"}`), place.point(app, p), { "aria-label": `${app.t(`results.show.${SHOWS[p.kind] ?? "question"}`)}: ${x.text}` }))), x.open.length > POINTS ? muted(counted(app, "results.more", x.open.length - POINTS)) : null);
 }
 
 async function statements(root, app, asked) {
@@ -335,7 +361,7 @@ async function statements(root, app, asked) {
   catch (problem) {
     // Without a check there is nothing to ask for. Everything else that goes wrong is told.
     const begun = await app.ask("results.documents", { project: app.project, limit: 1 }).then(({ result }) => result.workspace, () => true);
-    root.append(begun ? broken(app, problem) : nothing(app));
+    root.append(begun ? await app.damaged() ?? broken(app, problem) : nothing(app));
     return;
   }
   root.append(search(app, "results.search.statements", asked, null, go), el("p", { role: "status" }, counted(app, "results.statements.count", found.total)));
@@ -350,11 +376,11 @@ async function one(root, app, source, path, asked) {
     if (!x) return [empty(app.t("results.document.gone"), app.t("results.document.gone.about"), primary(app.t("results.documents.back"), () => app.go(place.list(app))))];
     const inside = new Set((said?.statements ?? []).flatMap((s) => s.open.map((p) => p.id))), other = x.points.filter((p) => !inside.has(p.id)).slice(0, 20);
     return [
-      card(state(TONES[x.state], app.t(`results.state.${x.state}`)), text(app.t(`results.state.${x.state}.about`)), x.why.length ? list(x.why.map((w) => why(app, w)), "lines") : null, x.more ? muted(counted(app, "results.more", x.more)) : null,
+      card(state(TONES[x.state], app.t(`results.state.${x.state}`)), text(app.t(`results.state.${x.state}.about`)), x.why.length ? list(x.why.map((w) => why(app, w)), "lines") : null, unheard(app, x), x.more ? muted(counted(app, "results.more", x.more)) : null,
         x.change ? el("p", {}, el("strong", {}, app.t(`results.change.${x.change}`)), " ", app.t("results.change.about")) : null, x.before ? el("p", { class: "muted" }, app.t("results.before"), " ", named(x.before)) : null,
-        facts([[app.t("results.source"), named(x.source)], x.language ? [app.t("results.language"), language(app, x.language)] : null, x.size === null ? null : [app.t("results.size"), app.size(x.size)]]),
+        facts([[app.t("results.source"), named(called(x.source))], x.language ? [app.t("results.language"), language(app, x.language)] : null, x.size === null ? null : [app.t("results.size"), app.size(x.size)]]),
         x.change || ["waiting", "refused"].includes(x.state) ? ends(primary(app.t("results.overview"), () => app.go(place.overview(app)))) : null),
-      x.open ? card(head(counted(app, "results.here", x.open)), text(app.t("results.here.about")), other.length ? list(other.map((p) => row(grade(app, p), to(app.t("results.show"), place.point(app, p))))) : null,
+      x.open ? card(head(counted(app, "results.here", x.open)), text(app.t("results.here.about")), other.length ? list(other.map((p) => row(grade(app, p), to(app.t(`results.show.${SHOWS[p.kind] ?? "question"}`), place.point(app, p))))) : null,
         row(x.points.some((p) => p.status === "open") ? to(app.t("results.review"), place.review(app)) : null, x.points.some((p) => p.status !== "open") ? to(app.t("results.correct"), place.correct(app)) : null)) : null,
       ...(said && ["read", "partly"].includes(x.state) ? [head(counted(app, "results.statements.count", said.total)), said.total ? el("ul", { class: "results-plain results-points" }, said.statements.map((s) => statement(app, s, false))) : text(app.t("results.statements.nothere")),
         pager(app, said.statements.length, skip, said.total, (to_) => app.go(place.file(app, x, tidy({ skip: to_ })))), whole] : [])];
@@ -366,7 +392,7 @@ async function one(root, app, source, path, asked) {
   };
   root.append(back(app.t("results.documents.back"), place.list(app)), el("h1", { class: "results-file" }, named(path)));
   try { await looking(app, root, ask, draw, { enough: (first) => first.documents.length > 0, same: (found, first) => JSON.stringify(found.documents) === JSON.stringify(first.documents) }); }
-  catch (problem) { root.querySelector(".results-looking").remove(); root.append(broken(app, problem)); }
+  catch (problem) { root.querySelector(".results-looking").remove(); root.append(await app.damaged() ?? broken(app, problem)); }
 }
 
 // Everything that was read, loaded when somebody opens it.

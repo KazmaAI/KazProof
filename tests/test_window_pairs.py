@@ -43,6 +43,16 @@ class ActionTests(PairCase):
         self.job("settings.apart", project=self.ident, was=self.ask("settings.pairs", project=self.ident)["digest"])
         self.assertEqual((load_project(self.config).translations, load_project(self.config).apart), ((), True))
 
+    def test_another_order_of_languages_and_the_language_of_one_document(self):
+        """The page shows and sends what the console does. A form that puts another language first gets the signs of the former one from the program."""
+        tried = self.ask("settings.languages", project=self.ident, main="ar", languages=["ar", "en", "fr"])["result"]
+        self.assertEqual(self.config.read_text(encoding="utf-8"), FILE)
+        self.assertEqual({x["at"]: x["to"] for x in tried["edits"]}, {"languages": ["ar", "en", "fr"], "sources[0].locales.en": ["**/en/**", "**/*.en.*"], "sources[0].locales.fr": ["**/fr/**", "**/*.fr.*"]})
+        self.assertEqual(self.ask("settings.languages", project=self.ident, main="en", languages=["en"])["result"]["edits"], [{"at": "languages", "to": ["en"]}, {"at": "sources[0].locales.ar", "remove": True}])
+        self.job("settings.read", project=self.ident, was=tried["was"], read=[{"source": "docs", "path": "en/b.md", "language": "ar"}])
+        self.assertEqual(load_project(self.config).sources[0].locales, {"ar": ("**/ar/**", "en/b.md")})
+        self.assertIn("changed since", self.job("settings.read", state="failed", project=self.ident, was=tried["was"], main="ar")["error"])
+
 
 @unittest.skipUnless(CHROME, "needs Chrome or Edge")
 class PageTests(PairCase):

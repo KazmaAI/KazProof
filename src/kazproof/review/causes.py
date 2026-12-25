@@ -5,7 +5,7 @@ to the same case, or if one event explains them, such as a site that was not pub
 """
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
 import re
@@ -47,7 +47,7 @@ class Proposal:
 
 
 def outstanding(store: Store) -> Iterator[r.Finding]:
-    return (f for f in store.heads("finding") if f.status not in r.CLOSED)
+    return (f for f in store.heads("finding") if f.status not in r.IDLE)
 
 
 def side(findings: Iterable[r.Finding]) -> r.Owner:
@@ -173,14 +173,18 @@ def _pages(store: Store, found: r.Finding, decisions: list[r.Decision], occurren
     if occurrence.method == SITE_PAGE:
         return Mechanism(_late(name), f"The site {name} shows earlier texts", "The written pages changed and the site was not published again.", "Publish the site again and capture it.")
     page = store.get(store.get(decisions[0].evidence[0]).selector).path
-    passages = sorted({squash(p.text) for p in points})
+    passages = sorted({squash(p.text or p.shown) for p in points})
     return Mechanism(digest(["not translated", name, page, passages]), f"{page} changed and a version did not follow", f"The original of “{passages[0][:200]}” changed later than its version.", "Translate the passage again in every language that is named.")
 
 
 def groups(store: Store, findings: Iterable[r.Finding]) -> dict[str, tuple[Mechanism, list[r.Finding]]]:
+    return _groups(findings, lambda found: mechanism(store, found))
+
+
+def _groups(findings: Iterable[r.Finding], mechanism_: Callable[[r.Finding], Mechanism]) -> dict[str, tuple[Mechanism, list[r.Finding]]]:
     result: dict[str, tuple[Mechanism, list[r.Finding]]] = {}
     for found in findings:
-        why = mechanism(store, found)
+        why = mechanism_(found)
         result.setdefault(why.key, (why, []))[1].append(found)
     return result
 
@@ -193,18 +197,25 @@ def proposals(store: Store) -> list[Proposal]:
         tags = store.get(where.source).languages
         return tags.index(where.language) if where.language in tags else len(tags), where.source, where.path, where.locator.start_line or 0, found.id
 
+    kept = store.memory("mechanisms", named=True) if hasattr(store, "memory") else {}  # A window asks again after every decision.
+
+    def why_(found: r.Finding) -> Mechanism:
+        if found.id not in kept:
+            kept[found.id] = store.traced(lambda: mechanism(store, found)) if hasattr(store, "traced") else ((), mechanism(store, found))
+        return kept[found.id][1]
+
     known: dict[str, set[str]] = {}
     alone = []
     for found in outstanding(store):
         if found.cause is None:
             alone.append(found)
         else:
-            known.setdefault(mechanism(store, found).key, set()).add(found.cause)
+            known.setdefault(why_(found).key, set()).add(found.cause)
     result = []
-    for name, (why, members) in groups(store, alone).items():
+    for name, (why, members) in _groups(alone, why_).items():
         members.sort(key=place)
         there = known.get(name, set())
-        result.append(Proposal(r.make_id("cause", name, *sorted(f.id for f in members)), mechanism(store, members[0]), tuple(members), side(members), next(iter(there)) if len(there) == 1 else None))
+        result.append(Proposal(r.make_id("cause", name, *sorted(f.id for f in members)), why_(members[0]), tuple(members), side(members), next(iter(there)) if len(there) == 1 else None))
     return sorted(result, key=lambda p: (r.SEVERITIES.index(min((f.severity for f in p.members), key=r.SEVERITIES.index)), -len(p.members), p.id))
 
 

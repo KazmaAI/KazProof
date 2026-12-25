@@ -1,8 +1,8 @@
 """Decisions by people. They rest on the evidence that is current at that moment and nothing else."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from dataclasses import replace
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ from ..domain.wire import is_time, plain, utc_text
 from ..evidence.assess import Assessment, Assessor, decision_id
 from ..evidence import judged
 from ..evidence.links import DERIVED, PAIRED, decisions, linked, unclassified
+from ..evidence.points import ANSWERS, granted, key, points_of, said_of
 from ..evidence.resolve import Resolution, resolve
 from ..evidence.stated import Glossary, read_page
 from ..extract.text import squash
@@ -27,6 +28,7 @@ from .findings import beside, decided, findings_for
 from .grouping import editors, fixes, settle
 from .meanwhile import untouched
 from .outcome import Outcome, count
+from .reader import quick
 from .tracing import title
 from .workspace import open_store
 
@@ -52,9 +54,53 @@ def suggested(about: Iterable[r.Proposal]) -> list[dict[str, Any]]:
     return [{"id": p.id, "provider": p.provider, "model": p.model, "simulated": p.simulated, "answer": p.answer, "reason": p.reason, "against": list(p.against)} for p in about]
 
 
+@dataclass
+class Question:
+    """One thing that waits for a person. What it says is only put together for whoever shows it, because two documents can differ in many thousands of places."""
+
+    kind: str
+    occurrence: str
+    question: str | None
+    place: str
+    packet: str | None
+    relation: str  # of a comparison
+    comparison: str
+    make: Callable[[Any], dict[str, Any]]  # from the workspace
+    governing: str | None = None  # the statement that decides, in a comparison
+    urgent: int = 0
+    disputed: bool = False
+    suggestions: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def stage(self) -> str:
+        """One of `upcoming.STAGES`."""
+        return comparing.stage(self.relation) if self.kind == "comparison" else "question"
+
+    def row(self, store: Any) -> dict[str, Any]:
+        return {**self.make(store), "suggestions": self.suggestions, "disputed": self.disputed}
+
+
 def waiting_rows(store: Store, worker: Callable[[], Assessor], judge: bool) -> list[dict[str, Any]]:
-    """Everything that waits for a person, in the order in which it is shown. `worker` is only needed if models suggested something. With the `judge` on, its own verdicts wait for the judge if they do not hold any more."""
-    rows = []
+    """Everything that waits for a person, in the order in which it is shown."""
+    store = quick(store)
+    return [x.row(store) for x in questions(store, worker, judge)]
+
+
+def _pair(store: Store, item: r.Comparison) -> dict[str, Any]:
+    pair = comparing.row(store, item)
+    side = pair["other"] or pair["governing"]
+    return {"kind": "comparison", "packet": None, "occurrence": side["occurrence"], "claim": side["claim"], "place": comparing.at(side), "text": side["text"],
+            "question": pair["question"], "earlier": None, "decided_by": None, "reason": pair["reason"], "comparison": pair}
+
+
+def row_of(store: Any, ident: str) -> dict[str, Any]:
+    """The row of one comparison, as in `waiting_rows`."""
+    return {**_pair(store, store.get(ident)), "suggestions": [], "disputed": False}
+
+
+def questions(store: Store, worker: Callable[[], Assessor], judge: bool) -> list[Question]:
+    """The same with only what is needed to count and to sort it. `worker` is only needed if models suggested something. With the `judge` on, its own verdicts wait for the judge if they do not hold any more."""
+    store, rows = quick(store), []
     for packets in waiting(store).values():
         for packet in packets:
             if judged.asks(store, packet, judge):
@@ -81,19 +127,20 @@ def waiting_rows(store: Store, worker: Callable[[], Assessor], judge: bool) -> l
         claim = store.get(ident)
         rows.append({"kind": "unclassified", "packet": None, "occurrence": place, "claim": ident, "place": title(store, place), "text": claim.text,
                      "question": None, "earlier": None, "decided_by": None, "reason": (claim.extra or {}).get("why") or "Nobody classified the statement."})
-    pairs = [comparing.row(store, c) for c in comparing.work(store)]
-    for pair in pairs:
-        side = pair["other"] or pair["governing"]
-        rows.append({"kind": "comparison", "packet": None, "occurrence": side["occurrence"], "claim": side["claim"], "place": comparing.at(side), "text": side["text"],
-                     "question": pair["question"], "earlier": None, "decided_by": None, "reason": pair["reason"], "comparison": pair})
+    found = [Question(x["kind"], x["occurrence"], x["question"], x["place"], x["packet"], "", "", lambda store, x=x: x) for x in rows]
+    known = store.memory("questions")
+    for ident in store.ids("comparison", status="open", relation=comparing.WORK):
+        if ident not in known:
+            pair = store.get(ident)
+            side = pair.other or pair.governing
+            known[ident] = (side,), Question("comparison", side, pair.question, comparing.spot(store, side), None, pair.relation, ident, lambda store, ident=ident: _pair(store, store.get(ident)), pair.governing, comparing.urgency(pair.relation, pair.differences))
+        found.append(known[ident][1])
     said = suggesting.by_place(suggesting.live(store, worker())) if store.count("proposal") else {}
-    for row in rows:
-        about = said.get((row["occurrence"], row["question"]), ()) if row["kind"] != "comparison" else ()
-        row["suggestions"] = suggested(about)
-        row["disputed"] = suggesting.disputed(about)
-    urgent = lambda x: comparing.WORK.index(x["comparison"]["relation"]) if x["kind"] == "comparison" else 0  # noqa: E731
-    rows.sort(key=lambda x: (KINDS.index(x["kind"]), not x["disputed"], urgent(x), x["place"], x["question"] or ""))
-    return rows
+    for item in found if said else ():
+        if item.kind != "comparison" and (about := said.get((item.occurrence, item.question))):
+            item.suggestions, item.disputed = suggested(about), suggesting.disputed(about)
+    found.sort(key=lambda x: (KINDS.index(x.kind), not x.disputed, x.urgent, x.place, x.question or ""))
+    return found
 
 
 def queue(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
@@ -155,17 +202,44 @@ def answered(store: Store, item: Assessment, verdict: str, reason: str, actor: s
         raise Conflict(f"{item.occurrence.id} has no answer with parts that somebody could confirm. Say supported, contradicted or insufficient")
     rule = item.ruling.verdict if item.ruling and item.claim.predicate else None
     superseded = item.decision.supersedes if item.decision else None
-    extra = {**({"rule": rule} if rule and rule != verdict else {}), **({"suggested": proposal.ref, "model": proposal.served_as, "simulated": proposal.simulated} if proposal else {})}
+    extra = {**({"rule": rule} if rule and rule != verdict else {}), **({"suggested": proposal.ref, "model": proposal.served_as, "simulated": proposal.simulated} if proposal else {}), **({ANSWERS: said} if (said := said_of(prior)) else {})}
     return r.Decision(id=ident, rev=prior.rev + 1 if prior else 1, project=store.project, occurrence=item.occurrence.ref, question=item.question,
                       verdict=verdict, reason=reason, method="review", actor=actor, role="reviewer", decided_at=now, evidence=evidence, basis="reviewed", breakdown=parts,
                       supersedes=superseded, dependency_key=item.read, expires_at=item.ruling.expires_at if item.ruling else None,
                       decision_owner=item.ruling.owner if item.ruling else None, extra=extra or None)
 
 
-def record(store: Store, items: list[Assessment], verdict: str, reason: str, actor: str, *, proposal: r.Proposal | None = None) -> list[r.Decision]:
-    """Write the decision of a person with everything that follows from it. `proposal` is the suggestion that this person took over."""
+SINGLE = ("supported", "contradicted", "insufficient", "conflict")  # what somebody can say about one difference of two pages
+
+
+def about(found: r.Finding) -> dict[str, list[str]]:
+    """The differences of two pages that a finding is about, by their decision."""
+    return {k: list(v) for k, v in ((found.extra or {}).get("members") or {}).items()}
+
+
+def pointed(store: Store, worker: Assessor, item: Assessment, keys: Iterable[str], verdict: str, reason: str, actor: str, now: str) -> tuple[Assessment, r.Decision]:
+    """The decision after a person spoke of some differences of two pages. The pages differ until none is left."""
+    name = decision_id(item.occurrence.id, item.question)
+    prior = store.find(name)
+    worker.said[name] = said = {**said_of(prior), **{k: {"verdict": verdict, "actor": actor, "reason": reason, "at": now} for k in keys}}
+    again = next(a for a in worker.assess(item.occurrence.id) if a.question == item.question)
+    decision = answered(store, again, "supported", reason, actor, now)
+    if (left := again.ruling.verdict) != "supported" and (summed := judged.summed(store, again, prior, said, now)) is not None:
+        return again, summed
+    if left != "supported":  # What a rule still finds decides about the pages, and not the word of this person.
+        decision = replace(decision, verdict=left, reason=again.ruling.reason, method="structured", actor="kazproof", role="rule", basis="verified", breakdown=again.ruling.breakdown, dependency_key=again.key)
+    return again, replace(decision, extra={**{k: v for k, v in (plain(decision.extra) or {}).items() if k != "rule"}, ANSWERS: said})
+
+
+def _differences(item: Assessment) -> list[Any]:
+    """What rules found between two pages."""
+    return next((points_of(e.observed) for e in item.records if e.kind == "evidence" and isinstance(e.observed, Mapping) and "points" in e.observed), []) if item.occurrence.method in PAIRED else []
+
+
+def record(store: Store, items: list[Assessment], verdict: str, reason: str, actor: str, *, proposal: r.Proposal | None = None, given: list[r.Decision] | None = None) -> list[r.Decision]:
+    """Write the decision of a person with everything that follows from it. `proposal` is the suggestion that this person took over, `given` what was decided about single differences."""
     pending, now, said = waiting(store), utc_text(store.clock()), suggesting.current(store)
-    decisions = [answered(store, a, verdict, reason, actor, now, proposal) for a in items]
+    decisions = given if given is not None else [answered(store, a, verdict, reason, actor, now, proposal) for a in items]
     with store.change("review", actor=actor, reason=reason) as change:
         for item, decision in zip(items, decisions):
             for found in item.records:
@@ -174,6 +248,8 @@ def record(store: Store, items: list[Assessment], verdict: str, reason: str, act
             change.put(decision)
             for finding in findings_for(store, [replace(item, decision=decision, state="revised"), *beside(store, item)]):
                 keep(store, change, finding)
+            if given is not None and decision.verdict != "supported":
+                continue  # The pages still wait for an answer.
             for packet in pending.get(item.occurrence.id, ()):
                 if any(i.startswith(decision.id) for i in packet.items):
                     change.save(replace(packet, status="answered", assignee=actor))
@@ -201,9 +277,11 @@ def decide(config: Path, ident: str, *, verdict: str, reason: str, question: str
         raise InvalidInput("a decision needs a reason")
     with open_store(project, readonly=False, clock=clock) as store, untouched(store, seen):
         current(store, project, moment)
-        idents, named = places(store, ident)
+        worker, wanted = assessor(store, project, moment), store.get(ident)
+        if wanted.kind == "finding" and about(wanted):
+            return _single(store, worker, wanted, verdict, reason.strip(), actor)
+        idents, named = _behind(store, wanted) if wanted.kind == "finding" else places(store, ident)
         question = question or named
-        worker = assessor(store, project, moment)
         items = [a for i in idents for a in worker.assess(i) if a.question and question in (None, a.question)]
         if not items:
             raise InvalidInput(f"{ident} has no evidence for {question or 'any question'}")
@@ -214,7 +292,48 @@ def decide(config: Path, ident: str, *, verdict: str, reason: str, question: str
         rows: list[dict[str, Any]] = [r.to_wire(d) for d in decisions]
     lines = [f"{d.verdict}  {d.question}  {d.occurrence}" for d in decisions]
     lines += [f"  A rule would have decided {d.extra['rule']}" for d in decisions if d.extra and "rule" in d.extra]
-    return Outcome("review decide", {"decisions": rows}, lines)
+    settled = sum(map(len, map(_differences, items))) if verdict == "supported" else 0
+    lines += [f"  It answers {count(settled, 'difference')} of these pages at once. For a single one, name its finding"] if settled > 1 else []
+    return Outcome("review decide", {"decisions": rows, **({"settles": settled} if settled else {})}, lines)
+
+
+def _behind(store: Store, found: r.Finding) -> tuple[list[str], str | None]:
+    """The statement of a finding, and the question that was asked about it."""
+    answers = [store.get(d) for d in found.decisions]
+    if len({a.question for a in answers}) > 1 or len(answers) > 1:
+        raise InvalidInput(f"{found.id} rests on several answers, name one of {', '.join(a.id for a in answers)}")
+    return [r.split_ref(answers[0].occurrence)[0]], answers[0].question
+
+
+def _single(store: Store, worker: Assessor, found: r.Finding, verdict: str, reason: str, actor: str) -> Outcome:
+    """Somebody speaks of one difference between two pages. Everything else that differs there stays as it is."""
+    if verdict not in SINGLE:
+        raise InvalidInput(f"{found.id} is one difference of two pages, say {', '.join(SINGLE[:-1])} or {SINGLE[-1]}")
+    items = asked(store, worker, found)
+    now = utc_text(store.clock())
+    done = [pointed(store, worker, item, keys, verdict, reason, actor, now) for item, keys in items]
+    decisions = record(store, [a for a, _ in done], verdict, reason, actor, given=[d for _, d in done])
+    left = [sum(said_of(d).get(key(p)[:16], {}).get("verdict") != "supported" for p in _differences(a)) for (a, _), d in zip(done, decisions)]
+    lines = [f"{verdict}  {found.title[:160]}", *(f"  {d.occurrence}: {_left(n)}" for d, n in zip(decisions, left))]
+    return Outcome("review decide", {"decisions": [r.to_wire(d) for d in decisions], "finding": found.id, "left": sum(left)}, lines)
+
+
+def _left(number: int) -> str:
+    return f"{count(number, 'difference')} left" if number else "no difference left"
+
+
+def asked(store: Store, worker: Assessor, found: r.Finding) -> list[tuple[Assessment, list[str]]]:
+    """The pages of a finding as they are now, with the differences that it is about."""
+    result = []
+    for ident, keys in about(found).items():
+        decision = store.get(ident)
+        item = next((a for a in worker.assess(r.split_ref(decision.occurrence)[0]) if a.question == decision.question and a.ruling is not None), None)
+        known = {key(p)[:16] for p in _differences(item)} if item else set()
+        if known.isdisjoint(keys):
+            raise Conflict(f"{found.id} is about a difference that these pages no longer have")
+        result.append((item, [k for k in keys if k in known]))
+    there(a for a, _ in result)
+    return result
 
 
 def sortable(store: Store, claim: r.Claim, disposition: str) -> None:
@@ -470,7 +589,13 @@ def withdrawable(store: Store, item: r.Finding, actor: str) -> None:
     if item.status in ("closed", "withdrawn"):
         raise Conflict(f"{item.id} is {item.status}")
     for decision in map(store.get, item.decisions):
-        if decision.verdict != "supported" or decision.method != "review":
+        keys, said = about(item).get(decision.id, []), said_of(decision)
+        if granted(said, keys):
+            if own := next((said[k]["actor"] for k in keys if same_person(said[k]["actor"], actor)), None):
+                raise Conflict(f"{own} decided that the statement is right, somebody else has to withdraw the finding")
+            continue
+        then, now = (r.split_ref(store.get(x).claim)[0] for x in (decision.occurrence, r.split_ref(decision.occurrence)[0]))
+        if decision.verdict != "supported" or decision.method != "review" or then != now:  # The place can have other words since then.
             raise Conflict(f"nobody has looked at the evidence and found that {store.get(decision.occurrence).ref} is right. Use kazproof review decide first")
         if same_person(decision.actor, actor):
             raise Conflict(f"{actor} decided that the statement is right, somebody else has to withdraw the finding")

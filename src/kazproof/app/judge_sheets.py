@@ -221,7 +221,7 @@ class Book:
             return
         places = self.line.places
         if x.kind == "finding":
-            place = self.line.shown(x) if x.status != "awaiting_verification" else ""
+            place = self.line.shown(x) if x.status not in ("awaiting_verification", "uncompared") else ""
             wait = Wait(x.id, "pair", "languages", place, finding=x)
         else:
             sides = [i for i in (x.other, x.governing) if i]

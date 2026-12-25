@@ -24,6 +24,9 @@ PLACES = ("C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program F
           "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 CHROME = next((p for p in (*PLACES, *(shutil.which(n) or "" for n in ("google-chrome", "chromium", "chromium-browser"))) if p and Path(p).is_file()), None)
 
+# Whether the former page still stands there. A browser changes the address first and tells the page about it a moment later. In between, that page looks finished, and it has the address of the next one.
+COMING = "(document.querySelector('#page > [inert]') || document.body?.dataset.entry && document.body.dataset.entry !== history.state?.entry)"
+
 
 def understood(data: str | bytes, asked: str) -> Any:
     """What JSON says. If it is none, the message tells who answered what, because the place of a character tells nothing."""
@@ -205,8 +208,8 @@ class Browser:
         return told["result"].get("value")
 
     def wait(self, code: str, seconds: float = 20, *, early: bool = False) -> Any:
-        """Until this is true on the page that the address names. The former page stays for a moment while the next one comes, and only `early` looks at it."""
-        settled = "" if early else "document.querySelector('#page > [inert]') ? false : "
+        """Until this is true on the page that the address names. The former page stays for a moment while the next one comes, and only `early` looks at it. See `COMING`."""
+        settled = "" if early else f"{COMING} ? false : "
         until = time.monotonic() + seconds
         while time.monotonic() < until:
             try:

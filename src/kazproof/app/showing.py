@@ -17,11 +17,12 @@ from ..domain.wire import plain, utc_text
 from ..evidence.assess import Assessment, Assessor
 from ..evidence import judged
 from ..evidence.links import DERIVED, PAIRED, TRANSLATED, linked
+from ..evidence.points import written
 from ..extract.regions import PROSE
 from ..extract.text import squash
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, judge_seen, present, reviewing, searching, settling, suggesting, upcoming
+from . import comparing, judge_seen, present, reviewing, ruling, searching, settling, suggesting, upcoming
 from .auditing import assessor, evaluated
 from .capture import current_view, latest_snapshot, read_at
 from .findings import SILENT, WRONG
@@ -173,11 +174,18 @@ class Desk:
             same.setdefault("pieces", marking.pieces(same["text"], there))
         said["pieces"] = marking.pieces(said["text"], sorted(set(marks)))
 
+    def _spots(self, page: r.Occurrence, one: r.Evidence, point: Any) -> dict[str, str]:
+        """Where a difference stands on both sides if the files have no lines."""
+        selector = self.store.get(one.selector)
+        found = {"at": searching.at_line(self.today.view, selector.source, (one.locator.path if one.locator else None) or selector.path, point.line), "shown_at": searching.at_line(self.today.view, page.source, page.locator.path or page.path if page.locator else page.path, point.shown_line)}
+        return {k: v for k, v in found.items() if v and not v.startswith(":")}
+
     def _listed(self, piece: Piece, found: Iterable[r.Evidence]) -> None:
         """The differences of two whole pages. A finding names those that it is about."""
-        points = [p for _, p in searching.named(found, piece.record if piece.kind == "finding" else None, piece.decision.id if piece.decision else "")]
+        points = [(e, p) for e, p in searching.named(found, piece.record if piece.kind == "finding" else None, piece.decision.id if piece.decision else "")]
         if points:
-            piece.more["points"] = [{"kind": p.kind, "severity": p.severity, "told": p.told, "written": p.text, "shown": p.shown, "line": p.line, "shown_line": p.shown_line, "heading": list(p.heading), "open": p.open} for p in points[:DIFFERENCES]]
+            piece.more["settles"] = len(points) if piece.kind != "finding" else 1
+            piece.more["points"] = [{"kind": p.kind, "severity": p.severity, "told": p.told, "written": written(p), "shown": p.shown, "line": p.line, "shown_line": p.shown_line, **self._spots(piece.place, e, p), "heading": list(p.heading), "open": p.open} for e, p in points[:DIFFERENCES]]
 
     def finding(self, item: r.Finding) -> Piece:
         answers = [self.store.get(d) for d in item.decisions]
@@ -192,7 +200,7 @@ class Desk:
                        "earlier": self._earlier(item, place, first)}
         self._judged(piece)
         if piece.place.method == TRANSLATED:  # Neither language is wrong by itself. Only a document that decides can tell.
-            piece.more["deciding"] = {**(plain((item.extra or {}).get(settling.MARK)) or {"original": "", "version": "", "right": "", "governing": []}), "asked": (item.extra or {}).get("difference") in settling.KINDS}
+            piece.more["deciding"] = {**(plain((item.extra or {}).get(settling.MARK)) or {"original": "", "version": "", "right": "", "governing": []}), "asked": (item.extra or {}).get("difference") in settling.KINDS, "rules": settling.rules(self.store, item)}
         return piece
 
     def _earlier(self, item: r.Finding, place: r.Occurrence, now: r.Decision) -> dict[str, Any] | None:
@@ -204,7 +212,7 @@ class Desk:
         found = self.today.of(place, said)
         words, there = marking.apart(said, found.text) if found.near else ([], [])
         return {"audit": told.actor.partition(":")[2], "number": item.origin.id, "at": told.decided_at, "said": said, "pieces": marking.pieces(said, words), "found": (item.extra or {}).get("actual") or "", "fix": (item.extra or {}).get("suggested_fix") or "", "places": list(told.citations), "verdict": told.verdict,
-                "judged": now.basis != "imported", "became": found.became, "today": {**found.wire(place.source.partition(":")[2]), "pieces": marking.pieces(found.text, there)}, "also": [title(self.store, o.id) for o in self.today.elsewhere(place, said)[:ALSO]] if found.became != present.STANDS else []}
+                "judged": now.basis != "imported", "became": found.became, "today": {**found.wire(place.source.partition(":")[2]), "pieces": marking.pieces(found.text, there)}, "decides": ruling.Ruling(self.store, self.project.judge).of(place, said, found), "also": [title(self.store, o.id) for o in self.today.elsewhere(place, said)[:ALSO]] if found.became != present.STANDS else []}
 
     def comparison(self, item: r.Comparison) -> Piece:
         state = {"open": "waiting", "closed": "closed"}.get(item.status, "answered")
@@ -326,6 +334,9 @@ class Desk:
         if piece.asked is None:
             raise InvalidInput(f"{piece.place.id} has no evidence for {piece.question}")
         reviewing.there([piece.asked])
+        if piece.kind == "finding" and reviewing.about(piece.record):
+            reviewing.asked(self.store, self.worker, piece.record)
+            return
         reviewing.answered(self.store, piece.asked, verdict, "-", self.actor, utc_text(self.store.clock()))
 
     def answers(self, piece: Piece) -> tuple[list[str], dict[str, str]]:
@@ -360,7 +371,7 @@ class Desk:
         return [x for _, x in steps[:STEPS]]
 
 
-def _sure(piece: Piece) -> str:
+def _sure(store: Store, piece: Piece) -> str:
     """Whether a rule, a person or an earlier audit said this, or nobody."""
     if piece.kind == "comparison":
         if piece.record.role == judged.ROLE:
@@ -369,7 +380,7 @@ def _sure(piece: Piece) -> str:
     if piece.decision is None or piece.state == "waiting" and piece.kind != "finding":
         return "open"
     if judged.MARKED in (getattr(piece.record, "extra", None) or {}):
-        return "ai"
+        return "person" if judged.by_person(piece.record, map(store.get, piece.record.decisions)) else "ai"
     return {"reviewed": "person", "imported": "earlier", "judged": "ai"}.get(piece.decision.basis, "rule")
 
 
@@ -423,7 +434,7 @@ def show(config: Path, ident: str, *, actor: str = "operator", state_dir: Path |
         changed = upcoming.outdated(store, project, basis) if basis else [{"source": "", "subject": "evaluation", "reason": "missing", "detail": "nothing was evaluated yet, run kazproof audit"}]
         # A date for an exception has to lie after now and after the time for which was evaluated.
         after = max(datetime.fromisoformat(x) for x in (utc_text(clock()), basis["moment"] if basis else moment)) + timedelta(days=1)
-        result = {"id": piece.place.id if piece.record.kind == "claim" else piece.record.id, "kind": piece.kind, "state": piece.state, "status": piece.status, "question": piece.question, "reason": piece.reason, "sure": _sure(piece),
+        result = {"id": piece.place.id if piece.record.kind == "claim" else piece.record.id, "kind": piece.kind, "state": piece.state, "status": piece.status, "question": piece.question, "reason": piece.reason, "sure": _sure(store, piece),
                   "method": piece.decision.method if piece.decision else None, "verdict": piece.decision.verdict if piece.decision else None, "decided": {"by": piece.decision.actor, "at": piece.decision.decided_at, "reason": piece.decision.reason, "until": piece.decision.expires_at} if piece.decision and piece.decision.basis != "verified" else None,
                   "who": _who(store, piece, project.judge), "judged": judge_seen.Reader(store).about(piece.record, piece.decision), "judge": _verdict(store, piece), "doubted": piece.kind == "finding" and judged.doubted(piece.record, [store.get(d) for d in piece.record.decisions], project.judge), "decision": piece.decision.id if piece.decision else None, "place": piece.place.id, "claim": claim.id, "stated": {"modality": claim.modality, "disposition": claim.disposition, "polarity": claim.polarity, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions)},
                   "relation": None, "sides": piece.sides, "differences": [], "points": [], "newer": [], "together": 1, **piece.more, **_suggested(desk, piece),
@@ -439,7 +450,7 @@ def _lines(item: Mapping[str, Any], changed: list[dict[str, str]]) -> list[str]:
         lines += [f"judged by AI, {judge['by']}, {judge['at'][:10]}: {judge['verdict']}{'' if judge.get('counts', True) else ' (does not count any more)'}", f"  {short(judge['reason'])}", *(f"  proof  {x[:300]}" for x in judge["proof"]), *([f"  before that: {judge['before']['says']}"] if judge["before"]["says"] else [])]
     if before := item.get("earlier"):
         when = f", {before['at'][:10]}" if before["at"] else ""
-        lines += [f"Finding {before['number']} of the earlier audit {before['audit']}{when}{'' if before['judged'] else ', not judged again here'}", f"  It read: {short(before['said'])}", *([f"  It said: {short(before['found'])}"] if before["found"] else []), *(["  The sentence still stands there"] if before["became"] == present.STANDS else (f"  {x}" for x in present.told(before["today"]))),
+        lines += [f"Finding {before['number']} of the earlier audit {before['audit']}{when}{'' if before['judged'] else ', not judged again here'}", f"  It read: {short(before['said'])}", *([f"  It said: {short(before['found'])}"] if before["found"] else []), *(["  The sentence still stands there"] if before["became"] == present.STANDS else (f"  {x}" for x in present.told(before["today"]))), *(f"  {x}" for x in ruling.told(before["decides"])),
                   *([f"  The same sentence stands in {', '.join(before['also'])}"] if before["also"] else [])]
     for side in item["sides"]:
         lines += [f"{side['role']}  {side['place']}{'  approved' if side['strength']['approval'] == 'approved' else ''}", *([f"  {short(side['text'])}"] if side["text"] else []), *(f"  {x}" for x in present.told(side.get("today", STILL))), *(["  This says the same, word for word"] if side.get("equal") else []), *([f"  set aside: {side['set_aside']}"] if side.get("set_aside") else [])]

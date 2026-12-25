@@ -1,6 +1,7 @@
 """The AI agent as the judge: what it is given, which answers are refused, and where its verdict counts."""
 from __future__ import annotations
 
+from dataclasses import replace
 import io
 import json
 from pathlib import Path
@@ -16,6 +17,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import judge_run
 from kazproof.interfaces import agent
 from kazproof.project import load_project
+from kazproof.storage.store import Store
 from support import models
 from support.project import ProjectCase, rule_toml, source_toml
 
@@ -513,6 +515,18 @@ class PairTests(JudgeCase):
         self.cli("audit", self.config, code=None)
         self.assertIn("newsletter", self.pair()["statement"]["text"])
 
+    def test_the_answer_of_a_person_for_an_equal_pair_is_the_word_of_that_person(self):
+        """The judge had confirmed one of them, which went on waiting for its correction. Two documents that say the same can stand on the other side."""
+        item, state = self.pair()["id"], load_project(self.config).state
+        with Store.open(state) as store, store.change("judge", actor="Judge One", reason="x") as change:
+            found = store.get(item)
+            change.save(replace(found, role="judge", actor="Judge One", reason="different: x"))
+            change.save(replace(found, id="comparison:twin", rev=1))
+        self.cli("review", "dismiss", self.config, "comparison:twin", "--reason", "Two newsletters.", "--actor", "rana")
+        self.cli("audit", self.config, code=None)
+        with Store.open(state, readonly=True) as store:
+            self.assertEqual([(x.status, x.actor, x.role) for x in map(store.get, ("comparison:twin", item))], [("dismissed", "rana", None)] * 2)
+
     def test_nothing_decides_which_one_is_right(self):
         item = self.pair()
         self.stored(self.answer(item, "different", (item["other"]["file"], item["other"]["text"], item["other"]["line"]), change="none", reason="Nothing decides it."))
@@ -592,6 +606,22 @@ class LanguageTests(JudgeCase):
         self.cli("judge", "on", self.config)
         self.assertEqual(next(f for f in self.findings().values() if f["id"] == item["id"]), {**found, "revision": next(f for f in self.findings().values() if f["id"] == item["id"])["revision"], "history": next(f for f in self.findings().values() if f["id"] == item["id"])["history"]})
 
+    def test_the_wrong_sentence_stands_first_and_the_page_to_correct_has_a_name(self):
+        """The difference is told at the Arabic page, although the English one is wrong. A reader has to see at once which one that is."""
+        pair, wrong = next(x for x in self.ahead("--kind", "pair")["items"] if "14" in x["statement"]["text"]), self.item("within 30 days")
+        proof, more = ("rules/rules.md", "within 14 days", 3), {"cause": "old return period", "severity": "High"}
+        self.stored(self.answer(pair, "different", proof, change="other", **more))
+        alone = self.result("judge", "answers", self.config)["groups"][0]["shown"][0]
+        self.assertEqual((alone["file"], alone["change"], alone["correct"]), ("arabic/returns.md", "other", "guide/returns.md"))
+        self.stored(self.answer(wrong, "contradicted", proof, change="page", **more))
+        group, = self.result("judge", "answers", self.config)["groups"]
+        self.assertEqual([(x["file"], x["verdict"], x["correct"]) for x in group["shown"]], [("guide/returns.md", "contradicted", "guide/returns.md"), ("arabic/returns.md", "different", "guide/returns.md")])
+
+    def test_nothing_is_named_if_nobody_can_say_which_page_is_wrong(self):
+        pair = next(x for x in self.ahead("--kind", "pair")["items"] if "14" in x["statement"]["text"])
+        self.stored(self.answer(pair, "different", ("rules/rules.md", "within 14 days", 3), change="none", severity="High"))
+        self.assertEqual(self.result("judge", "answers", self.config)["groups"][0]["shown"][0]["correct"], "")
+
     def test_no_difference_at_all(self):
         items = self.ahead("--kind", "pair")["items"]
         self.stored(*(self.answer(x, "same", reason="Both say it.") for x in items if x["id"].startswith("finding:")))
@@ -604,6 +634,59 @@ class LanguageTests(JudgeCase):
         self.write("arabic/returns.md", AR.replace("14", "10"))
         self.cli("watch", self.config, code=None)
         self.assertIn("open", {f["status"] for f in self.findings().values() if f["type"].startswith("translation/")})
+
+    def two(self) -> tuple[dict, dict]:
+        """Both differences of the two pages, the one about returning and the one about the delivery."""
+        self.write("arabic/returns.md", AR.replace("3 أيام", "5 أيام"))
+        self.cli("watch", self.config, code=None)
+        items = [x for x in self.ahead("--kind", "pair", "--limit", "50")["items"] if x["id"].startswith("finding:")]
+        self.assertEqual(len(items), 2, items)
+        return tuple(sorted(items, key=lambda x: "14" not in x["statement"]["text"]))
+
+    def told(self, ident: str) -> dict:
+        return next(f for f in self.findings().values() if f["id"] == ident)
+
+    def decide(self, ident: str, verdict: str, reason: str) -> str:
+        return self.cli("review", "decide", self.config, ident, "--verdict", verdict, "--reason", reason, "--actor", "Rana", code=None)
+
+    def test_a_person_speaks_of_one_difference_after_the_judge(self):
+        """The other one stays as the judge left it, and no later check gives the verdict of the judge back."""
+        first, second = self.two()
+        proof = ("rules/rules.md", "within 14 days", 3)
+        self.stored(self.answer(first, "different", proof, change="other", reason="The rule says 14."), self.answer(second, "different", proof, change="page", reason="The page says 5."))
+        self.assertIn("1 difference left", self.decide(first["id"], "supported", "Both are right"))
+        for _ in range(2):
+            self.assertEqual([self.told(x["id"])["status"] for x in (first, second)], ["awaiting_verification", "open"])
+            self.assertEqual([self.told(x["id"])["judged"] for x in (first, second)], ["person", "ai"])
+            standing = self.run_json("status", self.config, code=None)["result"]["standing"]
+            self.assertEqual((standing["versions"], standing["doubted"]), ({"contradicted": 1}, 0))
+            self.cli("watch", self.config, "--full", code=None)
+        self.assertFalse([x for x in self.every() if x["id"].startswith("finding:")])
+        for switch in ("off", "on"):
+            self.cli("judge", switch, self.config, code=None)
+            self.assertEqual(self.told(first["id"])["status"], "awaiting_verification", switch)
+        self.assertEqual(self.told(second["id"])["judged"], "ai")
+
+    def test_a_person_finds_wrong_what_the_judge_found_right(self):
+        first, second = self.two()
+        self.stored(*(self.answer(x, "same", reason="Both say it.") for x in (first, second)))
+        self.assertEqual({self.told(x["id"])["status"] for x in (first, second)}, {"withdrawn"})
+        self.cli("review", "decide", self.config, first["id"], "--verdict", "partial", "--reason", "Half of it", "--actor", "Rana", code=2)
+        self.decide(first["id"], "contradicted", "30 is not 14")
+        for _ in range(2):
+            self.assertEqual([(self.told(x["id"])["status"], self.told(x["id"])["judged"]) for x in (first, second)], [("open", "person"), ("withdrawn", "ai")])
+            self.cli("watch", self.config, "--full", code=None)
+        self.assertFalse([x for x in self.every() if x["id"] == first["id"]])
+
+    def test_the_judge_leaves_what_a_person_said_about_one_difference(self):
+        first, second = self.two()
+        self.decide(first["id"], "supported", "Both are right")
+        self.assertEqual([x["id"] for x in self.ahead("--kind", "pair", "--limit", "50")["items"] if x["id"].startswith("finding:")], [second["id"]])
+        self.stored(self.answer(second, "same", reason="Both say it."))
+        for _ in range(2):
+            self.assertEqual([self.told(x["id"])["status"] for x in (first, second)], ["awaiting_verification", "withdrawn"])
+            self.assertEqual(self.run_json("status", self.config, code=None)["result"]["standing"]["versions"], {"supported": 1})
+            self.cli("watch", self.config, "--full", code=None)
 
     def test_an_arabic_quotation(self):
         item = self.item("14 يوم")

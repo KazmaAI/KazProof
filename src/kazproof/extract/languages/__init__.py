@@ -122,6 +122,7 @@ class Language:
     briefly: str = r"(?!)"  # the same directly behind the amount and only for a time, as in `twice a day`
     recurring: Mapping[str, str] = field(default_factory=dict)  # `monthly` and its like
     often: Mapping[str, int] = field(default_factory=dict)  # `once` and `twice`
+    tally: str = r"(?!)"  # one of them that counts the times and tells no rhythm, as in `it works once`
     moments: Mapping[str, str] = field(default_factory=dict)  # what comes again with a unit, such as the night with every day
     alternate: str = r"(?!)"  # `every other week`
     parts: Mapping[str, int] = field(default_factory=dict)  # `half` and `quarter` of a unit
@@ -138,6 +139,7 @@ class Language:
     signs: tuple[str, str] = (r"(?!)", r"(?!)")  # letters for both that mean something else behind a bare number
     night: str = r"(?!)"  # late in the evening or early in the morning
     clock: str = r"(?!)"  # an hour named as `hour`, with what may follow as `more` and `part`
+    spoken: str = r"(?!)"  # the same without the word for hour, which only counts with the half of the day behind it
     midnight: str = r"(?!)"
     noon: str = r"(?!)"
     ratio: str = r"(?!)"  # before or behind two numbers with a colon that are no time
@@ -146,16 +148,34 @@ class Language:
     reckoned: tuple[str, str] = (r"(?!)", r"(?!)")  # behind an amount of time, as in `14 days before` and `14 days from`
     parted: str = r"(?!)"  # behind an amount that the word in front of it counts from there, as if `before 14 days from the end` meant `14 days before the end`
     beside: str = ""  # what can stand between such a word and the time
+    zone: str = r"(?!)"  # unfolded words that name the time zone of the times beside them, as `zone`
+    ending: str = r"(?!)"  # right before a month of which only the last day is meant, as in `the end of January`
+    opening: str = r"(?!)"  # the same for its first day
+    nonstop: str = r"(?!)"  # at every hour, with or without its 24 hours and seven days
+    aside: str = r"(?!)"  # a bound that describes a group, as in `children under 12`, so that a denial of the verb leaves it as it is
     unrated: str = r"(?!)"  # words behind such a unit that make it a date, as in `in the last month`
     per: str = r"(?!)"  # between a measure and what it refers to, as in `requests per minute`
     workdays: str = r"(?!)"  # days on which a business works
+    workhours: str = r"(?!)"  # and hours
     numbers: Mapping[str, int] = field(default_factory=dict)
     ordinals: Mapping[str, int] = field(default_factory=dict)
+    beyond_ten: str = r"(?!)"  # directly behind an ordinal that is ten more with it, as in the Arabic eleventh and twelfth
     before_ten: Mapping[str, int] = field(default_factory=dict)  # words that only count together with ten, as in Arabic eleven and twelve
     joint: str = ""  # `and` inside a number, a word of its own or, with prefixes, a letter before the next one
     half: str = r"(?!)"  # `and a half`
+    vacant: str = r"(?!)"  # ends right before the group `said` of such a pattern if it says that nobody uses something, as in `until a table is free`
+    added: tuple[tuple[str, str], ...] = ()  # behind one or more of a unit, with the part of it that comes on top, as in `an hour and a quarter`
+    portion: str = r"(?!)"  # a part of a unit, as in `half an hour`, with the groups `unit` and `part`, or `three` for three quarters
+    sole: str = r"(?!)"  # one of a unit before such an addition, as its group `unit`
+    priced: tuple[tuple[str, str], ...] = ()  # that something costs nothing, half or all of its price, with 0, 0.5 or 1
     scales: Mapping[str, int] = field(default_factory=dict)
     duals: Mapping[str, str] = field(default_factory=dict)  # one word for two of a unit
+    coupled: Mapping[str, str] = field(default_factory=dict)  # the same directly before the thing that is measured, and also words such as `daily` that look like it
+    plural: frozenset[str] = frozenset()  # units that mean several without a number, so that they state no amount
+    countable: Callable[[str, int, str], bool] | None = None  # whether a folded word behind this number names what is counted, with the text behind it
+    paired: Callable[[str], bool] | None = None  # whether a folded word means two of a thing
+    aged: str = r"(?!)"  # ends right before an ordinal that is an age
+    age: str = r"(?!)"  # ends right before a number that is an age in years without a word for them, as in `children under 12`
     prefixes: tuple[str, ...] = ()  # attached particles that may precede a listed word
     comparators: tuple[tuple[str, str], ...] = ()
     postfix: frozenset[str] = frozenset()  # comparators that may also follow the value
@@ -169,21 +189,38 @@ class Language:
     quantifiers: tuple[tuple[str, str], ...] = ()
     conditions: str = r"(?!)"
     exceptions: str = r"(?!)"
+    answer: str = r"(?!)"  # starts the main clause behind a condition without a comma
+    resumes: Callable[[str, str], int] | None = None  # where the main clause starts behind a phrase that begins the sentence and has no comma, with the folded words of the phrase and what follows them, or 0
+    subjects: frozenset[str] = frozenset()  # words that can only be the subject of a clause of their own behind a condition, as in `where it is forbidden`
+    names_thing: str = r"(?!)"  # those of both that only a thing follows and no clause with a verb of its own, as `except` and `without`
     separator: str = r"(?!)"  # what may stand between two assertions of one sentence
     contrast: str = r"(?!)"  # starts a second assertion even if neither has a verb
     sequence: str = r"(?!)"
     fronted: str = r"(?!)"  # `Measured in May, ` describes the assertion behind it
     compound: tuple[tuple[str, str], ...] = ()  # units of two words
+    degrees: tuple[str, str, str] | None = None  # degrees without a scale behind a number, what shows that they measure warmth, and the scale that is meant then
     numbered: Mapping[str, str] = field(default_factory=dict)  # what is told apart by a number, as in `room 12`, with its English name, and `+` if the word can have several numbers
     numbering: str = r"(?!)"  # what can stand before that number
     since: str = r"(?!)"  # ends right before the first day on which a statement applies
     until: str = r"(?!)"  # ends right before the last day on which it applies
     before: str = r"(?!)"  # ends right before the first day on which it no longer applies
     declared: tuple[tuple[str, str], ...] = ()  # labels such as `Effective date` and the end of the interval they state
+    status: Mapping[str, str] = field(default_factory=dict)  # what a line such as `Status: withdrawn` says, as `archived` or `draft`
+    standing: str = r"(?!)"  # the label of such a line, with the value as `value`
+    speaks: tuple[tuple[str, str], ...] = ()  # sentences at the beginning of a document that say the same about it
+    entitled: str = r"(?!)"  # the same in a title, as `value`
     document: str = r"(?!)"  # a sentence about the document itself, such as `This policy applies from`
     prohibition: str = r"(?!)"  # an instruction not to do something
     narrative: str = r"(?!)"  # greetings, references and descriptions of the page itself
+    former: tuple[str, str, str] = (r"(?!)", r"(?!)", r"(?!)")  # words that put a sentence into the past if it also has a verb in the past, sentences that are in the past on their own, and what is true now
+    was: str = r"(?!)"  # such a verb
+    shows: str = r"(?!)"  # starts an example
+    plans: str = r"(?!)"  # somebody thinks about it
+    repeats: str = r"(?!)"  # ends right before the words of somebody else or of an old document
+    ending_soon: str = r"(?!)"  # an end without a year, as in `until the end of September`, which nobody can calculate
+    abstains: str = r"(?!)"  # verbs that deny what follows, as in `go without food`
     neutral: str = r"(?!)"  # phrases with a negative word that state something positive
+    relatives: Callable[[str], Iterable[tuple[int, int]]] | None = None  # parts of a folded sentence whose denial belongs to a clause that describes a thing, as in `a device that nobody uses is signed out`
     notices: str = r"(?!)"  # titles that a site puts above a notice
     errors: str = r"(?!)"  # titles of error pages
     attached: str = r"(?!)"  # ends right before a date phrase that describes a thing, as in `accounts created` before a day
@@ -199,6 +236,8 @@ class Language:
     imperatives: frozenset[str] = frozenset()
     stop: frozenset[str] = frozenset()
     abbreviations: frozenset[str] = frozenset()
+    counted: frozenset[str] = frozenset()  # abbreviations only before a number, as in `No. 5`
+    title: str = r"(?!)"  # an abbreviation with its full stop and the first two letters of the name behind it, as in `Ms. Ha`
     booleans: Mapping[str, bool] = field(default_factory=dict)
     synonyms: Mapping[str, str] = field(default_factory=dict)  # inflected or related word to one stem
     opposites: Mapping[str, str] = field(default_factory=dict)  # stem of a word that denies another, as `exclude` denies `include`
@@ -216,12 +255,21 @@ class Language:
     bounding: str = r"(?!)"  # a denial that makes a bound, as `not more than`
     denying: str = r"(?!)"  # unfolded words that deny, although they look like an exception once their marks are gone
     unlike: str = r"(?!)"  # unfolded words that look like a denial once their marks are gone
+    thereby: str = r"(?!)"  # unfolded words that look like a condition once their marks are gone, such as `then`
+    continued: str = r"(?!)"  # a denial that only goes on with the one before it, as `nor`
     exclusive: str = r"(?!)"  # a denial with an exception, which is what `only` says
     strict: str = r"(?!)"  # conditions that nobody states in passing, as `if` and `unless`
     restricts: str = r"(?!)"  # restrictions beyond the words of `quantifiers`
+    whose: str = r"(?!)"  # begins a clause that describes a group, as in `children who are younger than 12`
+    overall: str = r"(?!)"  # no limit to a place, which contradicts one as the words for `all` do
+    needs: str = r"(?!)"  # something has to be there, which is what `only with it` says
+    spared: str = r"(?!)"  # what is not asked for, as the group `word` of `without registration`
+    supposes: str = r"(?!)"  # a condition in other words than those of `conditions`, as in `should you` and `whoever`
+    scant: str = r"(?!)"  # a word of `quantifiers` that says how little something is and restricts nothing, as in `only a few`
     plurals: tuple[str, ...] = ()  # forms that a counted text needs, as the Unicode plural rules name them
     counts: Mapping[str, int] = field(default_factory=dict)  # a number for each of them
     grammar: Grammar | None = None
+    regions: Mapping[str, str] = field(default_factory=dict)  # a country or a union to its patterns, unfolded in a language with capitals
     roles: frozenset[str] = frozenset()  # English stems of people whose rights can differ
     contraries: Mapping[str, str] = field(default_factory=dict)  # English word to its opposite
     relations: tuple[tuple[str, str], ...] = ()  # words that say how something stands to what follows, by one of the names in `compare.matching`, the longest first
@@ -342,6 +390,42 @@ def vocabulary(tag: str) -> frozenset[str]:
     """English stems for which the pack knows a word."""
     english, pack = language("en"), language(tag)
     return frozenset(english.stem(x) for names in (*pack.meanings.values(), *(name.replace("/", " ").split() for _, name in pack.idioms)) for x in names)
+
+
+_WORDS = re.compile(r"[^\W\d_](?:[^\W\d_]|['\u2019\u0300-\u036f\u064b-\u065f\u0670-](?=\w))*[\u064b-\u065f\u0670]*")
+
+
+@lru_cache(maxsize=8192)
+def naming(text: str, tag: str, label: bool = False) -> Mapping[str, bool | None]:
+    """Which words of a text stand there as a name, by their folded form: `Start` in `On Start you can add 1 branch` and not in `a move that has not started`.
+
+    True for a name, False for a common word, and None where the text cannot tell it: at the beginning of a sentence, in a heading with capitals everywhere, or in a language without capitals.
+    `label` says that the text is the first cell of a table row, which names what the row is about. There, and behind a word such as `plan`, a language without capitals has names too.
+    A word that stands there as a name once and as a common word another time is a name.
+    """
+    pack = language(tag)
+    found: dict[str, bool | None] = {}
+    words = [*_WORDS.finditer(text)]
+    plain, places = folded(text)
+    offered = {plain[a:b] for m in re.finditer(pack.offers, plain) for a, b in (m.span("name"),)}
+    named = {w for x in offered for w in re.split(r"[^\w'-]+", x)} - pack.stop - pack.imperatives
+    long = [w[0] for w in words if len(w[0]) > 3]
+    loud = len(long) > 2 and not text.rstrip().endswith((".", "!", "?")) and sum(w[0].isupper() for w in long) * 3 > len(long) * 2  # `Our Prices And Plans`
+    for word in words:
+        form = folded(word[0])[0]
+        begins = re.search(r"(?:^|[.!?:;\u061f\u203a\u2013\u2014|\n\"\u201c\u00ab(\[])\s*$", text[:word.start()]) is not None
+        if not pack.capital:
+            state = True if label or form in named or any(form.startswith(p) and form[len(p):] in named for p in pack.prefixes) else None
+        elif not word[0][0].isupper():
+            state = None if form in offered else False  # `the gold plan` can be a plan with this name
+        elif label and len(words) < 4:
+            state = True
+        elif begins and form not in named or loud or form == "i" or form in pack.months or re.fullmatch(pack.weekday, form):
+            state = None
+        else:
+            state = True
+        found[form] = True if True in (state, found.get(form)) else state if form not in found or found[form] is None else found[form]
+    return found
 
 
 def supported(tag: str) -> bool:

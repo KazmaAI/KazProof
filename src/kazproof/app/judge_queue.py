@@ -263,7 +263,7 @@ class Line:
 
     def settled(self, ident: str) -> bool:
         """Whether a person has spoken about a statement: with a decision, or by confirming what a rule had found. After a correction, the judge looks at the new words."""
-        return any(d.basis == "reviewed" or d.basis != judged.BASIS and d.verdict in WRONG and (found := self._finding(d)) is not None and found.status not in ("open", "awaiting_verification", "closed", "withdrawn") for d in self.current(ident))
+        return any(d.basis == "reviewed" or d.basis != judged.BASIS and d.verdict in WRONG and (found := self._finding(d)) is not None and found.status not in ("open", "awaiting_verification", "closed", "withdrawn", "uncompared") for d in self.current(ident))
 
     def _again(self, decision: str) -> str:
         """Why it has to be looked at again."""
@@ -346,6 +346,8 @@ class Line:
                 result[ident] = Wait(ident, "unlinked", "unlinked", ident, grade=self._weigh(place))
         for f in (self.findings[i] for i in sorted(self._shown.get(ident, ()))):
             mark = judged.MARKED in (f.extra or {})
+            if judged.by_person(f, map(self.store.get, f.decisions)):
+                continue  # A person spoke of this difference, whatever else the pages say differently.
             if not settled and f.status in (("open", "withdrawn") if judged_too else ("open",)) and (judged_too if mark else f.status == "open"):
                 result[f.id] = Wait(f.id, "pair", "languages", ident, finding=f, grade=r.SEVERITIES.index(f.severity))
         return list(result.values())

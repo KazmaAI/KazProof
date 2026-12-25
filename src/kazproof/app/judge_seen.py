@@ -13,6 +13,7 @@ from ..domain.errors import InvalidInput
 from ..domain.wire import plain
 from ..evidence import judged
 from ..evidence.links import PAIRED, decisions
+from ..evidence.points import said_of
 from ..extract.text import squash
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
@@ -62,15 +63,17 @@ def _marked(said: dict[str, Any], proofs: list[dict[str, Any]], wrong: bool) -> 
 
 
 class Reader:
-    def __init__(self, store: Store):
-        self.store = store
+    def __init__(self, store: Any, *, marks: bool = True):
+        self.store, self.marks = store, marks  # Without `marks`, nobody looks for the words in which a sentence and its proof differ. Whoever only counts does not need them.
 
-    def _row(self, ident: str, piece: str, place: r.Occurrence, *, verdict: str, reason: str, agent: str, at: str | None, extra: Mapping[str, Any], proof: Iterable[str], rules: Mapping[str, Any], text: str = "", parts: Iterable[r.Part] = (), person: dict[str, Any] | None = None, ok: str = "", seen: Iterable[str] = ()) -> dict[str, Any]:
+    def _row(self, ident: str, piece: str, place: r.Occurrence, *, verdict: str, reason: str, agent: str, at: str | None, extra: Mapping[str, Any], proof: Iterable[str], rules: Mapping[str, Any], text: str = "", parts: Iterable[r.Part] = (), person: dict[str, Any] | None = None, ok: str = "", seen: Iterable[str] = (), other: str = "") -> dict[str, Any]:
         where = title(self.store, place.id)
         said = {"text": text or self.store.get(place.claim).text, "place": where, "file": f"{place.source.partition(':')[2]}/{place.locator.path or place.path}", "line": place.locator.line, "language": place.language}
         proofs = [_proof(x) for x in proof]
-        _marked(said, proofs, verdict in WRONG)
-        return {"id": ident, "decision": ident, "piece": piece, "verdict": verdict, "severity": extra.get("severity") or "", "change": extra.get("change") or "none", "cause": extra.get("cause") or "", "reason": reason, "agent": agent, "at": at, **said, "proof": proofs, "looked": list(extra.get("looked") or ()), "notes": list(extra.get("notes") or ()),
+        if self.marks:
+            _marked(said, proofs, verdict in WRONG)
+        change = extra.get("change") or "none"
+        return {"id": ident, "decision": ident, "piece": piece, "verdict": verdict, "severity": extra.get("severity") or "", "change": change, "correct": {"page": said["file"], "other": other}.get(change, "") if verdict in WRONG else "", "cause": extra.get("cause") or "", "reason": reason, "agent": agent, "at": at, **said, "proof": proofs, "looked": list(extra.get("looked") or ()), "notes": list(extra.get("notes") or ()),
                 "parts": [{"text": p.subject, "verdict": p.verdict, "reason": p.reason} for p in parts], "rules": dict(rules), "person": person, "agree": ok, "seen": list(seen)}
 
     def said(self, head: r.Decision) -> r.Decision | None:
@@ -90,13 +93,13 @@ class Reader:
         found = self.store.find(r.make_id("finding", head.id))
         waits = found is not None and found.status == "open"
         person = {"by": head.actor, "verdict": head.verdict, "reason": head.reason, "at": head.decided_at} if head.basis == "reviewed" else self._confirmed(found)
-        return self._row(head.id, found.id if found is not None and found.status not in r.CLOSED else head.id, place, verdict=said.verdict, reason=said.reason, agent=said.actor, at=said.decided_at, extra=extra, proof=said.citations, parts=said.breakdown or (), rules=judged.before(self.store, said), person=person, ok="" if person else "confirm" if waits else said.verdict if said.verdict in SAYS else "", seen=(head.ref, *([found.ref] if found is not None else [])))
+        return self._row(head.id, found.id if found is not None and found.status not in r.IDLE else head.id, place, verdict=said.verdict, reason=said.reason, agent=said.actor, at=said.decided_at, extra=extra, proof=said.citations, parts=said.breakdown or (), rules=judged.before(self.store, said), person=person, ok="" if person else "confirm" if waits else said.verdict if said.verdict in SAYS else "", seen=(head.ref, *([found.ref] if found is not None else [])))
 
     def _confirmed(self, found: r.Finding | None) -> dict[str, Any] | None:
         """Whoever confirmed the finding agreed with the judge."""
-        if found is None or found.status in ("open", *r.CLOSED):
+        if found is None or found.status in ("open", *r.IDLE):
             return None
-        first = next((x for x in self.store.history(found.id) if x.status not in ("open", *r.CLOSED)), found)
+        first = next((x for x in self.store.history(found.id) if x.status not in ("open", *r.IDLE)), found)
         actor, at, _, reason = self.store.event_of(first.ref)
         return {"by": actor, "verdict": "", "reason": reason, "at": at}
 
@@ -105,9 +108,12 @@ class Reader:
         mark = plain((item.extra or {}).get(judged.MARKED))
         if not mark:
             return None
-        place = self.store.get(r.split_ref(self.store.get(mark["decision"]).occurrence)[0])
-        person = self._confirmed(item) if item.status not in ("withdrawn", "closed") else None
-        return self._row(item.id, item.id, place, verdict=mark["verdict"], reason=mark["reason"], agent=mark["by"], at=mark.get("at"), extra=mark, proof=mark["proof"], rules={"says": "different", "why": item.actual or ""}, text=item.title, person=person, ok="confirm" if item.status == "open" and not person else "", seen=(item.ref,))
+        whole = self.store.get(mark["decision"])
+        place = self.store.get(r.split_ref(whole.occurrence)[0])
+        beside = next((x for e in whole.evidence if (x := self.store.get(self.store.get(e).selector)).form == "counterpart"), None)
+        said = [x for ident, keys in item.extra["members"].items() for k, x in said_of(self.store.get(ident)).items() if k in keys]
+        person = {k: said[0][k] for k in ("by", "verdict", "reason", "at") if k in said[0]} | {"by": said[0]["actor"]} if said else self._confirmed(item) if item.status not in ("withdrawn", "closed") else None
+        return self._row(item.id, item.id, place, verdict=mark["verdict"], reason=mark["reason"], agent=mark["by"], at=mark.get("at"), extra=mark, proof=mark["proof"], rules={"says": "different", "why": item.actual or ""}, text=item.title, person=person, ok="confirm" if item.status == "open" and not person else "", seen=(item.ref,), other=f"{beside.source.partition(':')[2]}/{beside.path}" if beside is not None else "")
 
     def comparison(self, head: r.Comparison) -> dict[str, Any] | None:
         """The verdict about two statements of which none governs, or about something that is missing."""
@@ -143,6 +149,11 @@ def disagrees(row: Mapping[str, Any]) -> bool:
     return judged.opposed(row["rules"].get("says", ""), row["verdict"])
 
 
+def opposites(store: Any) -> list[dict[str, Any]]:
+    """The answers that are the opposite of what the rules had thought, counted in one way everywhere."""
+    return [x for x in Reader(store, marks=False).rows() if belongs(x, "disagree")]
+
+
 def overruled(row: Mapping[str, Any]) -> bool:
     said = (row["person"] or {}).get("verdict")
     return bool(said) and (said in WRONG) != (row["verdict"] in WRONG)
@@ -155,12 +166,12 @@ def belongs(row: Mapping[str, Any], which: str) -> bool:
 
 
 def groups(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One cause with all of its places, the gravest first, and then the one with the most places."""
+    """One cause with all of its places, the gravest first, and then the one with the most places. The wrong sentence itself stands before a difference that only follows from it."""
     rank = lambda x: r.SEVERITIES.index(x["severity"]) if x["severity"] in r.SEVERITIES else len(r.SEVERITIES)  # noqa: E731
     found: dict[Any, list[dict[str, Any]]] = {}
     for row in rows:
         found.setdefault((squash(row["cause"]).casefold(), row["verdict"] in WRONG) if row["cause"] else row["id"], []).append(row)
-    result = [{"cause": x[0]["cause"], "severity": x[0]["severity"], "places": len(x), "shown": x[:PLACES]} for x in (sorted(x, key=lambda y: (rank(y), y["place"], y["id"])) for x in found.values())]
+    result = [{"cause": x[0]["cause"], "severity": x[0]["severity"], "places": len(x), "shown": x[:PLACES]} for x in (sorted(x, key=lambda y: (rank(y), y["change"] not in ("page", "rule", "code"), not y["id"].startswith("decision:"), y["place"], y["id"])) for x in found.values())]
     return sorted(result, key=lambda x: (rank(x), -x["places"], x["shown"][0]["place"], x["shown"][0]["id"]))
 
 

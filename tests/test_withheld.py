@@ -5,6 +5,7 @@ from collections import Counter
 from contextlib import closing
 from dataclasses import replace
 import json
+from operator import attrgetter
 from pathlib import Path
 import re
 import sqlite3
@@ -15,7 +16,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import listing
+from kazproof.app import listing, reader
 from kazproof.domain import records as r
 from kazproof.domain.errors import Conflict
 from kazproof.observe import baseline
@@ -237,7 +238,7 @@ class LeakTests(WithheldCase):
             with self.subTest(name):
                 added = Counter(plain(self, mine[name])) - Counter(plain(twin, other[name]))
                 gap = {'"detail": "some documents may not be read, and nothing that rests on them is shown"', '"reason": "withheld"', '"source": "wiki"', '"subject": "wiki"', '"completeness": "partial"', '"gaps": 1', '"gaps": ['}
-                self.assertEqual({x for x in added if x not in "[]{}" and x not in gap} - {'"triaged": 1', '"status": "triaged"', '"decide": 0', '"correct": 1', '"next": "correct"', '"judged": "person"', '"who": "person"', '"doubted": 0', '"doubted": false', '"contradiction": 0', '"total": 1'}, set())  # People had already looked at one finding, so it waits for its correction and no longer for a decision, also not for that of the AI.
+                self.assertEqual({x for x in added if x not in "[]{}" and x not in gap} - {'"triaged": 1', '"status": "triaged"', '"decide": 0', '"correct": 1', '"next": "correct"', '"judged": "person"', '"who": "person"', '"doubted": 0', '"doubted": false', '"contradiction": 0', '"total": 1', '"begin": null'}, set())  # People had already looked at one finding, so it waits for its correction and no longer for a decision, also not for that of the AI, and nobody is told to begin with it.
         counts = [json.loads(x.cli("workspace", "check", x.config, "--json"))["result"]["records"] for x in (self, twin)]
         self.assertEqual(*({k: v for k, v in x.items() if k not in ("selector", "snapshot", "baseline")} for x in counts))
 
@@ -479,6 +480,25 @@ class ComparisonTests(WithheldCase):
         for command, text in self.answers().items():
             with self.subTest(command):
                 self.assertNotIn("nightjar", text.casefold())
+
+    def test_the_few_fields_of_a_list_are_those_of_the_record(self):
+        """Lists take them from the database. A record that names a hidden one tells nobody that name, there as well."""
+        with Store.open(self.config.parent / ".kazproof") as store, store.change("test", actor="test") as change:
+            hidden = next(o for o in store.heads("occurrence") if o.path == "plans/nightjar.md")
+            shown = next(o for o in store.heads("occurrence") if o.path == "page.md")
+            change.save(replace(shown, copy_of=hidden.id))
+        for named in (hidden.id, None):
+            store, found = self.store, 0
+            for kind, names in reader.BIG.items():
+                light = {x.id: x for x in reader.Quick(store).heads(kind)}
+                self.assertEqual([*light], store.ids(kind))
+                for record in store.heads(kind):
+                    self.assertEqual({n: attrgetter(n)(light[record.id]) for n in names}, {n: attrgetter(n)(record) for n in names})
+                    found += 1
+            self.assertGreater(found, 10)
+            self.assertEqual(reader.Quick(store).get(shown.id).copy_of, named)
+            if named:
+                self.hide()
 
     def test_nothing_was_compared_since_the_withdrawal(self):
         """What was stored before must be right by itself. A page that is open is still named, and the hidden one is not."""

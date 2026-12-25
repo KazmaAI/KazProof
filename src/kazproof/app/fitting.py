@@ -194,9 +194,9 @@ def look(store: Store, project: Project, audit: a.Audit, maps: Mapping[str, Targ
     better = _proposed(fit, maps)
     offer = None
     if better != dict(maps):
-        there = fit.counts(items, _place(better, DOCUMENTS))
-        if there[FOUND] >= said[FOUND]:
-            offer = {"maps": _told({k: v for k, v in better.items() if maps.get(k) != v}), "all": _told(better), "found": _numbers(there), "evidence": _numbers(sum((fit.counts([x], _place(better, space)) for space, x in cited), Counter()))}
+        there, proven = fit.counts(items, _place(better, DOCUMENTS)), sum((fit.counts([x], _place(better, space)) for space, x in cited), Counter())
+        if there[FOUND] >= said[FOUND] and (there[FOUND], proven[FOUND]) > (said[FOUND], proof[FOUND]):  # Whoever took these sources is not asked for the same ones again.
+            offer = {"maps": _told({k: v for k, v in better.items() if maps.get(k) != v}), "all": _told(better), "found": _numbers(there), "evidence": _numbers(proven)}
     lost = {k: [x for x in items if (fit.state(x, *to) if (to := _place(maps, DOCUMENTS)(x.path)) else UNMAPPED) == k] for k in (ABSENT, UNMAPPED, CHANGED) if said[k]}
     most = max((UNMAPPED, ABSENT, UNREAD, CHANGED), key=lambda k: said[k])
     return {"captured": True, "statements": len(items), "found": _numbers(said), "evidence": _numbers(proof), "warning": most if items and said[FOUND] * 2 < len(items) else None, "proposal": offer,
@@ -224,7 +224,9 @@ def lines(found: Mapping[str, Any]) -> Iterator[str]:
     yield from (f"  {n} {told}" for k, told in WHY.items() if (n := said[k]))
     if places := sum(proof.values()):
         yield f"Of {places} places of evidence, {proof[FOUND]} are there"
-    if found["warning"]:
+    if found["warning"] == CHANGED and not found["proposal"]:  # Nothing can be chosen better.
+        yield "Most of the old sentences are not on their pages now, although the pages are there. They were corrected since, or this is another version of the documents"
+    elif found["warning"]:
         yield f"Warning: most of the old sentences were not found. {ADVICE[found['warning']]}"
     if offer := found["proposal"]:
         yield f"These sources fit better, {offer['found'][FOUND]} sentences and {offer['evidence'][FOUND]} places of evidence are found with them:"

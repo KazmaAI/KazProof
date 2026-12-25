@@ -1,8 +1,10 @@
 """One captured snapshot with parsed content, read from the content store only."""
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from collections.abc import Callable
+from dataclasses import dataclass
+import re
 from typing import Any
 
 from ..domain.errors import InvalidInput
@@ -11,7 +13,7 @@ from ..extract.catalogs import Messages, read_messages
 from ..extract.documents import DOCUMENTS, FOREIGN, PAGES, read
 from ..extract.html import Page
 from ..extract.python import Module
-from ..extract.regions import Document
+from ..extract.regions import Block, Document
 from ..extract.structured import Malformed, Node, parse
 from ..extract.text import Text, squash
 from ..extract.transcript import Transcript
@@ -19,10 +21,47 @@ from ..sources.manifest import Entry, Manifest
 from .interface import Interface
 
 KEPT = 256
+_BAR = re.compile("[|\u00a6]")
+_BETWEEN = re.compile(r"(?:[\s|\u00a6\u00b7\u2022\u203a\u2192]|[:;,\u060c\u061b](?=\s)|(?<=\s)[-\u2013\u2014/](?=\s))*")  # What people and programs write between two cells. A comma or a dash without a space belongs to a number.
+IN_CELLS = ("cell", "paragraph", "list_item", "heading")  # Many programs put a paragraph into each cell.
+LAID_OUT = 300  # characters of several paragraphs in one cell, from which on the table only holds the parts of a page in place
 
 
 class Unreadable(InvalidInput):
     """The content is known but this reader cannot interpret it."""
+
+
+@dataclass(frozen=True)
+class Row:
+    """The cells of one row of a table, as somebody reads or copies them together. `blocks` are the numbers of their blocks."""
+
+    start: int
+    end: int
+    cells: tuple[str, ...]  # without the empty ones
+    blocks: tuple[int, ...]
+    heading: tuple[str, ...] = ()
+    columns: tuple[int, ...] = ()  # where each of the cells stands
+    width: int = 0  # with the empty cells
+
+    @property
+    def text(self) -> str:
+        return " | ".join(self.cells)
+
+    def is_said(self, words: str) -> bool:
+        """Whether these words are this row, whatever stands between its cells. Each cell has to be there as a whole, and in this order. Bars say where a cell ends, and with as many of them as the table has columns also which cell is empty."""
+        parts = [x.strip() for x in _BAR.split(words.strip())]
+        parts = parts[len(parts) > 1 and not parts[0]:len(parts) - (len(parts) > 2 and not parts[-1])]
+        filled = tuple(n for n, x in enumerate(parts) if x)
+        if len(filled) not in (1, len(self.cells)) or len(filled) > 1 and len(parts) == self.width and filled != self.columns:
+            return False
+        ends = {0}
+        for number, cell in enumerate(self.cells):  # All places where a cell can end are followed at once, because a cell can begin with a sign that also stands between cells.
+            found = set()
+            for end in ends:
+                last = _BETWEEN.match(words, end).end()
+                found.update(at + len(cell) for at in range(end + (number > 0), last + 1) if words.startswith(cell, at))
+            ends = found
+        return any(_BETWEEN.match(words, end).end() == len(words) for end in ends)
 
 
 class View:
@@ -99,6 +138,16 @@ class View:
         area = found.area(start, end)
         return text.locate(start, end, path=path, heading=heading, pointer=area.pointer or pointer, page=area.page, confidence=area.confidence, reader=found.reader)
 
+    def at_line(self, path: str, line: int) -> str:
+        """A line of the text as the file itself names the place: `:12`, or `page 3 box 72 60 118 72` in a file without lines."""
+        if self.transcript(path) is None:
+            return f":{line}"
+        text = self.text(path)
+        if not 0 < line <= text.line_count:
+            return ""
+        start = text.starts[line - 1]
+        return self.locate(path, start, max(start + 1, text.ends[line - 1])).inside
+
     def text(self, path: str) -> Text:
         def build() -> Text:
             if (found := self.transcript(path)) is not None:
@@ -143,6 +192,23 @@ class View:
         """Squashed text of each block, or of the whole file, to rule out most places before an exact search."""
         return self._parsed("search", path, lambda: [squash(b.text) for b in self.document(path).blocks] if self.is_document(path)
                             else [squash(self.text(path).text)])
+
+    def rows(self, path: str) -> list[Row]:
+        """The rows of every table of a document, in the order in which they begin."""
+        def build() -> list[Row]:
+            found: dict[tuple[Any, Any], dict[int, list[tuple[int, Block]]]] = defaultdict(lambda: defaultdict(list))
+            for number, block in enumerate(self.document(path).blocks):
+                if block.form in IN_CELLS and block.status == "parsed" and block.attrs.get("row") is not None and "column" in block.attrs:
+                    found[block.attrs.get("table"), block.attrs["row"]][block.attrs["column"]].append((number, block))
+            rows = []
+            for row in found.values():
+                cells = {n: words for n, x in sorted(row.items()) if (words := squash(" ".join(b.text for _, b in x)))}
+                if len(cells) < 2 or any(len(row[n]) > 1 and len(x) > LAID_OUT for n, x in cells.items()):
+                    continue
+                parts = [x for n in cells for x in row[n]]
+                rows.append(Row(parts[0][1].start, max(b.end for _, b in parts), tuple(cells.values()), tuple(sorted(n for n, _ in parts)), parts[0][1].heading, tuple(cells), max(row) + 1))
+            return rows
+        return self._parsed("rows", path, build) if self.is_document(path) else []
 
     def node(self, path: str) -> Node:
         def build() -> Node:

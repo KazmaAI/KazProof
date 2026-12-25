@@ -9,18 +9,19 @@ from typing import Any
 
 from .. import __version__
 from ..domain import records as r
-from ..domain.errors import Conflict, InvalidInput
+from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
 from ..domain.people import person
 from ..domain.wire import canonical, utc_text
 from ..evidence.assess import ENGINE
 from ..evidence.links import PAIRED
+from ..evidence.resolve import wording
 from ..evidence.stated import METHOD
 from ..extract.text import squash
 from ..project import Project, load_project
 from ..review.edits import LOCAL, Place, whole
 from ..storage.store import Clock, Store, system_clock
 from . import present, proving
-from .capture import completeness, dated, take
+from .capture import completeness, dated, take, view_of
 from .comparing import at, row
 from .fixing import moved
 from .following import Captures, last_evaluation
@@ -96,13 +97,14 @@ def _restated(store: Store, project: Project, found: Iterable[Spot], edits: Mapp
         for spot in found:
             before, now = store.get(spot.old.occurrence), store.get(spot.occurrence)
             claim, path = store.get(before.claim), before.locator.path or before.path
-            if before.method in (METHOD, *PAIRED) or before.snapshot is None or now.state == "removed" or store.get(now.claim).text != claim.text or claim.origin is not None and claim.origin.namespace.startswith("authored:"):
+            never = before.snapshot is None  # KazProof never saw these words, for example because the earlier audit named no line.
+            if before.method in (METHOD, *PAIRED) or never and claim.origin is None or now.state == "removed" or store.get(now.claim).text != claim.text or claim.origin is not None and claim.origin.namespace.startswith("authored:"):
                 continue
-            old, view = seen.then(before), seen.now(before.source)
-            if claim.origin is not None and view is not None and (there := today.of(now)).near and (there.became == present.CHANGED and before.status == "unresolved" or there.became == present.UNREAD):  # Corrected between that audit and the first look of KazProof, so no two captures differ.
+            old, view = None if never else seen.then(before), seen.now(before.source)
+            if claim.origin is not None and view is not None and (there := today.of(now)).near and (there.became == present.CHANGED and (never or before.status == "unresolved") or there.became == present.UNREAD):  # Corrected between that audit and the first look of KazProof, so no two captures differ.
                 restate(store, change, Place(replace(now, locator=there.at), spot.finding, r.Edit(occurrence=before.id, decision=spot.old.ref, way="text", before=claim.text, after=there.text)), view)
                 continue
-            if view is None or path not in view.entries or view.entries[path].blob == old.entries[path].blob:
+            if view is None or old is None or path not in view.entries or view.entries[path].blob == old.entries[path].blob:
                 continue
             known = edits.get(before.id)
             place = Place(replace(before, claim=now.claim), spot.finding, known if known and known.way == "text" else r.Edit(occurrence=before.id, decision=spot.old.ref, way="text", before=claim.text))
@@ -144,8 +146,24 @@ def _exact(store: Store, item: r.Remediation, spot: Spot) -> bool:
     if edit is None:
         return store.get(spot.occurrence).method in PAIRED  # A page that only has to follow has no words of its own.
     if edit.way == "text" and edit.after:
-        return spot.state == "waits" or squash(store.get(store.get(spot.occurrence).claim).text) == squash(edit.after)
+        return spot.state == "waits" or squash(edit.after) in (squash(store.get(store.get(spot.occurrence).claim).text), _said(store, spot))
     return edit.way == "publish"
+
+
+def _said(store: Store, spot: Spot) -> str | None:
+    """The exact words at a place, in the form in which a correction is written. The record of a cell or a list item also has the words that it depends on, and those have to be the same as before."""
+    words, around = [], []
+    for item in (store.get(spot.old.occurrence), store.get(spot.occurrence)):
+        if item.status != "resolved" or item.snapshot is None or item.locator.start_byte is None:
+            return None
+        claim = store.get(item.claim).text
+        try:
+            words.append(squash(wording(view_of(store, store.get(item.snapshot)), item.locator, item.quote_digest)))
+        except (InvalidInput, NotFound, IntegrityError, KeyError):
+            return None  # Some documents may not be read any more.
+        before, found, after = squash(claim).rpartition(words[-1])
+        around.append((before, after) if found else None)
+    return words[1] if around[0] is not None and around[0] == around[1] else None
 
 
 def applied(config: Path, ident: str, *, summary: str = "", as_of: str | None = None, state_dir: Path | None = None, actor: str, clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:

@@ -18,7 +18,7 @@ from ..observe.affected import Affected, find
 from ..observe.graph import Graph
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting, judge_queue, linking, pairing, surface
+from . import comparing, extracting, judge_queue, linking, pairing, returning, surface
 from .auditing import anchor, audit, evaluate, evaluated, examined, inputs, moment_of, never_line, never_read, packet_id, standing, summary_line
 from .capture import completeness, current_view, dated, take, view_of
 from .outcome import Outcome, count, unread_line
@@ -56,7 +56,7 @@ class Reporter:
         wrong = row["after"] in WRONG and row["state"] not in ("gone", "stale")
         ids = [row["decision"], *(r.split_ref(d.supersedes)[0] for d in self.store.history(row["decision"]) if d.supersedes)]
         found = [f for i in dict.fromkeys(ids) for f in self.store.referrers(i, kind="finding", role="decisions")]
-        now = [f for f in found if wrong and f.status not in (*r.CLOSED, "awaiting_verification")]
+        now = [f for f in found if wrong and f.status not in (*r.IDLE, "awaiting_verification")]
         known = [f.severity for f in now or found] + [s for s in (row["severity"], (self.store.get(row["claim"]).extra or {}).get("severity")) if not now and s in SEVERITIES]
         first = min(now, key=lambda f: (SEVERITIES.index(f.severity), f.id), default=None)
         return {**row, "severity": min(known, key=SEVERITIES.index, default="Medium"), "owner": first.owner if first else None}
@@ -288,6 +288,7 @@ class Followed:
 
 def follow(store: Store, project: Project, moment: str, *, actor: str, full: bool = False) -> Followed:
     """Read changed pages again, link their statements, compare them and evaluate what the change can touch."""
+    returning.refresh(store, actor=actor)
     read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
     links = linking.refresh(store, project, actor=actor)
     public = surface.refresh(store, project, actor=actor)
@@ -303,7 +304,7 @@ def follow(store: Store, project: Project, moment: str, *, actor: str, full: boo
     result = Followed(base, affected, [], 0, None, opened, unnamed, [], [*read.gaps, *links.notes, *shown.notes, *pairs.notes, *(public.notes if public else [])])
     if not affected.quiet or base != now or full or noted != told:
         reporter = Reporter(store, affected, first=base is None, check=full and not affected.full)
-        done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", reporter=reporter, noted={surface.GAP: noted})
+        done = evaluate(store, project, moment, actor=actor, reuse=only is not None, only=only, operation="watch", reporter=reporter, anew=full, noted={surface.GAP: noted})
         result.rows, result.assessed, result.run, result.ended = order(plain(done.stats["rows"])), done.stats["assessed"], done.id, list(done.stats["ended"])
     return result
 

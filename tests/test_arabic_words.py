@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
 from collections.abc import Iterator
+from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
 import re
@@ -13,6 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/kazproof"
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+from kazproof.app import comparing
+from kazproof.compare import figures
+from kazproof.compare.documents import match
 from kazproof.compare.values import _SIGN, show
 from kazproof.interfaces.window.plain import words
 from kazproof.report.advice import COMMANDS, windowed
@@ -24,6 +29,7 @@ from kazproof.report.texts import ARABIC_TWO, ARABIC_UNITS, Words
 from kazproof.report.view import Value
 from kazproof.review.causes import _RULED
 from support import wording
+from test_compare_documents import NOW, page
 
 
 def bare(text: str | None) -> str | None:
@@ -36,6 +42,11 @@ class ValueTests(unittest.TestCase):
         for english, arabic in (("1 day", "يوم واحد"), ("at most 1 hour", "ساعة واحدة كحد أقصى"), ("at most 2 days", "يومان كحد أقصى"), ("more than 2 days", "أكثر من يومين"), ("3 days", "3 أيام"), ("at least 10 days", "10 أيام كحد أدنى"),
                                 ("11 days", "11 يومًا"), ("99 days", "99 يومًا"), ("100 days", "100 يوم"), ("103 days", "103 أيام"), ("2 business days", "يوما عمل"), ("30 to 40 days", "من 30 إلى 40 يومًا"), ("Friday and Sunday", "الجمعة والأحد")):
             self.assertEqual(value(english), arabic, english)
+
+    def test_money_hours_of_work_and_what_costs_nothing(self):
+        for amount, unit, english, arabic in (("5", "dinar", "5 dinars", "5 دنانير"), ("2", "dinar", "2 dinars", "ديناران"), ("15", "riyal", "15 riyals", "15 ريالًا"), ("4", "workhour", "4 working hours", "4 ساعات عمل"), ("2", "workhour", "2 working hours", "ساعتا عمل"),
+                                              ("0", "price", "free of charge", "مجانًا"), ("0.5", "price", "half the price", "نصف السعر"), ("1", "price", "the full price", "السعر كاملًا")):
+            self.assertEqual((show(Decimal(amount), unit), value(show(Decimal(amount), unit))), (english, arabic))
 
     def test_every_sign_and_every_unit_that_the_reports_know(self):
         for unit in ARABIC_UNITS:
@@ -123,7 +134,7 @@ ELSEWHERE = {x: why for why, found in {
                               "the history between base and head is not complete here, fetch all of it first", "the path of the repository has signs that git cannot borrow objects through", "the path of the repository is not UTF-8"),
     "belongs to questions for a model, which only the console sends": ("no model is asked without a permission. Name a permission file with --permissions, it lies outside of the project", "stopped after {}, the answers so far are kept", "the environment variable {} holds no usable key", "the environment variable {}, which the permission file names for the key, is not set"),
     "tells of an option of the console, which the window sets by itself or asks for with its own words": (
-        "--full only applies to sources of the kind feed", "--retry only applies to sources of the kind live", "{} has no recent capture with the same settings that could be completed, capture it without --retry", "name comparisons, or choose them with --relation", "name the folder for a dashboard for others with --output, so that it never mixes with your own",
+        "--full only applies to sources of the kind feed", "--retry only applies to sources of the kind live", "{} has no recent capture with the same settings that could be completed, capture it without --retry", "name comparisons, or choose them with --relation", "agreements in other words are confirmed by their IDs, after somebody read both sentences. kazproof statements --lacking agrees lists them. Only same, for equal words, takes one answer for all", "name the folder for a dashboard for others with --output, so that it never mixes with your own",
         "name the folder for a report for others with --output, so that it never mixes with your own", "no source has the role publication, translation or obligation, name one with --source", "--limit expects a number from 1 to {}, and --skip one from 0", "--limit expected a number from 1, and --skip one from 0", "--limit expects a number from 1 to {}",
         "--until names a day that is over", "--requests expected a number from 1 to {}", "--limit expects a number from 1 to 100", "--limit expects a number from 0 to {}", "--limit expects a positive number", "--at says where the words of --quote stand, so name both", "--seen expects a record with its revision, such as {}@1", "--as-of expects a UTC time such as 2027-07-01T00:00:00Z, or now", "--decided-by, --language and --place belong to folders with --documents. This project has its own",
         "--earlier belongs to --task earlier", "name a new permission file with --permissions", "name a project file, or folders with --documents", "name the earlier audit with --earlier", "name the new folder for the check with --place", "a report needs no permission file, except with --for", "name the folder for the files with --output",
@@ -154,11 +165,12 @@ WHOLE = {
     "{} says {}, which the {} version leaves out": "The passage “A” says 3 days, which the Arabic version leaves out", "names the pages of the site": "site/sitemap.xml names the pages of the site", "stands for a written page": "site/a.html stands for a written page", "{}, the page says “{}”: {}": "description is “A”, the page says “B”: “A” became “B”",
     "{}, which the page {}": "description is “A”, which the page does not say", "{}. The site shows the text of {}": "The passage “A” differs: “b” became “c”. The site shows the text of revision 0123abc", "says the same in {} as {}": "a.md says the same in Arabic as b.md", "holds every text of {} in {}": "a.json holds every text of b.json in Arabic", "is the {} version of a page": "a.md is the Arabic version of a page",
     "replaced or archived": "The original is replaced or archived, the Arabic version does not say so", **{x: "2 Arabic texts have not changed since the original did: a from “b” to “c”, d" for x in ("text has", "texts have", "{} {} {} not changed since the original did: {} from {} to {}{}")},
+    "{} has a number that could not be compared: {}": "The passage “A” has a number that could not be compared: “three”, “5”", "{} has a date that can be read in two ways, {} or {}: {}": "The passage “A” has a date that can be read in two ways, 2026-03-04 or 2026-04-03: “03/04/2026”", "{} and its {} version name times in two time zones, {} and {}. They were not converted": "The passage “A” and its Arabic version name times in two time zones, UTC and الكويت. They were not converted", "The passage {} could not be matched. At its place the {} version says {}": "The passage “A” could not be matched. At its place the Arabic version says “B”", "The passage {} says {}, the {} version says {}": "The passage “A” says 3 days, the Arabic version says 4 days", "The sentence {} could not be found in the {} version. A sentence beside it can say the same": "The sentence “A” could not be found in the Arabic version. A sentence beside it can say the same",
     # Values, options, scopes, places
     "the words do not stand at {} in {}{}": "the words do not stand at line 5 in a.md", " any more": "the words do not stand at word/document.xml /body/p[6] in a.docx any more", "{}/{}: {}. Name one with --at, as kazproof read shows it, or longer words": "help/a.docx: 2 places match: a.docx line 3, a.docx line 5. Name one with --at, as kazproof read shows it, or longer words",
     "“{}” differs in {}": "a.md: “A” differs in value: 3 days instead of at most 4 widgets", "{}: {} instead of {}": "a.md: “A” differs in value: 3 days instead of at most 4 widgets", "not stated": "a.md: “A” differs in value: not stated instead of 4 days",
-    "how many were counted": "", "what it is compared with": "", "when it was measured": "", "which version or environment was measured": "",
-    "it depends on the command: ": "it depends on the command: a: --b is required; c: --b is optional", "{}; the rest has to be read, the program says {}": "--a is required; the rest has to be read, the program says “b”", " (taken as {})": "stated 3 days, observed 4 (taken as day)", " at revision {}": "stated 3 days, observed 4 days at revision abc", "business day": "stated 3 business days, observed 4 days",
+    "how many were counted": "", "what it is compared with": "", "when it was measured": "", "which version or environment was measured": "", "whether the day or the month comes first": "",
+    "it depends on the command: ": "it depends on the command: a: --b is required; c: --b is optional", "{}; the rest has to be read, the program says {}": "--a is required; the rest has to be read, the program says “b”", " (taken as {})": "stated 3 days, observed 4 (taken as day)", " at revision {}": "stated 3 days, observed 4 days at revision abc", "business day": "stated 3 business days, observed 4 days", "working hour": "stated 3 working hours, observed 4 hours", "half the price": "stated half the price, observed the full price", "the full price": "stated the full price, observed free of charge", "free of charge": "stated free of charge, observed half the price",
     "{}{} without evidence": "new page, 3 statements without evidence", "the command": "helps to define the command records export", "helps to define {} {}": "helps to define the command records export", "the evidence states several values: ": "the evidence states several values: 3 days, 4 days", "new: {}": "new: The passage “A” is not shown", "no longer: {}": "no longer: The passage “A” is not shown",
     **{f"{x} ": f"stated {x} 3 days, observed 4 days" for x in ("at least", "at most", "less than", "more than")}, ", the file is gone": "the statement is no longer in a.md, the file is gone", "it applies to another scope: ": "it applies to another scope: plan basic excludes team", "its scope is not settled: ": "its scope is not settled: evidence does not state its plan",
     "{} expects {}, not {}": "--days expects a whole number, not seven", "a whole number": "--days expects a whole number, not seven", "depends on {}{} in {}": "depends on the list of files in a.md", "the list of ": "depends on the list of files in a.md", "the absence of ": "depends on the absence of a in a.md", "is {} for the question of {}": "is decisive for the question of behavior",
@@ -222,6 +234,8 @@ def written(path: str, code: str | None = None) -> set[str]:
             name = getattr(node.func, "id", getattr(node.func, "attr", ""))
             if name in TOLD and (name != "replace" or path == "extract/statements.py"):
                 given = [*node.args, *(k.value for k in node.keywords)]
+            elif name == "each":  # What long work does now.
+                given = [named.get(x.id, x) if isinstance(x, ast.Name) else x for x in node.args[1:2]]
             elif name in ("append", "add") and isinstance(node.func, ast.Attribute) and getattr(node.func.value, "attr", getattr(node.func.value, "id", "")) in COLLECTED:
                 given = node.args
             else:
@@ -319,6 +333,31 @@ class FixedTests(unittest.TestCase):
     def test_two_documents_that_disagree(self):
         self.assertEqual(sentence("value: at most 21 days / at most 25 days"), f"القيمة: {value('at most 21 days')} / {value('at most 25 days')}")
         self.assertEqual(bare(sentence("statement: Only librarians. / not on help/en/loans.md")), "العبارة: Only librarians. / غير موجودة في help/en/loans.md")
+
+    def test_how_a_pair_was_found(self):
+        """The line under `How this was found`, for every pair of the collection and every kind of point."""
+        self.assertEqual(bare(sentence("value: at most 9 days, governing: at most 7 days")), "القيمة: 9 أيام كحد أقصى، وفي المستند المرجعي: 7 أيام كحد أقصى")
+        self.assertEqual(bare(sentence("value: 9 days, first: 7 days; condition: if it is new; and closed, first: not stated")), "القيمة: 9 أيام، وفي العبارة الأولى: 7 أيام؛ الشرط: if it is new؛ and closed، وفي العبارة الأولى: غير مذكور")
+        self.assertEqual(bare(sentence("scope: names no plan, governing: holds for plan basic, not for team")), "النطاق: لا يذكر الباقة، وفي المستند المرجعي: ينطبق على الباقة: basic، ولا ينطبق على: team")
+        self.assertIsNone(sentence("mood: good, governing: bad"))
+        seen = Counter()
+        for name in ("pairs.txt", "pairs-unseen.txt"):
+            for line in (Path(__file__).parent / "fixtures" / name).read_text(encoding="utf-8").splitlines():
+                if not line.strip() or line.startswith("#"):
+                    continue
+                _, governing, other = (x.strip() for x in line.split("|"))
+                tags = ["ar" if re.search("[\u0600-\u06ff]", x) else "en" for x in (governing, other)]
+                for found in match(page(governing, tag=tags[0]), page(other, source="help", tag=tags[1]), NOW).relations:
+                    if found.differences:
+                        told = "; ".join(comparing.told({"relation": found.kind, "differences": [asdict(d) for d in found.differences]}))
+                        said = sentence(told)
+                        self.assertIsNotNone(said, told)
+                        self.assertNotRegex(re.sub("\u2068[^\u2069]*\u2069|\u2066[^\u2069]*\u2069", "", said), "[A-Za-z]{2}", told)
+                        seen[found.kind] += 1
+        self.assertGreater(sum(seen.values()), 60, seen)
+        lines = [comparing.told({"relation": "basis", "differences": [{"aspect": x} for x in figures.LACKS]})[0], *(comparing.told({"relation": "stale", "differences": [{"aspect": x, "governing": "at most 30 days", "other": "2027-01-01"}]})[0] for x in ("age", "page", "ended"))]
+        for told in lines:
+            self.assertNotRegex(re.sub("\u2068[^\u2069]*\u2069|\u2066[^\u2069]*\u2069", "", sentence(told) or told), "[A-Za-z]", told)
 
     def test_what_a_person_wrote_stays(self):
         for text in ("The page is wrong", "It is closed", "Rana is right, because the policy says so", "We agreed on this. The evidence contradicts the statement again.", "The office is open"):

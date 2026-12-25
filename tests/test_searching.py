@@ -12,7 +12,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import searching, showing
+from kazproof.app import reader, searching, showing
 from kazproof.compare import marking
 from kazproof.domain import records as r
 from kazproof.project import load_project
@@ -35,7 +35,7 @@ class SearchTests(DeskCase):
         with Store.open(load_project(self.config).state, readonly=True) as store:
             self.assertEqual({x["id"] for x in found["items"] if x["kind"] == "finding"}, {f.id for f in store.heads("finding")})
         self.assertEqual((found["found"], found["waiting"]), (len(listed) + 1,) * 2)
-        self.assertEqual([x["kind"] for x in found["items"]], ["finding", "undecided", *["comparison"] * 4, "unclassified"])
+        self.assertEqual([x["kind"] for x in found["items"]], ["finding", "comparison", "undecided", *["comparison"] * 3, "unclassified"])  # The contradiction with a document that decides stands before every question.
 
     def test_every_filter_and_what_it_leaves(self):
         texts = lambda *args: [x["text"] for x in self.search(*args)["items"]]  # noqa: E731
@@ -126,7 +126,7 @@ class SearchTests(DeskCase):
         self.cli("watch", self.config, code=None)
         after = look()
         self.assertNotEqual(after, first)
-        with mock.patch.object(searching.Reader, "_known", {}):
+        with mock.patch.object(reader.Reader, "_known", {}):
             self.assertEqual(look(), after)
 
     def test_the_memory_of_the_window_ends_with_the_history_that_it_comes_from(self):

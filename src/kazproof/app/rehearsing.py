@@ -147,7 +147,7 @@ def _rests(store: Store, finding: r.Finding) -> list[str]:
 
 def rehearse(store: Store, project: Project, moment: str, places: Iterable[Place], files: Files, *, by_hand: Iterable[tuple[str, str]] = (), actor: str) -> Rehearsal:
     """`by_hand` names the files that a person changed. What stands at their places is read from the new content."""
-    known = {f.id for f in store.heads("finding") if f.status not in (*r.CLOSED, "awaiting_verification")}
+    known = {f.id for f in store.heads("finding") if f.status not in (*r.IDLE, "awaiting_verification")}
     hands, former = set(by_hand), {s: view_of(store, latest_snapshot(store, s)) for s, _ in files}
     with store.preview():
         if files:

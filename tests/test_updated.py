@@ -14,6 +14,8 @@ from kazproof.app import auditing, baselines, searching, verifying, viewing
 from kazproof.app.workspace import open_store
 from kazproof.evidence import assess, held
 from kazproof.project import load_project
+from kazproof.evidence.points import said_of
+from support.project import ProjectCase, source_toml
 from test_judge_pages import GUIDE, RULES, PageCase
 
 LATER = "assess-9.another.version"
@@ -161,17 +163,74 @@ class EarlierTests(UpdatedCase):
 original = held.Seen.ruled
 
 
+class SingleTests(ProjectCase):
+    """A person spoke of one of two differences between two pages. A rule still finds the other one, so its decision about the pages holds what the person said."""
+
+    before = {"name": EARLIER, "own_key": False}
+
+    def setUp(self):
+        super().setUp()
+        self.write("docs/en/p.md", "# Returns\n\nReturns are possible within 14 days.\n\nWe answer within 3 hours.\n")
+        self.write("docs/ar/p.md", "# الإرجاع\n\nيمكن الإرجاع خلال 30 يومًا.\n\nنجيب خلال 5 ساعات.\n")
+        self.configure(source_toml("docs", extra='locales = { ar = ["ar/**"] }'), rules='\n[[translations]]\nid = "help"\nsource = "docs"\npages = [{ from = "en/{page}.md", to = "ar/{page}.md" }]\n')
+
+    def state(self) -> tuple:
+        with open_store(load_project(self.config)) as store:
+            return ({d.id: (d.rev, d.method, d.verdict, said_of(d)) for d in store.heads("decision")}, {f.id: (f.rev, f.status) for f in store.heads("finding")}, [p.reason for p in store.heads("packet") if p.status == "open"])
+
+    def spoken(self, *verdicts: str) -> None:
+        self.cli("init", self.config)
+        self.cli("audit", self.config, code=None)
+        with open_store(load_project(self.config)) as store:
+            found = [f.id for f in store.heads("finding")]
+        self.assertEqual(len(found), 2)
+        for ident, verdict in zip(found, verdicts):
+            self.cli("review", "decide", self.config, ident, "--verdict", verdict, "--reason", "We know", "--actor", "kim", code=None)
+
+    def test_the_same_version_decides_nothing_again(self):
+        for verdicts in (("supported",), ("contradicted",), ("supported", "supported")):
+            with self.subTest(verdicts):
+                self.spoken(*verdicts)
+                before = self.state()
+                self.assertTrue(any(x[3] for x in before[0].values()))
+                self.cli("audit", self.config, code=None)
+                self.assertEqual(self.state(), before)
+
+    def test_a_word_about_the_whole_pages_afterwards_holds(self):
+        self.spoken("supported")
+        with open_store(load_project(self.config)) as store:
+            place = store.get(next(d.occurrence for d in store.heads("decision"))).id
+        for verdict in ("contradicted", "supported"):
+            with self.subTest(verdict):
+                self.cli("review", "decide", self.config, place, "--verdict", verdict, "--reason", "I read both", "--actor", "kim", code=None)
+                before = self.state()
+                self.cli("audit", self.config, code=None)
+                self.assertEqual(self.state(), before)
+
+    def test_another_version_keeps_every_word(self):
+        for verdicts in (("supported",), ("contradicted",), ("supported", "supported"), ("supported", "contradicted")):
+            with self.subTest(verdicts):
+                with version(**self.before):
+                    self.spoken(*verdicts)
+                    before = self.state()
+                self.cli("audit", self.config, code=None)
+                after = self.state()
+                told = lambda state: ({k: (verdict, said) for k, (_, _, verdict, said) in state[0].items()}, {k: status for k, (_, status) in state[1].items()}, state[2])  # noqa: E731
+                self.assertEqual(told(after), told(before))
+                self.assertEqual(after[2], [])
+
+
 class WaitingTests(UpdatedCase):
-    """What the judge has to judge again is counted for the judge, and for a person if the judge is off."""
+    """What the judge has to judge again is counted for the judge and not for a person. With the judge off it waits for nobody, because the rules decide again."""
 
     def setUp(self):
         super().setUp()
         self.write("rules/rules.md", RULES.replace("within 14 days", "within 21 days"))
         self.cli("audit", self.config, code=None)
 
-    def counts(self, *, report: bool = True) -> dict[str, object]:
+    def counts(self) -> dict[str, object]:
         standing = self.run_json("status", self.config, code=None)["result"]["standing"]
-        report = self.run_json("report", self.config, code=None)["result"]["report"]["open"] if report else ()
+        report = self.run_json("report", self.config, code=None)["result"]["report"]["open"]
         return {"person": standing["review"], "judge": standing["again"], "list": len([x for x in self.run_json("review", "list", self.config)["result"]["items"] if x["kind"] == "recheck"]),
                 "next": len(self.run_json("next", self.config, "--kind", "recheck", code=None)["result"]["items"]), "search": len(self.run_json("review", "search", self.config, "--kind", "recheck", code=None)["result"]["items"]),
                 "report": sum(x["kind"] == "recheck" for x in report), "report judge": sum(x["kind"] == "rejudge" for x in report)}
@@ -182,17 +241,19 @@ class WaitingTests(UpdatedCase):
         self.assertGreater(number, 1)
         self.assertEqual(on, {"person": 1, "judge": number, "list": 1, "next": 1, "search": 1, "report": 1, "report judge": number})  # The answer of the person rests on the same file.
         status = self.cli("status", self.config, code=None)
-        self.assertRegex(self.cli("audit", self.config, code=None), rf"the judge has to look again +{number}\n")
+        checked = self.cli("audit", self.config, code=None)
+        self.assertRegex(checked, rf"the judge has to look again +{number}\n")
+        self.assertRegex(checked, r"statements waiting for a person +1\n")
         self.assertIn(f"{number} that the judge has to look at again", self.cli("watch", self.config, code=None))
         self.assertRegex(status, r"waiting for a person .*\b1 recheck\b")
         found = self.run_json("review", "search", self.config, "--state", "all", "--judged", "waiting", code=None)["result"]["items"]
         self.assertGreaterEqual(sum(bool(x.get("again")) for x in found), 1)
         self.assertEqual(self.run_json("status", self.config, code=None)["completeness"], "partial")
-        self.config.write_text(self.config.read_text("utf-8") + "\n[judge]\nenabled = false\n", encoding="utf-8")  # Somebody edits the file, and no check ran since.
-        off = self.counts(report=False)  # A report needs a check first, and the status still tells of the last one.
-        self.assertEqual((off["list"], off["search"]), (number + 1, number + 1))
-        self.cli("audit", self.config, code=None)
-        self.assertEqual(set(self.counts().values()), {0, 1})  # Now the answers of the judge do not count at all, so nobody has to look at them again. Only that of the person is left.
+        self.cli("judge", "off", self.config)
+        off = self.counts()
+        self.assertEqual((off["judge"], off["report judge"]), (0, 0))
+        self.assertEqual({off[k] for k in ("person", "list", "next", "search", "report")}, {1})  # The rules decide again about what the judge had said. Only the answer of the person is one to confirm.
+        self.assertFalse([d for d in self.decided().values() if d.basis == "judged"])
 
     def test_what_was_judged_again_waits_for_nobody(self):
         told = self.page()

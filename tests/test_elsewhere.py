@@ -97,6 +97,20 @@ class ElsewhereTests(ProjectCase):
                 data = path.read_bytes()
                 self.assertFalse([n for n in names if n in data], path.name)
 
+    def test_every_command_of_a_project_takes_the_same_options(self):
+        """A person or an agent gives each command the permission file. One that needs nothing from it only looks whether it belongs to the project."""
+        given = ("--permissions", self.allowed)
+        self.cli("init", self.config, *given)
+        for words in (("snapshot",), ("extract",), ("audit",), ("status",), ("next",), ("inbox",), ("review", "list"), ("review", "search"), ("review", "earlier"), ("statements",), ("sources",), ("documents",)):
+            if words != ("extract",):
+                self.cli(*words, self.config, *given, code=None)
+            else:
+                self.cli(*words, self.config, code=None)
+        self.allowed.write_text(self.allowed.read_text(encoding="utf-8").replace("schema = 1", "schema = 7"), encoding="utf-8")
+        for words in (("next",), ("review", "search")):
+            self.cli(*words, self.config, *given, code=2)
+            self.cli(*words, self.config, code=None)
+
     def test_without_the_permission_nothing_is_read(self):
         self.cli("init", self.config)
         out = self.cli("snapshot", self.config, code=3)

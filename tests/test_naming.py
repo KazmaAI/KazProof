@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import shutil
 import sys
 import tomllib
 import unittest
@@ -130,6 +131,25 @@ class NewTests(PairCase):
         self.assertEqual({k for k, v in found.items() if v}, {f"documents/{x}" for x in ("ar/only.md", "fr/cake.md", "fr/deep/sugar.md", "fr/only.md", "fr/milk.md")})
         self.assertLessEqual({f"documents/{x}" for x in ("ar/tea.md", "cake_ar.md", "deep/sugar (Arabic).md", "fr/tea.md")}, found.keys())
 
+    def test_letters_in_a_name_that_mean_no_language(self):
+        """`bazar_ar.md` is an English page about a bazar. It gets the sign of a language with the others, and somebody has to hear of it."""
+        self.pages("tea.md", "tea_ar.md", "cake_ar.md")
+        self.write("help/bazar_ar.md", "# The bazar\n\nYou can return a carpet within 14 days.\n\nWe deliver a carpet on every weekday.\n")
+        self.write("help/ar/sugar.md", "# Sugar\n\nA folder says it for sure, so a page that nobody translated is found by the comparison.\n")
+        self.new("--pairs", "yes")
+        read = lambda: [(x["subject"], x["reason"], x["detail"][:60]) for x in self.run_json("compare", self.config, "--permissions", self.allowed, code=None)["diagnostics"]]  # noqa: E731
+        told = [("bazar_ar.md page", "language", "most of it is not written in the letters of ar, name its la")]
+        self.assertEqual([(a, b, c[:59]) for a, b, c in read()], told)
+        self.write("help/bazar.md", EN)  # Now the letters have a counterpart, and the comparison of both says what is wrong.
+        self.assertEqual(read(), [])
+        (self.base / "help/bazar.md").unlink()
+        self.assertEqual(len(read()), 1)
+        text = self.config.read_text(encoding="utf-8")
+        line = next(x for x in text.splitlines() if "**/*_ar.*" in x)
+        self.write("check/project.toml", text.replace(line, f"{line[:line.rindex(']') + 1]}, en = ['bazar_ar.md']{line[line.rindex(']') + 1:]}"))  # Behind the pattern that fits it as well.
+        self.assertEqual(read(), [])
+        self.assertEqual({x["language"] for x in self.run_json("statements", self.config, "--path", "bazar_ar.md")["result"]["statements"]}, {"en"})
+
     def test_no_is_kept(self):
         self.pages("en/a.md", "ar/a.md")
         self.new("--pairs", "no")
@@ -241,6 +261,107 @@ class SettingsTests(PairCase):
         self.new()
         with patch.object(pairs, "MOST", 1):
             self.assertEqual(self.pairs()["now"]["more"], ["documents"])
+
+
+
+class MainLanguageTests(ProjectCase):
+    """What has no sign in its name is read in the main language. The program tells with which one more pages find their counterpart, and a person decides."""
+
+    HELP = [f"{tag}/{n}.md" for tag in ("en", "ar") for n in range(3)]
+    LONG = EN + "\nMembers of the library can keep every other book for another week.\n"  # A short English text says too little against Arabic.
+
+    def folders(self, *paths: str) -> list[object]:
+        for path in paths:
+            self.write(f"docs/{path}", AR.format(30) if "ar" in path.replace(".md", "").split("/") else self.LONG)
+        return ["new", self.base / "check", "--documents", self.base / "docs", "--permissions", self.base / "own/p.toml"]
+
+    def orders(self, *paths: str, languages: tuple[str, ...] = ("ar", "en")) -> tuple[dict[str, int], str]:
+        self.write("docs/old", "")
+        shutil.rmtree(self.base / "docs")
+        found = self.run_json(*self.folders(*paths), *(y for x in languages for y in ("--language", x)), "--dry-run")["result"]["pairs"]
+        return found["orders"], found["first"]
+
+    def test_the_language_with_which_most_pages_find_their_counterpart(self):
+        """The case of a shop: a help with `en/x` and `ar/x`, and a website with `x` and `ar/x`."""
+        website = [y for n in range(2) for y in (f"web/{n}.md", f"web/ar/{n}.md")]
+        self.assertEqual(self.orders(*(f"help/{x}" for x in self.HELP), *website), ({"ar": 3, "en": 5}, "en"))
+        self.assertEqual(self.orders(*(f"help/{x}" for x in self.HELP), *website, languages=("en", "ar")), ({"en": 5, "ar": 3}, ""))
+        self.assertEqual(self.orders(*(f"help/{x}" for x in self.HELP), "web/a.md", "web/en/a.md", languages=("en", "ar")), ({"en": 3, "ar": 4}, "ar"))
+        for alike in (self.HELP, ["page_en.md", "page_ar.md"], ["a.en.md", "a.ar.md", "note.md"]):  # These pair with any order, so nobody is asked anything.
+            self.assertEqual({self.orders(*alike, languages=x)[1] for x in (("en", "ar"), ("ar", "en"))}, {""}, alike)
+        said = self.cli(*self.folders(*self.HELP, *website), "--language", "ar", "--language", "en", "--dry-run")
+        self.assertIn("With en as the main language", said)
+
+    def made(self, *languages: str) -> None:
+        self.cli(*self.folders(*self.HELP, "web/a.md", "web/ar/a.md"), *(y for x in languages for y in ("--language", x)), "--pairs", "yes")
+        self.config = self.base / "check/project.toml"
+        self.allowed = ("--permissions", self.base / "own/p.toml")
+
+    def checked(self) -> dict[str, tuple[str, str]]:
+        self.cli("compare", self.config, *self.allowed, code=None)
+        self.cli("audit", self.config, *self.allowed, code=None)
+        return {x["path"]: (x["read"], x["next"]) for x in self.result("settings", "languages", self.config, *self.allowed)["misread"]}
+
+    def test_another_main_language_leaves_no_document_unread(self):
+        """The former main language had no signs of its own in the project, because every other document counted as it. Without them its documents would be read in the new one."""
+        self.made("ar", "en")
+        self.assertEqual(self.checked(), {"web/a.md": ("ar", "ar")})
+        found = self.result("settings", "languages", self.config, *self.allowed)
+        self.assertEqual((found["first"], found["orders"]), ("en", {"ar": 3, "en": 4}))
+        self.assertIn("--main en", self.cli("settings", "languages", self.config, *self.allowed))
+        before = self.config.read_bytes()
+        self.assertEqual(self.result("settings", "languages", self.config, "--main", "en", "--dry-run", *self.allowed)["effects"], ["sources", "languages", "comparisons"])
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertIn("again", self.cli("settings", "languages", self.config, "--main", "en", *self.allowed))
+        project = load_project(self.config)
+        self.assertEqual((project.languages, project.sources[0].locales["ar"][:2]), (("en", "ar"), ("**/ar/**", "**/*.ar.*")))
+        self.assertEqual(self.checked(), {})
+        self.cli("settings", "pairs", self.config, "--take", *self.allowed)
+        line, = self.pairs()["now"]["languages"]
+        self.assertEqual((line["original"], line["paired"], line["without"]), ("en", 4, 0))
+
+    def pairs(self) -> dict:
+        return self.result("settings", "pairs", self.config, *self.allowed)
+
+    def test_a_document_gets_its_own_language(self):
+        """Its whole path counts before every pattern, also before one that is written first."""
+        self.made("en", "ar")
+        self.write("docs/en/0.md", AR.format(30))
+        self.write("docs/ar/1.md", self.LONG)
+        self.write("docs/loose=1.md", AR.format(30))
+        self.assertEqual(self.checked(), {"en/0.md": ("en", "en"), "loose=1.md": ("en", "en")})  # Nobody doubts a language that a name tells, so the third one can only be told by a person.
+        told = self.result("settings", "languages", self.config, "--read", "documents/en/0.md=ar", "--read", "documents/loose=1.md=ar", "--read", "documents/ar/1.md=en", *self.allowed)
+        self.assertEqual((told["written"], told["effects"]), (True, ["sources"]))
+        self.assertEqual({x["path"]: x["next"] for x in self.result("settings", "languages", self.config, *self.allowed)["misread"]}, {"en/0.md": "ar", "loose=1.md": "ar"})
+        self.assertEqual(self.checked(), {})
+        read = {x["path"]: x["language"] for x in self.result("documents", self.config)["documents"]}
+        self.assertEqual((read["ar/1.md"], read["ar/0.md"], read["en/1.md"], read["en/0.md"]), ("en", "ar", "en", "ar"))
+        self.cli("settings", "languages", self.config, "--read", "documents/en/0.md=en", *self.allowed)  # Taken back, nothing of it is left.
+        self.assertNotIn("en/0.md", str(load_project(self.config).sources[0].locales["ar"]))
+
+    def test_one_named_document_does_not_stand_for_all_others_of_its_language(self):
+        """Somebody set the language of one document before. The other ones of the former main language still need their signs."""
+        self.made("en", "ar")
+        self.cli("settings", "languages", self.config, "--read", "documents/web/a.md=en", *self.allowed)
+        self.cli("settings", "languages", self.config, "--main", "ar", *self.allowed)
+        self.assertEqual(load_project(self.config).sources[0].locales["en"], ("web/a.md", "**/en/**", "**/*.en.*"))
+        self.assertEqual(self.checked(), {})
+        tried = self.result("settings", "languages", self.config, "--main", "en", "--dry-run", *self.allowed)["edits"]
+        self.assertEqual([x["at"] for x in tried if "locales" in x["at"]], [], "the signs of the other one stand there already")
+
+    def test_a_language_that_the_project_does_not_have(self):
+        self.cli(*self.folders("a.md", "b.md"), "--language", "ar")
+        self.config, self.allowed = self.base / "check/project.toml", ("--permissions", self.base / "own/p.toml")
+        self.assertEqual(self.checked(), {"a.md": ("ar", "ar"), "b.md": ("ar", "ar")})
+        self.cli("settings", "languages", self.config, "--main", "en", *self.allowed)
+        self.assertEqual((load_project(self.config).languages, self.checked()), (("en", "ar"), {}))
+
+    def test_what_is_refused(self):
+        self.made("en", "ar")
+        for words in (["--read", "documents/a.md"], ["--read", "a.md=en"], ["--read", "nothing/a.md=en"], ["--read", "documents/a.md=en", "--main", "en"], ["--main", "x y"]):
+            before = self.config.read_bytes()
+            self.cli("settings", "languages", self.config, *words, *self.allowed, code=2)
+            self.assertEqual(self.config.read_bytes(), before)
 
 
 if __name__ == "__main__":

@@ -149,7 +149,7 @@
  "judge.change.other": "الصفحة الأخرى",
  "judge.change.rule": "المستند المرجعي",
  "judge.change.code": "المنتج",
- "judge.change.none": "لا شيء",
+ "judge.change.none": "لم يستطع الذكاء الاصطناعي أن يحدّد. على شخص أن يقرّر أي الطرفين هو الصحيح.",
  "judge.line.at": "السطر {line}",
  "judge.verdict.supported": "مدعومة",
  "judge.verdict.contradicted": "تخالفها الأدلة",

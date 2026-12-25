@@ -1,0 +1,4 @@
+{"id": "OLD-1", "claim_id": "C-1", "severity": "High", "topic": "Time for an answer", "actual": "The support policy says 2 days.", "suggested_fix": "Say 2 days."}
+{"id": "OLD-2", "claim_id": "C-2", "severity": "Low", "topic": "Refunds", "actual": "Rule 2 of the returns policy speaks of working days."}
+{"id": "OLD-3", "claim_id": "C-3", "severity": "Medium", "topic": "Hours of the hotline, row 2 of the table", "actual": "Rule 3 of the support policy names other hours."}
+{"id": "OLD-4", "claim_id": "C-4", "severity": "Medium", "topic": "A number without a source", "actual": "Nobody can say who counted this."}

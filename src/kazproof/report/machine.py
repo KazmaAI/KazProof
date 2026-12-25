@@ -1,17 +1,17 @@
 """JSON, JSON lines and flat tables for other programs."""
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import io
 import json
 import re
 from typing import Any
 
 from ..domain.wire import plain
-from .document import visible
-from .view import FORMAT, SCHEMA, TABLES, Answer, Finding, Place, Report, Value, affected, scope_text, to_wire
+from .document import Later, visible
+from .view import FORMAT, SCHEMA, TABLES, Answer, Finding, Place, Report, Today, Value, affected, scope_text, to_wire
 
 ROWS = {"sources": "source", "findings": "finding", "places": "place", "answers": "answer", "proofs": "proof", "open": "open", "causes": "cause"}
 # Spreadsheet programs run a cell that starts like this. Some skip spaces first, and some accept the wide forms.
@@ -25,7 +25,7 @@ def _compact(value: Any) -> str:
 
 def json_lines(report: Report) -> Iterator[str]:
     """One object per line. The first describes the report, and the last tells how many came before it, so a cut file is noticed."""
-    head = {k: x for k, x in to_wire(report).items() if k not in TABLES}
+    head = {k: x for k, x in to_wire(replace(report, **{k: () for k in TABLES})).items() if k not in TABLES}
     yield _compact({"row": "report", **head}) + "\n"
     number = 1
     for table, name in ROWS.items():
@@ -39,7 +39,7 @@ def json_lines(report: Report) -> Iterator[str]:
 class Table:
     name: str
     columns: tuple[str, ...]
-    rows: tuple[tuple[str | int | None, ...], ...]
+    rows: Sequence[tuple[str | int | None, ...]]
 
 
 def told(value: Value | None) -> str:
@@ -52,13 +52,18 @@ def _place(item: Place) -> tuple[str | int | None, ...]:
 
 def _today(item: Place) -> tuple[str, str]:
     """What the page says now, only if it does not have the statement any more."""
-    return (item.today.became, item.today.text) if item.today else ("", "")
+    return (item.today.became, _alike(item.today)) if item.today else ("", "")
+
+
+def _alike(now: Today) -> str:
+    """A cell cannot say that a sentence is not like the old one, so it holds only one that is."""
+    return now.text if now.near else ""
 
 
 def _earlier(item: Finding, place: Place) -> tuple[str, str, str]:
     """The sentence that an earlier audit had read, what became of it, and what stands there now."""
     found = next((x for x in item.earlier if x.place == place.id), None)
-    return (found.said, found.now.became, found.now.text) if found else ("", *_today(place))
+    return (found.said, found.now.became, _alike(found.now)) if found else ("", *_today(place))
 
 
 PLACE = ("source", "path", "line", "position", "language", "edition", "state", "scope")
@@ -88,16 +93,14 @@ def tables(report: Report) -> Iterator[Table]:
     for answer in report.answers:
         if answer.current:
             by_place.setdefault(answer.place, []).append(answer)
-    lines = []
-    for place in report.places:
-        if place.standing == "removed":
-            continue
-        for answer in by_place.get(place.id) or (None,):
-            where, observed, cited = seen([answer] if answer else [])
-            lines.append((place.id, place.kind, place.text, *_place(place), told(place.stated), place.standing, place.found, *((answer.question, answer.verdict, answer.before or "", answer.basis, answer.reason,
-                          answer.actor, answer.decided_at or "") if answer else ("",) * 7), observed, where, answer.id if answer else "", cited, *_today(place)))
+
+    def statement(item: tuple[Place, Answer | None]) -> tuple[str | int | None, ...]:
+        place, answer = item
+        where, observed, cited = seen([answer] if answer else [])
+        return (place.id, place.kind, place.text, *_place(place), told(place.stated), place.standing, place.found, *((answer.question, answer.verdict, answer.before or "", answer.basis, answer.reason,
+                answer.actor, answer.decided_at or "") if answer else ("",) * 7), observed, where, answer.id if answer else "", cited, *_today(place))
     yield Table("statements", ("place", "kind", "statement", *PLACE, "stated", "standing", "found", "question", "verdict", "before", "basis", "reason", "actor", "decided_at", "observed", "evidence",
-                               "answer", "evidence_ids", "became", "today"), tuple(lines))
+                               "answer", "evidence_ids", "became", "today"), Later([(p, a) for p in report.places if p.standing != "removed" for a in by_place.get(p.id) or (None,)], statement))
     yield Table("evidence", ("evidence", "source", "path", "line", "position", "status", "observed", "excerpt", "limits", "snapshot"),
                 tuple((p.id, p.spot.source, p.spot.path, p.spot.start_line, p.spot.inside, p.status, told(p.observed), p.excerpt, "\n".join(p.limitations), p.snapshot) for p in report.proofs))
     known = {f.id: f for f in report.findings}
@@ -105,7 +108,7 @@ def tables(report: Report) -> Iterator[Table]:
                 tuple((c.id, c.status, c.owner, c.title, c.mechanism, c.remedy, c.since or "", len(c.findings), len({p for i in c.findings for p in known[i].places}),
                        *((d.status, d.summary, d.editor, d.approved_by, d.verifier, d.reason, "\n".join(places[p].spot.label() for p in d.outstanding)) if (d := c.correction) else ("",) * 7), "\n".join(c.findings)) for c in report.causes))
     yield Table("open", ("kind", "source", "path", "line", "position", "question", "text", "reason", "detail", "id", "place", "answer"),
-                tuple((o.kind, o.spot.source, o.spot.path, o.spot.start_line, o.spot.inside, o.question or "", o.text, o.reason, o.detail, o.id, o.place or "", o.answer or "") for o in report.open))
+                Later(report.open, lambda o: (o.kind, o.spot.source, o.spot.path, o.spot.start_line, o.spot.inside, o.question or "", o.text, o.reason, o.detail, o.id, o.place or "", o.answer or "")))
     yield Table("sources", ("source", "role", "kind", "owner", "approval", "languages", "scope", "revision", "captured_at", "completeness", "files", "snapshot"),
                 tuple((s.name, s.role, s.kind, s.owner or "", s.approval, ", ".join(s.languages), scope_text(s.scope), s.revision or "", s.captured_at or "", s.completeness, s.files, s.snapshot or "")
                       for s in report.sources))

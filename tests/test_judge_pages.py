@@ -1,6 +1,7 @@
 """One page with its versions as a package for the judge: what stands in it, how an answer is read, and how several requests run at the same time."""
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -16,6 +17,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app.workspace import open_store
 from kazproof.evidence.links import PAIRED, decisions
+from kazproof.evidence.points import ANSWERS, said_of
 from kazproof.project import load_project
 from kazproof.app import asking, judge_run, judge_sheets
 from kazproof.app.waiting import stoppable
@@ -208,6 +210,20 @@ class PageTests(PageCase):
         pairs = [d for d in self.decisions_of_pages()]
         self.assertTrue(pairs)
         self.assertEqual({d.basis for d in pairs}, {"judged"})
+
+    def test_what_a_person_said_about_the_differences_counts_for_both_pages(self):
+        """Rules could not compare the rest of the pages, so the judge reads them. It neither forgets those answers nor speaks against them."""
+        with open_store(load_project(self.config), readonly=False) as store, store.change("review", actor="Rana", reason="x") as change:
+            members = [f.extra["members"] for f in store.heads("finding", status="open") if (f.extra or {}).get("members")]
+            ident, keys = next(iter(members[0])), [k for x in members for y in x.values() for k in y]
+            said = {k: {"verdict": "contradicted", "actor": "Rana", "reason": "The ribbon belongs there.", "at": "2026-12-25T10:00:00Z"} for k in keys}
+            page = store.get(ident)
+            change.put(replace(page, rev=page.rev + 1, verdict="insufficient", extra={ANSWERS: said}))
+        self.give(self.reply(self.page()), code=0)
+        self.assertEqual(self.run_json("judge", "status", self.config, code=(0, 3))["result"]["waiting"]["total"], 0)
+        page = next(d for d in self.decisions_of_pages() if d.id == ident)
+        self.assertEqual((page.basis, page.verdict, said_of(page)), ("judged", "contradicted", said))
+        self.assertIn("The ribbon belongs there.", page.reason)
 
     def decisions_of_pages(self) -> list:
         with open_store(load_project(self.config)) as store:

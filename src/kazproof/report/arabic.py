@@ -13,16 +13,16 @@ from .refused import FIELDS, PROBLEMS, REFUSED
 from .sentences import ALL, REFUSALS
 from .texts import ARABIC_UNITS, SENTENCES, VALUES, amount
 
-_UNITS = {"business day": "workday", "°C": "celsius", "°F": "fahrenheit", "feet": "foot", "inches": "inch", "copies": "copy"}
+_UNITS = {"business day": "workday", "working hour": "workhour", "°C": "celsius", "°F": "fahrenheit", "feet": "foot", "inches": "inch", "copies": "copy"}
 _SIGNS = {"": "{}", "at most ": "{} كحد أقصى", "at least ": "{} كحد أدنى", "less than ": "أقل من {}", "more than ": "أكثر من {}", "about ": "نحو {}", "not ": "غير {}"}
 _AMOUNT = re.compile(rf"(?P<sign>{'|'.join(x for x in _SIGNS if x)}|)(?P<number>-?\d[\d.,]*)(?: to (?P<high>\d[\d.,]*))?(?: (?P<unit>[A-Za-z°][A-Za-z ]*?))??(?: per (?P<per>[a-z]+))?")
 _MOMENT = re.compile(rf"({'|'.join(x for x in _SIGNS if x)}|)“(\d{{4}}-\d\d(?:-\d\d)?|\d\d?:\d\d)”")
-_WORDS = {"unlimited": "بلا حد", "not set": "غير محددة", "not stated": "غير مذكور", "nothing": "لا شيء", "stated": "إثبات", "denied": "نفي", "all": "الكل", "some": "البعض", "only": "حصرًا", "is": "وصف فقط", "none": "لا أحد", "must": "واجب", "must_not": "ممنوع", "should": "مستحسن", "may": "جائز", "can": "ممكن",
+_WORDS = {"unlimited": "بلا حد", "not set": "غير محددة", "not stated": "غير مذكور", "nothing": "لا شيء", "stated": "إثبات", "denied": "نفي", "denied of a part": "نفي في جزء من الجملة", "free of charge": "مجانًا", "half the price": "نصف السعر", "the full price": "السعر كاملًا", "two statements that decide disagree": "عبارتان مرجعيتان لا تتفقان", "all": "الكل", "some": "البعض", "only": "حصرًا", "is": "وصف فقط", "none": "لا أحد", "must": "واجب", "must_not": "ممنوع", "should": "مستحسن", "may": "جائز", "can": "ممكن",
           "Monday": "الاثنين", "Tuesday": "الثلاثاء", "Wednesday": "الأربعاء", "Thursday": "الخميس", "Friday": "الجمعة", "Saturday": "السبت", "Sunday": "الأحد", "January": "يناير", "February": "فبراير", "March": "مارس", "April": "أبريل", "May": "مايو", "June": "يونيو",
           "July": "يوليو", "August": "أغسطس", "September": "سبتمبر", "October": "أكتوبر", "November": "نوفمبر", "December": "ديسمبر"}
 _ASPECTS = {"value": "القيمة", "currency": "العملة", "polarity": "الإثبات أو النفي", "unit": "الوحدة", "plan": "الباقة", "version": "الإصدار", "quantifier": "الكل أو البعض فقط", "strength": "الوجوب أو الجواز", "condition": "الشرط", "exception": "الاستثناء", "date": "التاريخ",
             "period": "الشهر أو السنة", "clock": "وقت اليوم", "wording": "الصياغة", "rate": "المعدل", "scope": "النطاق", "code": "الأمر أو الاسم",
-            "step": "الخطوة", "edition": "الطبعة", "start": "يبدأ في", "statement": "العبارة", "population": "عدد ما جرى إحصاؤه", "reference": "ما يُقارن به", "revision": "الإصدار الذي جرى قياسه", "ended": "آخر يوم", "age": "عمر الرقم"}
+            "step": "الخطوة", "edition": "الطبعة", "start": "يبدأ في", "statement": "العبارة", "population": "عدد ما جرى إحصاؤه", "reference": "ما يُقارن به", "revision": "الإصدار الذي جرى قياسه", "ended": "آخر يوم", "over": "انتهت المدة", "notation": "أي الرقمين هو اليوم وأيهما الشهر", "age": "عمر الرقم"}
 
 
 def _apart(text: str) -> str:
@@ -42,6 +42,8 @@ def value(text: str) -> str | None:
     if side := re.fullmatch(r"(before|until|after|from) (.+)|(.+) (before|after)", text):  # Before a time, or so long before something.
         said = value(side[2] or side[3])
         return said and (f"{ {'before': 'قبل', 'until': 'حتى', 'after': 'بعد', 'from': 'من'}[side[1]]} {said}" if side[1] else f"{said} {'قبل' if side[4] == 'before' else 'بعد'} الموعد")
+    if day := re.fullmatch(r"(first|last) day (\d{4}-\d\d-\d\d)", text):
+        return f"{'أول' if day[1] == 'first' else 'آخر'} يوم هو {_apart(day[2])}"
     if every := re.fullmatch(r"every (?:(\d+) )?([a-z ]+)", text):
         unit = _UNITS.get(every[2], every[2] if every[1] is None else every[2].removesuffix("s"))
         return f"كل {amount(every[1], unit, after=True) if every[1] else ARABIC_UNITS[unit][0]}" if unit in ARABIC_UNITS else None
@@ -90,6 +92,32 @@ def _contrasts(told: str) -> str | None:
         absent = found[3].removeprefix("not on ")
         parts.append(f"{_ASPECTS[found[1]]}: {value(found[2]) or _same(found[2])} / {value(found[3]) or (_same(absent) if absent == found[3] else f'غير موجودة في {_same(absent)}')}")
     return "؛ ".join(parts)
+
+
+_LACKS = {"how many were counted": "عدد ما جرى إحصاؤه", "when it was measured": "تاريخ القياس", "what it is compared with": "ما يُقارن به", "which version or environment was measured": "الإصدار أو البيئة التي جرى قياسها",
+          "whether the day or the month comes first": "هل يأتي اليوم أولًا أم الشهر"}
+# What the program says about a side in its own words. Anything else are the words of a document.
+_ASIDE = re.compile(r"not on \S.*|is stated as current|repeats an earlier edition|step \d+(?:, after governing step \d+|: .+)?|not in the steps on \S.*|names no \w+|holds for .+, not for .+", re.S)
+
+
+def _side(text: str) -> str:
+    return value(text) or (sentence(text) if _ASIDE.fullmatch(text) else None) or _shown(text)
+
+
+def _sides(told: str) -> str | None:
+    """What a statement says and what the other side says, such as `value: at most 9 days, governing: at most 7 days`. The reason of a pair in the list is made this way."""
+    parts = []
+    for piece in re.split(rf"; (?=(?:{'|'.join(_ASPECTS)}): )", told):
+        found = re.fullmatch(r"(\w+): (.+), (governing|first): (.+)", piece, re.S)
+        if not found or found[1] not in _ASPECTS:
+            return None
+        parts.append(f"{_ASPECTS[found[1]]}: {_side(found[2])}، {'وفي المستند المرجعي' if found[3] == 'governing' else 'وفي العبارة الأولى'}: {_side(found[4])}")
+    return "؛ ".join(parts)
+
+
+def _lacking(told: str) -> str | None:
+    parts = [_LACKS.get(x) for x in told.split(", ")]
+    return None if None in parts else "، ".join(x for x in parts if x)
 
 
 def _same(text: str) -> str:
@@ -175,6 +203,7 @@ _PATTERNS: tuple[tuple[str, str, tuple[Callable[[str], str | None], ...]], ...] 
     (r"Add to (.+?) what (.+?) says\. (.+)", "أضف إلى {} ما تقوله الصفحة {}. {}", (_same,) * 3),
     (r"Correct (.+?)\. (\S.*?) says the same as (.+), which decides\.", "صحّح {}. أما {} فتقول ما يقوله المرجع {}.", (_same,) * 3),
     (r"(\S.*?) does not say the same as (.+), which decides\. Look at both pages\.", "لا تقول {} ما يقوله المرجع {}. اطّلع على الصفحتين.", (_same,) * 2),
+    (r"(\S.*?) says the same as (.+), which decides\. Look at both pages\.", "تقول {} ما يقوله المرجع {}. اطّلع على الصفحتين.", (_same,) * 2),
     (r"Correct the site so that readers get what was written, publish it and capture it\.", "صحّح الموقع حتى يصل إلى القرّاء ما كُتب، ثم انشره واطلب قراءته من جديد.", ()),
     (r"The site (\S+) shows earlier texts", "يعرض الموقع {} نصوصًا سابقة", (_same,)),
     (r"The written pages changed and the site was not published again\.", "تغيّرت الصفحات المكتوبة ولم يُنشر الموقع من جديد.", ()),
@@ -188,6 +217,12 @@ _PATTERNS: tuple[tuple[str, str, tuple[Callable[[str], str | None], ...]], ...] 
     (r"“(.+)” differs in (.+?)", "تختلف هذه العبارة عن «{}» في {}", (_same, _differs)),
     (r"(\S.*?): “(.+)” differs in (.+?)", "{}: «{}». تختلف عنها هذه العبارة في {}", (_same, _same, _differs)),
     (r"([^\s:“”](?:(?![.;,] )[^:“”])*): stated ([^:;]+?), observed ([^:;]+?)", "{}: تذكر العبارة {}، والموجود فعلًا {}", (_same, value, value)),
+    (r"(\w+: .+, (?:governing|first): .+)", "{}", (_sides,)),
+    (r"does not say ((?:how|when|what|which|whether) .+)", "لا تذكر العبارة: {}", (_lacking,)),
+    (r"rests on (\d{4}-\d\d-\d\d), allowed is (.+)", "تستند العبارة إلى رقم من {}، والمسموح به: {}", (_same, value)),
+    (r"it ended on (\d{4}-\d\d-\d\d) and reads as current", "انتهت مدة العبارة في {}، وما زالت تبدو سارية", (_same,)),
+    (r"the page ended on (\d{4}-\d\d-\d\d) and reads as current", "انتهت مدة الصفحة في {}، وما زالت تبدو سارية", (_same,)),
+    (r"holds for (\w+) (.+), not for (.+)", "ينطبق على {}: {}، ولا ينطبق على: {}", (lambda x: _ASPECTS.get(x) or _same(x), _same, _same)),
     (r"the governing statement says the same: “(.+)”", "تقول عبارة المستند المرجعي الشيء نفسه: «{}»", (_same,)),
     (r"--map names (\S+), which this earlier audit does not use\.", "حُدّد مصدر للاسم {}، ولا يستخدمه هذا التدقيق السابق.", (_same,)),
     (r"(\S+) lists (\S+) in the groups (\S+) and (\S+)\. It is kept in (\S+)\.", "في الجزء {} من التدقيق، تنتمي الملاحظة {} إلى السببين المشتركين {} و{}. وتبقى لدى {}.", (_same,) * 5),

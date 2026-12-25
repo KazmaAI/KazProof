@@ -16,6 +16,7 @@ from ..domain.wire import digest, plain, utc_text
 from ..evidence import judged
 from ..evidence.assess import Assessment, Assessor, decision_id
 from ..evidence.links import PAIRED
+from ..evidence.points import ANSWERS, said_of
 from ..evidence.resolve import Hit, cut, quotes
 from ..evidence.view import View
 from ..extract.text import squash
@@ -34,6 +35,7 @@ from .judge_sheets import Book, Sheet, displayed
 
 OPERATION = "judge"
 STATEMENT = ("supported", "contradicted", "partial", "conflict", "insufficient", "no_claim")
+PARTS = ("supported", "contradicted", "undecided", "no_claim")  # what the answer about a part of a sentence says
 PAIR = ("same", "different", "unrelated", "insufficient")
 VERDICTS = tuple(dict.fromkeys((*STATEMENT, *PAIR)))
 MEANT = {"supported": "same", "contradicted": "different", "no_claim": "unrelated"}  # what a verdict about a sentence says about two of them
@@ -748,7 +750,7 @@ class Writer:
             before = {"says": a.wait.comparisons[0].relation if a.wait.comparisons else "nothing", "by": judged.RULES}
         page = item.occurrence.source
         owner = OWNERS[a.change] if a.change != "page" or store.get(page).role != "translation" else "translation"
-        extra = {"rules": before, "change": a.change, "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "comparisons": [c.id for c in a.wait.comparisons], **({"versions": True} if a.versions else {}), **({BESIDE: True} if a.beside else {}), **({ACROSS: a.across} if a.across else {}), **({"lacks": list(a.lacks)} if a.lacks else {}), **({"severity": a.severity} if a.severity else {}), **({"cause": a.cause} if a.cause else {}), **({"alarm": True} if alarm and verdict not in WRONG else {})}
+        extra = {"rules": before, "change": a.change, "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "comparisons": [c.id for c in a.wait.comparisons], **({ANSWERS: said} if (said := said_of(prior)) else {}), **({"versions": True} if a.versions else {}), **({BESIDE: True} if a.beside else {}), **({ACROSS: a.across} if a.across else {}), **({"lacks": list(a.lacks)} if a.lacks else {}), **({"severity": a.severity} if a.severity else {}), **({"cause": a.cause} if a.cause else {}), **({"alarm": True} if alarm and verdict not in WRONG else {})}
         decision = r.Decision(id=decision_id(place, question), rev=prior.rev + 1 if prior else 1, project=store.project, occurrence=item.occurrence.ref, question=question, verdict=verdict, reason=a.reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE,
                               actor=self.agent, decided_at=self.now, evidence=tuple(dict.fromkeys(own)), citations=tuple(p.cited for p in a.proofs), breakdown=a.parts, supersedes=item.decision.supersedes if item.decision else None, dependency_key=item.read,
                               expires_at=item.ruling.expires_at if item.ruling else None, decision_owner=owner if verdict in WRONG else None, extra=extra)
@@ -819,8 +821,10 @@ class Writer:
         with store.change(OPERATION, actor=self.agent, reason=f"{len(pages)} follow from what {self.agent} judged") as change:
             for wait, sheet in pages:
                 differ = [reason for q in sheet.asked if q.occurrence is not None for d in store.referrers(q.occurrence.id, kind="decision", role="occurrence") if d.basis == judged.BASIS and (d.extra or {}).get("versions") for reason in [d.reason]]
-                marks = [m for h in {h.wait: h for q in sheet.asked for h in q.hung if h.about == "finding"} if (m := (store.get(h).extra or {}).get(judged.MARKED))]
-                differ += [m["reason"] for m in marks if m["verdict"] == "different"]
+                for found in map(store.get, {h.wait: h for q in sheet.asked for h in q.hung if h.about == "finding"}):
+                    people = [x for ident, keys in found.extra["members"].items() for k, x in said_of(store.get(ident)).items() if k in keys]
+                    mark = found.extra.get(judged.MARKED)
+                    differ += [x["reason"] for x in people if x["verdict"] != "supported"] if people else [mark["reason"]] if mark and mark["verdict"] == "different" else []  # A person has the last word.
                 wrong = {"verdict": "contradicted", "reason": f"{judge_texts.REASONS['differ']} {' '.join(dict.fromkeys(differ))}"[:2000]}
                 self._follow(change, worker, wait, **(wrong if differ else {"verdict": "supported", "reason": judge_texts.REASONS["pages"]}))
 
@@ -835,7 +839,7 @@ class Writer:
                 if one.kind != "decision":
                     change.save(one)
             change.put(replace(old, rev=old.rev + 1, occurrence=item.occurrence.ref, verdict=verdict, reason=reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE, actor=self.agent, decided_at=self.now, dependency_key=item.read, breakdown=(),
-                               evidence=tuple(e.ref for e in item.records if e.kind == "evidence"), citations=(), extra={"rules": before, "change": "none", "differences": []}, decision_owner=None))
+                               evidence=tuple(e.ref for e in item.records if e.kind == "evidence"), citations=(), extra={"rules": before, "change": "none", "differences": [], **({ANSWERS: said} if (said := said_of(old)) else {})}, decision_owner=None))
             for packet in self.packets.get(wait.occurrence, ()):
                 change.save(replace(packet, status="answered", assignee=self.agent))
         for c in wait.comparisons:
@@ -844,19 +848,11 @@ class Writer:
     def _page(self, change: Change, worker: Assessor, ident: str) -> None:
         """A page whose differences are all judged is judged as well."""
         store, old = self.store, self.store.get(ident)
-        found = [f for f in store.referrers(ident, kind="finding", role="decisions") if (f.extra or {}).get("members")]
-        marks = [(f.extra or {}).get(judged.MARKED) for f in found]
-        if old.basis == "reviewed" or not found or not all(m or f.status in r.CLOSED for m, f in zip(marks, found)):
+        if old.basis == "reviewed":
             return
         item = next((x for x in worker.assess(r.split_ref(old.occurrence)[0]) if x.question == old.question), None)
-        if item is None or any(p.verdict == "insufficient" for p in (old.breakdown or ())):
+        if item is None or (decision := judged.summed(store, item, old, said_of(old), self.now, self.agent)) is None:
             return
-        wrong = [m for m in marks if m and m["verdict"] in ("different", "insufficient")]
-        verdict = "contradicted" if wrong else "supported"
-        reason = ". ".join(dict.fromkeys(m["reason"].rstrip(".") for m in (wrong or [m for m in marks if m])))[:2000] + "."
-        before = {"says": old.verdict, "by": judged.who(old)} if old.basis != judged.BASIS else plain((old.extra or {}).get("rules"))
-        decision = replace(old, rev=old.rev + 1, occurrence=item.occurrence.ref, verdict=verdict, reason=reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE, actor=self.agent, decided_at=self.now, dependency_key=item.read, breakdown=(),
-                           evidence=tuple(e.ref for e in item.records if e.kind == "evidence"), citations=tuple(dict.fromkeys(x for m in marks if m for x in m["proof"])), extra={"rules": before, "change": "none", "differences": [f.id for f in found]}, decision_owner=None)
         for one in item.records:
             if one.kind == "evidence":
                 change.save(one)

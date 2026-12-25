@@ -17,7 +17,7 @@ from ..domain.wire import digest, plain
 from ..evidence.assess import PLACE, Assessment, Assessor, answer, decision_id
 from ..evidence import judged
 from ..evidence.links import DERIVED, PAIRED, SITE_PAGE, WITHDRAWN
-from ..evidence.points import key, points_of
+from ..evidence.points import granted, key, points_of, said_of, standing
 from ..evidence.view import View
 from ..extract.text import squash
 from ..project import Project
@@ -233,10 +233,11 @@ def _compared(store: Store, seen: Captures, spot: Spot, item: Assessment | None,
     if item is None or item.decision.method == WITHDRAWN:
         return "inspect", "The project no longer compares this page.", ""
     decision, verdict = item.decision, _verdict(item)
-    before, points = _points(map(store.get, spot.old.evidence)), _points(item.records)
+    right = granted(said := said_of(decision), spot.keys)  # A person spoke of this difference, whatever was said about the whole pages.
+    before, points = _points(map(store.get, spot.old.evidence)), {k: p for k, p in _points(item.records).items() if standing([p], said)}
     left = [p for k, p in points.items() if k in spot.keys or k not in before and any(_alike(p, before[x]) for x in spot.keys)]
     old, now = _shown(store, spot), _shown(store, spot, item)
-    if verdict in WRONG and (not spot.keys or decision.method in judged.SPOKEN or any(not p.open for p in left)):
+    if verdict in WRONG and (not spot.keys or decision.method in judged.SPOKEN and not right or any(not p.open for p in left)):
         own = f"file:{source} {path}"
         told = ". ".join(p.told.rstrip(".") for p in left if not p.open) if decision.method not in judged.SPOKEN else ""
         return ("wrong" if any(own in x and x[own] != old.get(s, {}).get(own) for s, x in now.items()) else "waits"), told or decision.reason, verdict
@@ -244,9 +245,9 @@ def _compared(store: Store, seen: Captures, spot: Spot, item: Assessment | None,
         return "review", ". ".join(p.told.rstrip(".") for p in left) or decision.reason, verdict
     if now == old:
         return "same", "Neither of the two pages changed. If the finding was wrong, use kazproof review withdraw.", verdict
-    if decision.method in judged.SPOKEN and person(decision.actor) in editors:
-        return "own", f"{decision.actor} made the correction and also decided that it is right.", verdict
-    if decision.method == judged.METHOD and verdict not in WRONG:  # An AI proves no correction. Whoever verifies it has to look.
+    if who := next((x for x in (*([decision.actor] if decision.method in judged.SPOKEN else []), *(said[k]["actor"] for k in spot.keys if k in said)) if person(x) in editors), None):
+        return "own", f"{who} made the correction and also decided that it is right.", verdict
+    if decision.method == judged.METHOD and verdict not in WRONG and not right:  # An AI proves no correction. Whoever verifies it has to look.
         return "inspect", f"Judged by AI: {decision.reason}", verdict
     return "right", "The page has other differences, but no longer this one." if verdict in WRONG else decision.reason, verdict
 

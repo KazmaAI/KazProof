@@ -32,8 +32,8 @@ _KEPT = re.compile(r"(\d{8}T\d{6}Z)-([0-9a-f]{12})\.toml")
 EFFECTS = {
     "repaired": "The file can be read again, so checks are possible again.",
     "words": "It compares pages in different languages again, with the new words.",
-    "sources": "It reads the sources as they are described now. Pages that do not belong to them any more no longer count, and new ones are read.",
-    "languages": "It looks at the languages again, so pages can be compared that were left out until now, and others no longer count.",
+    "sources": "It reads the sources as they are described now, also pages again whose language is another one now. Pages that do not belong to them any more no longer count, and new ones are read.",
+    "languages": "It reads the pages again whose language is another one now. Some can be compared then that were left out until now, and others no longer count.",
     "rules": "It decides by the new rules, so answers can change although no document did.",
     "moment": "It evaluates everything for another time, so other editions and permissions can count.",
     "age": "It judges the age of measured figures by the new limit.",
@@ -120,7 +120,10 @@ def pair(config: Path, *, permissions: Path | None = None, state_dir: Path | Non
     changes = pairs.edits_of(project, names, found)
     after = _changed(raw, json.dumps(changes)) if changes else raw
     now, would = pairs.told(project, names), pairs.told(seen(after), names)
-    result: dict[str, Any] = {"file": path.name, "digest": digest_bytes(raw), "project": project.project, "now": now, "found": {"translations": found.rows, "edits": changes, **would} if found.rows else None, "first": "" if found.rows or project.translations or len(project.languages) < 2 else pairs.better_first(project, names), "written": False}
+    result: dict[str, Any] = {"file": path.name, "digest": digest_bytes(raw), "project": project.project, "now": now, "found": {"translations": found.rows, "edits": changes, **would} if found.rows else None, "first": "", "orders": {}, "written": False}
+    if len(project.languages) > 1 and not project.apart:
+        orders, covers = pairs.orders(project, names), sum(x["paired"] for x in would["languages"])
+        result |= {"orders": orders, "first": best if (best := pairs.better(orders, project.languages[0])) and orders[best] > covers else ""}
     if edits is not None:
         whole = [*_steps(edits), *pairs.missing_locales(seen(_changed(raw, edits)), names)]
         tried = pairs.told(seen(_changed(raw, json.dumps(whole))), names)
@@ -138,7 +141,7 @@ def pair(config: Path, *, permissions: Path | None = None, state_dir: Path | Non
     if found.rows:
         lines += ["", "By their names these belong together" + (" too" if project.translations else ""), *pairs.lines_of(*_both(would)), "Compare them with each other with --take, or say with --none that they do not belong together"]
     if result["first"]:
-        lines.append(f"By their names they belong together if {result['first']} is the main language, because a page without a sign counts as {project.languages[0]} now. Put {result['first']} first in the languages of the project")
+        lines.append(f"{pairs.better_line(result['orders'], project.languages[0], result['first'])}. Change it with kazproof settings languages --main {result['first']}")
     lines += [f"Not every name was read in {x}" for x in now["more"]] + [f"The names in {x} are not known. Name the permission file with --permissions, or capture it first" for x in now["unknown"]]
     return Outcome("settings pairs", result, lines)
 

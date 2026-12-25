@@ -18,10 +18,14 @@ from ..extract.text import text_digest
 from ..project import Project, Source, load_project
 from ..sources.files import language_of
 from ..sources.manifest import UNKNOWN
+from ..sources.naming import Alone
+from ..sources.select import first
 from ..storage.store import Change, Clock, Store, system_clock
+from . import leads
 from .capture import current_view, pick, source_record
 from .following import by_page, followed
 from .outcome import Outcome, count
+from .waiting import each, go_on
 from .workspace import open_store
 
 PAGES = 100  # pages in one event, so an interrupted run repeats little
@@ -129,7 +133,7 @@ class PageWriter:
         return replace(new, lineage=lineage[-20:], extra=extra or None, disposition=old.disposition if "classified_by" in extra else new.disposition)
 
     def write(self, glossary: Glossary, language: str, key: str, former: str, *, assumed: bool = False) -> None:
-        """`assumed` is a language that the page only has because it is the first one of the project."""
+        """`assumed` is a language that the page only has because it is the first one of the project, or because of letters in its name that nothing confirms."""
         cover = self.store.find(r.make_id("coverage", METHOD_COVERAGE, self.view.source, former))
         ends = cover.extra.get("ends") if cover else None
         store, change, path = self.store, self.change, self.path
@@ -187,7 +191,7 @@ class PageWriter:
         if reason := other_script(page.reading, language, assumed=assumed):
             unread = (r.Gap(subject="page", reason="language", detail=reason), *unread)
         self.cover(language, key, "partial" if unread else "checked", counts, left_out, unread, document=page.info.document, supersedes=page.info.supersedes,
-                   edition=page.info.edition, state=page.info.state, scope=plain(page.info.scope), ends=ends)
+                   edition=page.info.edition, state=page.info.state, told=page.info.told, scope=plain(page.info.scope), ends=ends, leads=leads.of(document, path), empty=leads.empty(document))
 
     def cover(self, language: str | None, key: str, status: str, counts: Any = None, left_out: Any = (), unread: Any = (), **extra: Any) -> None:
         entry = self.view.entries[self.path]
@@ -224,11 +228,15 @@ def _found(item: r.Occurrence) -> bool:
     return item.status == "resolved" and item.locator.start_byte is not None
 
 
-def _assumed(source: Source | None, path: str) -> bool:
-    return source is not None and not language_of(source, path, "")
+def _assumed(source: Source | None, path: str, alone: Alone) -> bool:
+    """Whether nobody said the language of a page, or only letters in its name did that can mean something else."""
+    if source is None:
+        return False
+    tag = language_of(source, path, "")
+    return not tag or alone(path, tag, first(source.locales.get(tag, ()), path))
 
 
-def _pages(store: Store, view: View, version: list[Any], recorded: Mapping[str, list[r.Occurrence]], source: Source | None = None) -> tuple[list[tuple[str, str, str]], list[r.Coverage], int]:
+def _pages(store: Store, view: View, version: list[Any], recorded: Mapping[str, list[r.Occurrence]], source: Source | None, alone: Alone) -> tuple[list[tuple[str, str, str]], list[r.Coverage], int]:
     """Pages to read as path, former path and key, records of pages that are gone, and the number of unchanged pages.
 
     A page is also read again if a person recorded a statement on it or took one back.
@@ -246,7 +254,7 @@ def _pages(store: Store, view: View, version: list[Any], recorded: Mapping[str, 
     work, same = [], 0
     for path, entry in pages.items():
         places = sorted({(o.locator.start_byte, o.locator.end_byte, o.quote_digest or "") for o in recorded.get(path, ()) if _found(o)})
-        key = digest([entry.content, entry.language, entry.status, *version, *([[list(p) for p in places]] if places else []), *(["assumed"] if _assumed(source, path) else [])])
+        key = digest([entry.content, entry.language, entry.status, *version, *([[list(p) for p in places]] if places else []), *(["assumed"] if _assumed(source, path, alone) else [])])
         if path in known and known[path].extra["key"] == key:
             same += 1
         else:
@@ -257,8 +265,10 @@ def _pages(store: Store, view: View, version: list[Any], recorded: Mapping[str, 
 def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: str) -> Refresh:
     """Read new and changed pages of these sources, given as record IDs. A repeated call without a change writes nothing."""
     glossary, report = Glossary(project.terms), Refresh()
-    version = [VERSION, glossary.wire]
+    version = [VERSION, glossary.wire, leads.VERSION]
+    alone = Alone((p for s in project.sources if s.role in ROLES and (view := current_view(store, r.named_id("source", s.id))) is not None for p in view.entries), project.languages[0])
     for source in sources:
+        go_on()
         view = current_view(store, source)
         if view is None:
             report.gaps.append({"source": source.partition(":")[2], "subject": "*", "reason": "no_snapshot", "detail": "run kazproof snapshot first"})
@@ -266,10 +276,10 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
         configured = next((s for s in project.sources if s.id == source.partition(":")[2]), None)
         others = [o for o in store.placed(source, METHOD, *PAIRED) if o.method != "import" or store.get(o.claim).disposition != "unclassified"]  # Nobody compares a sentence of an earlier audit before somebody classified it. In place of the reading it would hide every difference.
         recorded = by_page(others)
-        work, gone, same = _pages(store, view, version, recorded, configured)
+        work, gone, same = _pages(store, view, version, recorded, configured, alone)
         if others and (work or gone):
             recorded = by_page(followed(store, others))
-            work, gone, same = _pages(store, view, version, recorded, configured)
+            work, gone, same = _pages(store, view, version, recorded, configured, alone)
         if same:
             report.pages["unchanged"] += same
         for start in range(0, max(len(work), 1), PAGES):
@@ -278,7 +288,7 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
             if not batch and not gone:
                 break
             with store.change("extract", actor=actor, reason=f"Read {len(batch)} pages of {source.partition(':')[2]}") as change:
-                for path, former, key in batch:
+                for path, former, key in each(batch, f"Reading the pages of {source.partition(':')[2]}", start, len(work)):
                     writer = PageWriter(store, change, view, path, report, recorded.get(path, ()))
                     language = view.entries[path].language or project.languages[0]
                     try:
@@ -287,7 +297,7 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
                         writer.cover(language, key, "inaccessible", unread=(r.Gap(subject="page", reason="unreadable", detail=str(error)),))
                         report.pages["unreadable"] += 1
                         continue
-                    writer.write(glossary, language, key, former, assumed=_assumed(configured, path))
+                    writer.write(glossary, language, key, former, assumed=_assumed(configured, path, alone))
                     report.pages["read"] += 1
                 if last:
                     for page in gone:

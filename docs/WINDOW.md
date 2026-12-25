@@ -107,10 +107,12 @@ Now you have a state on which two people agreed. When a document has changed, ch
 ### Go on with your own documents
 
 - Text, web pages, PDF, Word, Excel and PowerPoint files can be read. [What KazProof reads in them](FILES.md) says more.
-- Two languages. Tick both at **Languages of the documents**. KazProof knows the language by a folder such as `ar` or `Arabic`, or by a name such as `page.ar.docx`. The next step, **Documents in two languages**, shows which documents belong together by their names, how many have no counterpart, and some examples. Say whether that is right. Only after **Yes, compare each pair** each pair is compared, sentence by sentence. Without it a difference between two languages can stay unseen, and the page **Overview** says so. You can change the answer in **Settings** under **Documents in two languages**.
+- Old versions and drafts. If the name of a folder says that its documents are old or unfinished, such as `archive`, `Old versions` or `drafts`, the step **Documents that decide** asks what to do with it. Choose **Leave them out** if they do not count. Otherwise a rule of 2019 decides beside the one of today.
+- Two languages. Tick both at **Languages of the documents**. KazProof knows the language by a folder such as `ar` or `Arabic`, or by a name such as `page.ar.docx`. A document without such a sign is read in the main language. KazProof proposes the one with which most documents find their counterpart, and says why. The next step, **Documents in two languages**, shows which documents belong together by their names, how many have no counterpart, and some examples. Say whether that is right. Only after **Yes, compare each pair** each pair is compared, sentence by sentence. Without it a difference between two languages can stay unseen, and the page **Overview** says so. You can change the answer in **Settings** under **Documents in two languages**.
+- A document was read in the wrong language. The page **Overview** says so. Choose **Set the languages**, and then the right language beside each document. The next check reads it again.
 - Two languages in two folders. Add both folders, and say at **Language of each folder** which language each one holds. A folder with a name such as `Arabic` is chosen already.
 - Your own names for things. List them in **Settings** under **Words in several languages**. KazProof does not know them, and it finds more sentences that belong together with them.
-- The check stays incomplete. This is usual, and the page **Overview** names the reasons. One of them is **Statements without evidence**. No document that decides speaks of them, and nobody named evidence. So KazProof does not count them as right. Choose this line, open a statement and choose **Name the evidence**. Then choose the file and the place that shows it. The page says what the next check makes of it. Another line counts what you can settle at once, under **Agree with a document that decides**. Read the list, and choose **Confirm all of them** if both sides speak of the same thing.
+- The check stays incomplete. This is usual, and the page **Overview** names the reasons. One of them is **Statements without evidence**. No document that decides speaks of them, and nobody named evidence. So KazProof does not count them as right. Choose this line, open a statement and choose **Name the evidence**. Then choose the file and the place that shows it. The page says what the next check makes of it. Another line leads to **Seem to say the same**. Each entry there shows a statement and a sentence of a document that decides, with the numbers marked. KazProof can be wrong about them, so compare both. Choose **They differ** where they do not say the same, and then **Confirm these 25** below for the rest of the page. All at once can only be confirmed what has exactly the same words.
 - You want to approve although something is open. Choose **Approved provisionally**, a last day and a reason. The approval then says what was open.
 - Another day. Some rules begin or end on a date. KazProof judges for the day on which you made the project. On a later day, tick **Judge the documents for today** before you choose **Check now**.
 
@@ -134,9 +136,11 @@ An import takes over what another tool or person found in your documents earlier
 | You read | It means |
 | --- | --- |
 | **Still there** | The page still has the old sentence |
-| **Not on the page now** | The page has other words now. You see the most similar sentence of today. Whether that is a correction is for you to say, because KazProof only compares the words |
+| **Not on the page now** | The page has other words now. You see the most similar sentence about the same subject. If there is none, you see the only sentence that still has the old value, or what stands at the old line now. Whether that is a correction is for you to say, because KazProof only compares the words |
 | **The page is not there now** | The page was removed or has another name. If the same sentence stands in another document, you see where |
 | **Not known** | The page has the old words only in a longer sentence, for example with a new condition. You see that sentence. Or the page could not be read, or the import did not say which source holds it |
+
+If a document that decides speaks about the same place today, it stands there too. It can say the same as the old sentence. Then the earlier audit may have been wrong. KazProof closes no finding because of that.
 
 You find this list again on the page **Overview** and through **Old findings by their number** on the page **Review**. If you imported with the wrong sources, import the same audit again with the right ones. What you decided stays. [From an old audit to a release](BACKLOG.md) says more.
 
@@ -146,7 +150,7 @@ You find this list again on the page **Overview** and through **Old findings by 
 
 ### Overview
 
-**Overview** says what the last check found, what is new since the one before, and under **What was not read** what nobody knows. **Check now** reads all documents again. You can stop a check. What it stored is kept, and **Continue** goes on with it. A check changes no document. [How an answer is reached](AUDIT.md) explains the rules.
+**Overview** says what the last check found, what is new since the one before, and under **What was not read** what nobody knows. There you also find pictures, empty documents and files that a document links to and that are not there. **Check now** reads all documents again. You can stop a check. What it stored is kept, and **Continue** goes on with it. A check changes no document. [How an answer is reached](AUDIT.md) explains the rules.
 
 ### Documents
 
@@ -244,7 +248,7 @@ Some steps need a second person. Whoever wrote a correction can neither approve 
 | The page says that KazProof was ended | Start it again in the Start menu. What was stored is still there |
 | The page says that it belongs to an earlier start | Close it, and use the window that opened last |
 | No statement was found | Look whether the folders and the languages fit. A document in Arabic that is read as English gives no statements |
-| Documents were not read | Look at **What was not read** on the page **Overview**. The reason stands beside each file |
+| Documents were not read | Look at **What was not read** on the page **Overview**. The reason stands beside each file. If it is among the documents that decide, no page was compared with it, and the page says so |
 | A PDF file was not written | A font with the letters of the report is missing. Choose **Show the needed parts** and follow what stands there |
 | A folder was moved | Choose **Choose the folders** on the page **Projects** and show where it is now |
 | A step is closed to you | You wrote a part of the correction or froze the state. [Another person](#6-two-people-and-one-project) does this step |

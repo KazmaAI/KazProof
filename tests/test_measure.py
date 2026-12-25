@@ -19,7 +19,7 @@ class MeasureTests(unittest.TestCase):
         task = {"what": "report", "findings": 6, "format": "json", "language": "en"}
         found = measure.measure(task)
         self.assertEqual({k: found[k] for k in task}, task)
-        self.assertEqual(found["bytes"], sum(len(x.encode()) for x in WRITERS["json"](invented.report(6, sources=8), ("en",), ()).values()))
+        self.assertEqual(found["bytes"], sum(len(x) for x in WRITERS["json"](invented.report(6, sources=8), ("en",), ()).values()))
         self.assertTrue(0 <= found["seconds"] < 60 and 5 < found["megabytes"] < 1000, found)
 
     def test_every_format_is_measured(self):

@@ -15,14 +15,16 @@ from ..domain import records as r
 from ..domain.wire import utc_text
 from ..evidence import comparisons, judged
 from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs
-from ..evidence.points import key, points_of
+from ..evidence.points import key, points_of, written
 from ..evidence.view import View
 from ..report import view as v
 from ..review import causes
 from ..storage.store import Store
-from . import comparing, extracting, findings, present, surface
+from . import comparing, extracting, findings, listing, present, surface
 from .auditing import examined, exemption, never_read, reach, standing, stands, unfound
 from .capture import UNREAD, manifest_of, read_at, too_old, unread, view_of
+from .reader import quick
+from .waiting import each, go_on
 
 
 @dataclass(frozen=True)
@@ -67,11 +69,12 @@ def _spot(source: str, path: str, where: r.Locator | None = None) -> v.Spot:
     return v.Spot(source=source, path=where.path or path, start_line=where.line, end_line=where.end_line if where.line else None, pointer=where.pointer, page=where.page, heading=where.heading)
 
 
+MAKING = "Putting the report together"
 LOST = {present.CHANGED: "The page does not have this sentence now.", present.GONE: "The page is not in the source now.", present.UNREAD: "Nobody can tell whether this sentence still stands on its page."}
 
 
 def _now(found: present.Now) -> v.Today:
-    return v.Today(became=found.became, text=found.text, near=found.near, line=found.line)
+    return v.Today(became=found.became, text=found.text, near=found.near, line=found.line, corrected=found.corrected, valued=found.valued)
 
 
 def _name(source: str) -> str:
@@ -80,7 +83,7 @@ def _name(source: str) -> str:
 
 class Projection:
     def __init__(self, frame: Frame, since: Frame | None = None):
-        self.frame, self.since, self.store = frame, since, frame.store
+        self.frame, self.since, self.store = frame, since, quick(frame.store)
         self.sources = {s.id: s for s in self.store.heads("source")}
         self.claims = {c.id: c for c in self.store.heads("claim")}
         self.occurrences = {o.id: o for o in self.store.heads("occurrence")}
@@ -143,14 +146,15 @@ class Projection:
 
     # Rows ------------------------------------------------------------------------------------------------------
 
-    def source_rows(self, used: Iterable[str]) -> Iterator[v.Source]:
+    def source_rows(self, used: Iterable[str], unread: Collection[str] = ()) -> Iterator[v.Source]:
+        """`unread` are sources with a document that nobody could read, or not all of it. Every file of them was captured, and that is not the same."""
         chosen: Mapping[str, str | None] = self.frame.basis["snapshots"]
         for name in sorted({*chosen, *used}):
             source = self.sources[r.named_id("source", name)]
             snapshot = self.store.get(ident) if (ident := chosen.get(name)) else None
             yield v.Source(name=name, role=source.role, kind=source.connector, owner=source.owner, approval=source.approval, languages=source.languages, scope=source.scope, readers=source.readers,
                            revision=snapshot.revision if snapshot else None, snapshot=snapshot.id if snapshot else None, captured_at=read_at(self.store, snapshot) if snapshot else None,
-                           completeness=snapshot.completeness if snapshot else "missing", files=len(manifest_of(self.store, snapshot).entries) if snapshot else 0)
+                           completeness="missing" if snapshot is None else "partial" if snapshot.completeness == "complete" and name in unread else snapshot.completeness, files=len(manifest_of(self.store, snapshot).entries) if snapshot else 0)
 
     @cached_property
     def state(self) -> dict[str, Any]:
@@ -214,7 +218,7 @@ class Projection:
                 observed = self.proof(ref).observed
                 for point in points_of(observed) if isinstance(observed, Mapping) and "points" in observed else ():
                     if key(point)[:16] in keys:
-                        yield v.Difference(place=r.split_ref(decision.occurrence)[0], kind=point.kind, severity=point.severity, told=point.told, written=point.text, shown=point.shown, line=point.line or None,
+                        yield v.Difference(place=r.split_ref(decision.occurrence)[0], kind=point.kind, severity=point.severity, told=point.told, written=written(point), shown=point.shown, line=point.line or None,
                                            shown_line=point.shown_line or None, view=point.view)
 
     def finding_row(self, item: r.Finding, before: Mapping[str, str] | None) -> v.Finding:
@@ -295,7 +299,7 @@ class Projection:
 
     def _statements(self) -> Iterator[v.Open]:
         ruling, beside = {s.id for s in self.sources.values() if s.role == "obligation"}, comparing.beside(self.store)
-        for item in self.occurrences.values():
+        for item in each([*self.occurrences.values()], MAKING):
             state, claim = self.standings[item.id], self.claims[r.split_ref(item.claim)[0]]
             if state == "removed" or item.method in PAIRED:
                 continue
@@ -325,7 +329,7 @@ class Projection:
                                  rests_on=tuple(sorted({_name(selector.source), *(_name(o.source) for o in places)})), detail=item.status)
 
     def _documents(self) -> Iterator[v.Open]:
-        for item in comparing.work(self.store):
+        for item in each(comparing.work(self.store), MAKING):
             sides = [self.occurrences[i] for i in (item.other, item.governing, item.also) if i]
             told = "; ".join(f"{d.aspect}: {d.governing or '-'} / {d.other or '-'}" for d in item.differences)
             yield v.Open(kind="comparison", id=item.id, spot=_spot(_name(sides[0].source), sides[0].path, sides[0].locator), text=self.claims[r.split_ref(sides[0].claim)[0]].text,
@@ -368,8 +372,21 @@ class Projection:
         for name in never_read(self.store, captured) or captured:
             yield v.Open(kind="unread", id=f"source:{name} statements", spot=v.Spot(source=name, path=""), text=name, reason="No statement of this source is known, so nothing was examined.", rests_on=(name,), detail="never_read")
 
+    def _unseen(self) -> Iterator[v.Open]:
+        """Pictures, empty documents and files that a page leads to in vain, and what is lost with a document that decides and that nobody read. The check is complete with them, and whoever reads the report has to know it."""
+        views = {name: view_of(self.store, self.store.get(ident)) for name, ident in self.frame.basis["snapshots"].items() if ident is not None}
+        deciding = {name for rule in self.frame.basis.get("rules") or () for name in rule.get("authority", ())}
+        for item in listing.unseen(self.store, views, deciding):
+            spot = v.Spot(source=item.source, path=item.path)
+            shown = ", ".join(item.pages[:3]) + (f" and {len(item.pages) - 3} more" if len(item.pages) > 3 else "")
+            told = {"picture": f"It is a picture and stands on {shown}. Nobody read what is in it." if shown else "It is a picture. Nobody read what is in it.", "missing": f"It is linked on {shown}, and it is not there.", "empty": "Nothing stands in it."}.get(item.state)
+            if told:
+                yield v.Open(kind="unseen", id=f"file:{item.source} {item.path}", spot=spot, text="", reason=told, rests_on=(item.source,), detail=item.state)
+            if lost := listing.unheard({"decides": item.decides, "state": item.state}):
+                yield v.Open(kind="unseen", id=f"file:{item.source} {item.path} decides", spot=spot, text="", reason=f"{lost}.", rests_on=(item.source,), detail="decides")
+
     def open_rows(self) -> list[v.Open]:
-        rows = [*self._reviews(), *self._answers(), *self._statements(), *self._evidence(), *self._documents(), *self._surface(), *self._captures(), *self._unexamined()]
+        rows = [*self._reviews(), *self._answers(), *self._statements(), *self._evidence(), *self._documents(), *self._surface(), *self._captures(), *self._unexamined(), *self._unseen()]
         return sorted(rows, key=lambda x: (v.OPEN_KINDS.index(x.kind), x.spot.source, x.spot.path, x.spot.start_line or 0, x.id, x.question or ""))
 
     # The whole ---------------------------------------------------------------------------------------------------
@@ -379,18 +396,19 @@ class Projection:
         if self.since is not None:
             known = {f.id: f.status for f in self.since.store.heads("finding")}
             verdicts = {d.id: d.verdict for d in decisions(self.since.store)}
-        findings = [self.finding_row(f, known) for f in self.store.heads("finding")]
+        findings = [self.finding_row(f, known) for f in each([*self.store.heads("finding")], MAKING)]
         needed = self.current | {a for f in findings for a in f.answers}
-        answers = [self.answer_row(self.decisions[i], verdicts or {}) for i in sorted(needed)]
+        answers = [self.answer_row(self.decisions[i], verdicts or {}) for i in each(sorted(needed), MAKING)]
         shown = {a.place for a in answers} | {i for i, stands in self.standings.items() if stands != "removed"}
-        places = sorted((self.place_row(self.occurrences[i]) for i in shown), key=lambda p: (p.spot.source, p.spot.path, p.spot.start_line or 0, p.id))
+        places = sorted((self.place_row(self.occurrences[i]) for i in each([*shown], MAKING)), key=lambda p: (p.spot.source, p.spot.path, p.spot.start_line or 0, p.id))
         proofs_ = [self.proof_row(self.proof(ref)) for ref in sorted({e for a in answers for e in a.evidence})]
+        go_on()
         opened = self.open_rows()
         rests = {f.id: f.rests_on for f in findings}
         before = {c.id: c.status for c in self.since.store.heads("cause")} if self.since else None
         grouped = tuple(self.cause_row(c, rests, before, shown) for c in self.store.heads("cause"))
         used = {x.spot.source for table in (places, proofs_, opened) for x in table}
-        sources = tuple(self.source_rows(used))
+        sources = tuple(self.source_rows(used, {x.spot.source for x in opened if x.kind == "unread"}))
         came = reach(self.state, "partial" if any(x.kind == "gap" for x in opened) else "complete")
         first = v.Report(project=self.store.project, engine=self.frame.engine, release=__version__, moment=self.frame.basis["moment"], complete=came != "partial", waiting=came == "waiting", baseline=self.frame.state,
                          since=self.since.state if self.since else None, selection={}, left_out={}, sources=sources, judge=bool(self.frame.basis.get("judge")),
@@ -403,9 +421,9 @@ def _since(before: str | None, now: str) -> str | None:
     """What happened to a finding after the earlier state. Nothing if it is still as open as it was."""
     waiting = "awaiting_verification"
     if before is None:
-        return "new" if now not in (*r.CLOSED, waiting) else "passed"
-    if before in (*r.CLOSED, waiting) and now not in (*r.CLOSED, waiting):
+        return "new" if now not in (*r.IDLE, waiting) else "passed"
+    if before in (*r.IDLE, waiting) and now not in (*r.IDLE, waiting):
         return "reopened"
-    if now == before or now not in (*r.CLOSED, waiting):
+    if now == before or now not in (*r.IDLE, waiting) or now == "uncompared":  # Nobody settled that one.
         return None
     return "corrected" if now == waiting else now
