@@ -116,7 +116,7 @@ class LeftoverTests(ProjectCase):
 
     def test_without_the_file_of_its_maker_only_time_tells(self):
         """Work of an earlier release, or of another computer on the same drive."""
-        for name in ("work/.kazproof/blobs/ab/.tmp-abcd1234", "work/.kazproof/.tmp-abcd1234", "work/.kazproof-tmp-0123abcd-abcd1234", "work/.kazproof-backup-abcd1234/blobs/x", "work/.kazproof-init-0123abcd-abcd1234/blobs/x", "temporary/kazproof-change-abcd1234/x",
+        for name in ("home/.tmp-abcd1234", "work/.kazproof/blobs/ab/.tmp-abcd1234", "work/.kazproof/.tmp-abcd1234", "work/.kazproof-tmp-0123abcd-abcd1234", "work/.kazproof-backup-abcd1234/blobs/x", "work/.kazproof-init-0123abcd-abcd1234/blobs/x", "temporary/kazproof-change-abcd1234/x",
                      "temporary/kazproof-window-abcd1234/x", "temporary/kazproof-setup-abcd1234/x"):
             path = self.write(name, "half")
             top = path if "tmp-" in name else next(p for p in path.parents if "abcd1234" in p.name)

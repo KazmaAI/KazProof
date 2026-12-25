@@ -204,7 +204,7 @@ class Home:
 
     def clear_up(self) -> int:
         """Remove what a program that was killed left behind, wherever this person works with KazProof. What somebody can still be at work on stays."""
-        removed = leftover.clear_temporary() + leftover.clear(self.place) + leftover.clear(self.place / PERMISSIONS)
+        removed = leftover.clear_temporary() + leftover.clear(self.place, ours=True) + leftover.clear(self.place / PERMISSIONS, ours=True)
         places = {Path(x["folder"]).parent for x in self.saved().values()}
         for text in self.data["projects"]:
             try:

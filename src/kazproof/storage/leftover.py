@@ -181,9 +181,9 @@ def _first(place: Path) -> bool:
     return True
 
 
-def clear(place: Path, *, once: bool = False) -> int:
-    """Remove from a folder what a killed program left in it. Everything else in it stays, and what lies deeper is not looked at."""
-    return _clear(place) if not once or _first(place) else 0
+def clear(place: Path, *, once: bool = False, ours: bool = False) -> int:
+    """Remove from a folder what a killed program left in it. Everything else in it stays, and what lies deeper is not looked at. In a folder that is `ours` alone, the names of earlier releases count as well."""
+    return _clear(place, former=ours) if not once or _first(place) else 0
 
 
 def clear_state(root: Path, *, once: bool = False) -> int:
