@@ -402,7 +402,11 @@ class Passage:
     def gratis(self) -> bool:
         """Whether something has no price."""
         pattern = _FREE.get(self._short)
-        return pattern is not None and pattern.search(folded(self.main)[0]) is not None
+        return pattern is not None and pattern.search(folded(self.text)[0]) is not None
+
+    def priced(self, phrase: str) -> bool:
+        """Whether a condition such as `without a fee` only says that something has no price."""
+        return self.gratis and _FREE[self._short].search(folded(phrase)[0]) is not None
 
     @cached_property
     def lacking(self) -> bool:
@@ -617,13 +621,17 @@ class Index:
     def named(self) -> Mapping[str, frozenset[str]]:
         """Words that are a name here and a common word elsewhere, such as a plan called `Start`, with their stems. The name stands alone in a table and has its capital letter inside of a sentence."""
         labels = {key(x): concepts(x, p.tag)[0] for p in self.passages if p.form == "cell" and language(p.tag).capital for x in p.context[-2:-1] if _TOKEN.fullmatch(x) and x[:1].isupper()}
-        told: Counter[str] = Counter()
-        for passage in self._everything if labels else ():
-            if passage.form not in ("cell", "heading", "title") and language(passage.tag).capital:
-                for word in _TOKEN.findall(passage.said)[1:]:
-                    if (plain := key(word)) in labels:
-                        told[plain] += 1 if word[:1].isupper() else -1
-        return {w: stems for w, stems in labels.items() if told[w] > 0}
+        result = {}
+        for passages in (self.passages, self._everything) if labels else ():  # What decides knows its own names best.
+            told: Counter[str] = Counter()
+            for passage in passages:
+                if passage.form not in ("cell", "heading", "title") and language(passage.tag).capital:
+                    for word in _TOKEN.findall(passage.said)[1:]:
+                        if (plain := key(word)) in labels:
+                            told[plain] += 1 if word[:1].isupper() else -1
+            result |= {w: labels[w] for w, n in told.items() if n > 0}
+            labels = {w: x for w, x in labels.items() if w not in told}
+        return result
 
     def _misnamed(self, rule: Passage, passage: Passage) -> bool:
         """Whether a sentence has the name in the table only as a common word, as in `it has not started`."""

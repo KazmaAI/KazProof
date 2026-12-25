@@ -361,6 +361,8 @@ def _provided(governing: Passage, other: Passage) -> list[tuple[str, Difference]
     result = []
     for one, far, omitted in ((governing, other, True), (other, governing, False)):
         for link in (x for items in one.links.values() for x in items if x.name in ("with", "without")):
+            if one.priced(link.text) and far.gratis:
+                continue
             if (words := _phrase(unvalued(link.text, one.tag), one.tag)) and words.isdisjoint(far.words.keys() | far.around) and one.tag == far.tag:
                 result.append(("qualifier", Difference("condition", link.text if omitted else "", "" if omitted else link.text)))
     return result
@@ -396,6 +398,8 @@ def _phrases(aspect: str, governing: Passage, other: Passage) -> list[tuple[str,
         everything = _phrase(" ".join([far.text, *far.context, *far.conditions, *far.exceptions]), far.tag) | {t for t in far.words if t.startswith("term:")}
         dims = {v.casefold() for values in far.scope.dims.values() for v in values}
         for phrase in own:
+            if one.priced(phrase) and far.gratis:
+                continue
             words = _phrase(unvalued(phrase, one.tag), one.tag) or _phrase(phrase, one.tag)  # The values are compared on their own, so `2 mm` and `0.2 cm` are no difference.
             named = {x.head for items in one.links.values() for x in items if x.name in DENYING and x.text in squash(phrase)} if one.tag == far.tag else set()
             if one.tag != far.tag:  # A word that nobody translated shows no difference. The whole pair is doubted for it.
@@ -516,8 +520,10 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
         mine, theirs = mine - ENDING - LASTING, theirs - ENDING - LASTING
     if not mine & (governing.home | governing.proper):  # `At the northern station, parking is free` on the page of this station, and a rule for all of them.
         theirs -= other.home
-    if governing.form != "cell" and (plans := _offers(other)) and not _offers(governing):  # What holds for everybody holds for one plan.
-        theirs -= {*plans, *_phrase(" ".join(plans.values()), other.tag)}
+    if governing.form != "cell" and _offers(other) and not _offers(governing):  # What holds for everybody holds for one plan.
+        theirs -= {*_offers(other), *_phrase(" ".join(_offers(other).values()), other.tag)}
+    elif plans := _offers(other):  # `The Team plan` is the row `Team`.
+        theirs -= _phrase(" ".join(plans.values()), other.tag) - plans.keys() if plans.keys() <= governing.words.keys() | governing.around else set()
     kinds = {state for state, _ in found}
     measured = {measure(f) for f in governing.values if f.unit} & {measure(f) for f in other.values if f.unit}
     counted = all(d.aspect in ("value", "rate") for state, d in found if state == "conflict")
@@ -559,7 +565,7 @@ def _same_thing(governing: Passage, other: Passage, beyond: Iterable[str]) -> bo
     """Whether both name the same thing, and the page nothing else. `We keep each of them for 35 days` names none, whatever its heading is about, and `the pharmacy across the street` is no part of the clinic."""
     if other.named & frozenset(beyond) or other.refers:
         return False
-    return bool((other.named | other.around) & (governing.named | governing.around))
+    return bool((other.named | other.around) & (governing.named | governing.around) or _days(other) & _days(governing))
 
 
 def _short_of(governing: Passage, other: Passage) -> bool:
@@ -571,7 +577,7 @@ def _bare(passage: Passage) -> bool:
     """A heading, or a few words that say nothing about their subject. Nothing can agree with them."""
     if passage.form in ("heading", "title"):
         return True
-    if passage.values or passage.amounts or passage.denied:
+    if passage.values or passage.amounts or passage.denied or rhythms(passage.text, passage.tag) or _days(passage) or passage.form != "cell" and passage.text.rstrip().endswith((".", "!", "؟")):
         return False
     if passage.form == "cell":
         return passage.context[-1:] == (passage.said,) or not passage.said

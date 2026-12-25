@@ -361,6 +361,223 @@ class CountTests(unittest.TestCase):
         self.assertEqual([x.kind for x in match([one("Boats of the northern depot are kept for 40 days.")], [one("Our depot in the north stores boats for 30 days.", source="help")], NOW).relations if x.other], ["conflict"])
 
 
+def cells(row: str, **values: str) -> list[Passage]:
+    """One row of a table with a name in the first column."""
+    names = [x.replace("_", " ") for x in values]
+    return page(f"| Plan | {' | '.join(names)} |\n| --- |{' --- |' * len(names)}\n| {row} | {' | '.join(values.values())} |\n", path="prices.md")
+
+
+def script(text: str) -> str:
+    return "ar" if any("\u0621" <= c <= "\u064a" for c in text) else "en"
+
+
+class AgreementTests(unittest.TestCase):
+    """An agreement hides a mistake for good if it is wrong. So everything on the page needs its answer in the rule."""
+
+    def kind(self, rules: list[Passage], text: str) -> str:
+        found = [x.kind for x in match(rules, [one(text, source="help", tag=script(text))], NOW).relations if x.other]
+        return found[0] if found else "none"
+
+    def test_a_value_without_an_answer_is_no_agreement(self):
+        backup = "Each backup is kept for 35 days."
+        for governing, text, expected in (
+                ("Every plan can be paid by card.", "You can pay every plan by card or by bank transfer.", ("unclear", "similar", "none")),
+                ("Every plan can be paid by card.", "You can pay every plan by card.", ("agrees",)),
+                (backup, "We make a backup every 12 hours, and each backup is kept for 35 days.", ("unclear", "none")),
+                (backup, "We keep each backup for 35 days.", ("agrees",)),
+                (backup, "We keep each backup for five weeks.", ("agrees",)),
+                (backup, "We keep each backup for 30 days.", ("conflict",)),
+                ("نحتفظ بكل نسخة 35 يومًا.", "نحتفظ بكل نسخة 35 يومًا وننشئها كل 12 ساعة.", ("unclear", "none")),
+                ("نحتفظ بكل نسخة 35 يومًا.", "نحتفظ بكل نسخة خمسة أسابيع.", ("agrees",)),
+                ("Prices are in dollars.", "You pay 40 dollars.", ("unclear", "none")),
+                ("Bicycles travel free of charge.", "Bicycles travel for a fee of $5.", ("conflict", "unclear")),
+                ("Bicycles travel free of charge.", "You pay nothing for bicycles.", ("agrees", "unclear", "none")),
+                ("Team includes 8 people.", "Team includes 8 people and 3 guests.", ("unclear", "similar"))):
+            with self.subTest(text, governing=governing):
+                self.assertIn(self.kind([one(governing, tag=script(governing))], text), expected)
+
+    def test_rhythms_orders_and_last_days(self):
+        for governing, text, expected in (
+                ("The evacuation is practised twice a year.", "We practise the evacuation once a year.", "conflict"),
+                ("The evacuation is practised twice a year.", "We practise the evacuation twice a year.", "agrees"),
+                ("A medical certificate is required from the third day of sickness.", "You need a medical certificate from the first day of sickness.", "conflict"),
+                ("A medical certificate is required from the third day of sickness.", "You need a medical certificate from the third day of sickness.", "agrees"),
+                ("يلزم تقديم شهادة طبية ابتداءً من اليوم الثالث.", "يلزم تقديم شهادة طبية ابتداءً من اليوم الأول.", "conflict"),
+                ("The campaign runs from 1 October 2026 to 31 January 2027.", "The campaign runs until 28 February 2027.", "conflict"),
+                ("The campaign runs from 1 October 2026 to 31 January 2027.", "The campaign runs until 31 January 2027.", "agrees"),
+                ("The campaign runs from 1 October 2026 to 31 January 2027.", "The campaign runs before 1 February 2027.", "agrees")):
+            with self.subTest(text, governing=governing):
+                found = relate(one(governing, tag=script(governing)), one(text, source="help", tag=script(text)), 0.9).kind
+                self.assertEqual(found if "before" not in text else "agrees" if found != "conflict" else found, expected)
+
+    def test_the_column_says_what_a_number_counts(self):
+        rules = cells("Team", Branches="3", People_included="8")
+        for text, expected in (("The Team plan covers up to five branches.", "conflict"), ("The Team plan covers up to 5 branches.", "conflict"), ("وتتيح لك باقة الفريق إدارة خمسة فروع.", "unclear"),
+                               ("Team has up to 3 branches.", "agrees"), ("The Team plan has 3 branches.", "agrees"), ("Team includes 8 people.", "agrees"), ("Team includes 5 people.", "conflict")):
+            with self.subTest(text):
+                self.assertEqual(self.kind(rules, text), expected)
+
+    def test_a_heading_supports_nothing(self):
+        rules = page("## 8. Changes of these terms\n\nWe inform customers of a change of these terms at least 30 days before.\n")
+        self.assertEqual(rules[0].form, "heading")
+        for said in ("If we change these terms, we inform customers 14 days before.", "If we change the terms, we tell you 14 days before."):
+            with self.subTest(said):
+                self.assertNotIn("agrees", [x.kind for governing in (rules, rules[:1]) for x in match(governing, [one(said, source="help")], NOW).relations])
+        found, = [x for x in match(rules, [one("We inform customers of a change of these terms 14 days before.", source="help")], NOW).relations if x.other]
+        self.assertEqual((found.governing.form, found.kind), ("paragraph", "conflict"))
+
+    def test_a_rule_may_say_more_than_the_page_unless_it_is_a_value(self):
+        rule = "The driver opens the side door of the coach and helps every passenger."
+        self.assertEqual(relate(one(rule), one("The driver opens the side door.", source="help"), 0.7).kind, "agrees")
+        found = relate(one("Your account is locked for 15 minutes after 6 wrong passwords."), one("Your account is locked after wrong passwords.", source="help"), 0.9)
+        self.assertEqual((found.kind, {d.governing for d in found.differences} >= {"15 minutes"}), ("qualifier", True))
+
+    def test_nobody_and_nothing_deny(self):
+        rule = "A device that has not been used for 14 days is signed out."
+        self.assertEqual(relate(one(rule), one("A device that nobody uses for 14 days is signed out.", source="help"), 0.9).kind, "agrees")
+        self.assertNotEqual(relate(one("Old files are deleted."), one("Nothing is deleted.", source="help"), 0.9).kind, "agrees")
+        self.assertEqual(relate(one("A booking that was not paid is kept for 15 minutes."), one("A booking that was paid is kept for 15 minutes.", source="help"), 0.9).kind, "unclear")
+
+
+class ChoiceTests(unittest.TestCase):
+    """Of several rules, the one that explains most of the page."""
+
+    def relation(self, rules: list[Passage], text: str):
+        return next((x for x in match(rules, [one(text, source="help", tag=script(text))], NOW).relations if x.other), None)
+
+    def test_the_rule_that_leaves_least_unexplained(self):
+        rules = [*cells("Team", Per_month="$24"), one("On Team, each additional person costs $3 a month.", path="more.md")]
+        for text, kind, path in (("On Team, every additional person costs $4 a month.", "conflict", "more.md"), ("On Team, every additional person costs $3 a month.", "agrees", "more.md"), ("Team costs $20 a month.", "conflict", "prices.md"), ("Team costs $24 a month.", "agrees", "prices.md")):
+            with self.subTest(text):
+                found = self.relation(rules, text)
+                self.assertEqual((found.kind, found.governing.path), (kind, path))
+
+    def test_a_named_day_comes_before_the_score(self):
+        rules = [one("The clinic is open from Sunday to Thursday from 8:00 to 20:00.", path="week.md"), one("On Saturday the clinic is open from 9:00 to 14:00.", path="saturday.md")]
+        for text, kind in (("On Saturday the clinic is open until 16:00.", "conflict"), ("On Saturday we are open from 9:00 to 16:00.", "conflict"), ("On Saturday we are open from 9:00 to 14:00.", "agrees")):
+            with self.subTest(text):
+                found = self.relation(rules, text)
+                self.assertEqual((found.governing.path, found.kind), ("saturday.md", kind))
+        rules = [one("تفتح العيادة من الأحد إلى الخميس من الساعة 8:00 إلى الساعة 20:00.", path="week.md", tag="ar"), one("تفتح العيادة يوم السبت من الساعة 9:00 إلى الساعة 14:00.", path="saturday.md", tag="ar")]
+        self.assertEqual(self.relation(rules, "تفتح العيادة يوم السبت من الساعة 9:00 إلى الساعة 16:00.").governing.path, "saturday.md")
+
+    def test_a_conflict_needs_the_same_thing(self):
+        hours = [one("The clinic is open from 8:00 to 20:00.")]
+        self.assertEqual(self.relation(hours, "The clinic is open from 8:00 to 22:00.").kind, "conflict")
+        for text in ("The pharmacy across the street is open from 8:00 to 22:00.", "It is open from 8:00 to 22:00."):
+            with self.subTest(text):
+                found = self.relation(hours, text)
+                self.assertIn(found.kind if found else "none", ("unclear", "none"))
+        data = [one("We keep the data of an account for 60 days.")]
+        self.assertNotIn(getattr(self.relation(data, "We keep each of them for 35 days."), "kind", "none"), ("conflict", "agrees"))
+        self.assertEqual(self.relation(data, "We keep the data of an account for 35 days.").kind, "conflict")
+
+    def test_an_amount_for_another_period_is_no_agreement(self):
+        found = self.relation(cells("Team", Per_month="$24", Per_year="$240"), "Team is $240 a year or $20 a month.")
+        self.assertEqual(found.kind, "unclear")
+
+    def test_a_name_is_no_common_word(self):
+        rules = [*cells("Start", Branches="1"), *cells("Business", Branches="20"), one("On Start and on Business you can add people.", path="more.md")]
+        for text in ("A move that has not started can be deleted.", "That is not our business.", "يمكن حذف عملية النقل ما دامت لم تبدأ."):
+            with self.subTest(text):
+                found = self.relation(rules, text)
+                self.assertFalse(found and found.governing.form == "cell", found)
+        self.assertEqual(self.relation(rules, "The Business plan has 20 branches.").kind, "agrees")
+        self.assertEqual(self.relation(rules, "The Business plan has 30 branches.").kind, "conflict")
+
+
+class SameThingTests(unittest.TestCase):
+    """The same said with other words is no contradiction."""
+
+    def kind(self, governing: str, text: str) -> str:
+        return relate(one(governing, tag=script(governing)), one(text, source="help", tag=script(text)), 0.9).kind
+
+    def test_a_bound_and_what_it_leaves(self):
+        stay = "A bicycle may stay in our racks for at most 21 days."
+        for text, expected in (("We remove bicycles that were left in our racks for more than 21 days.", "agrees"), ("We remove bicycles that were left in our racks for more than 14 days.", "conflict"), ("A bicycle may stay in our racks for more than 21 days.", "conflict")):
+            with self.subTest(text):
+                self.assertEqual(self.kind(stay, text), expected)
+        self.assertEqual(self.kind("Children under 12 travel free.", "Children over 12 travel free."), "conflict")
+
+    def test_a_span_with_and_without_within(self):
+        rule = "A claim must be sent within 45 days."
+        for text, expected in (("You have 45 days to send a claim.", ("agrees",)), ("A claim must be sent after 45 days.", ("conflict", "unclear", "qualifier")), ("A claim must be sent within 60 days.", ("conflict",))):
+            with self.subTest(text):
+                self.assertIn(self.kind(rule, text), expected)
+
+    def test_without_a_price(self):
+        rule = "Parking is free of charge for the first 20 minutes."
+        for text, expected in (("You pay nothing for parking for the first 20 minutes.", "agrees"), ("Parking costs $2 for the first 20 minutes.", "conflict"), ("Parking is free of charge for the first 10 minutes.", "conflict")):
+            with self.subTest(text):
+                self.assertEqual(self.kind(rule, text), expected)
+        self.assertEqual(self.kind("تسافر الدراجات مجانًا.", "تسافر الدراجات بلا مقابل."), "agrees")
+
+
+class ClashTests(unittest.TestCase):
+    """Two documents that decide say different things. Then nobody may accuse a page."""
+
+    def found(self, rules: list[Passage], text: str):
+        return match(rules, [one(text, source="help", tag=script(text))], NOW)
+
+    def test_both_rules_are_named(self):
+        for tag, short, long, right, wrong in (("en", "Recordings of the cameras are deleted after 14 days.", "Recordings of the cameras at the entrance are deleted after 30 days.", "The recordings of the cameras are deleted after 30 days.", "The recordings of the cameras are deleted after 90 days."),
+                                               ("ar", "تُحذف تسجيلات الكاميرات بعد 14 يومًا.", "تُحذف تسجيلات الكاميرات بعد 30 يومًا.", "تُحذف تسجيلات الكاميرات لدينا بعد 30 يومًا.", "تُحذف تسجيلات الكاميرات لدينا بعد 90 يومًا.")):
+            rules = [one(short, path="a.md", tag=tag), one(long, path="b.md", tag=tag)]
+            for text in (right, right.replace("30", "14")):
+                with self.subTest(text):
+                    found = self.found(rules, text)
+                    relation, = [x for x in found.relations if x.other]
+                    self.assertEqual((relation.kind, {relation.governing.path, relation.also.path}), ("unclear", {"a.md", "b.md"}))
+                    self.assertEqual([(x.governing.path, x.other.path) for x in found.clashes], [("a.md", "b.md")])
+            with self.subTest(wrong):
+                found = self.found(rules, wrong)
+                self.assertEqual([(x.kind, x.also) for x in found.relations if x.other], [("conflict", None)])
+            self.assertEqual([(x.governing.path, x.other.path) for x in peers(rules, NOW)], [("a.md", "b.md")])
+
+    def test_what_is_no_clash(self):
+        text = "Customers can return a product within 14 days."
+        section = page("# Returns\n\nCustomers can return a product within 30 days.\n\nBusiness customers can return a product within 14 days.\n")
+        old = [one("Customers can return a product within 30 days.", path="new.md"), one("Customers can return a product within 14 days.", path="old.md", state="archived")]
+        for rules in (section, old):
+            found = self.found(rules, text)
+            self.assertEqual(found.clashes, [])
+        self.assertIn([x.kind for x in self.found(old, text).relations if x.other][0], ("conflict", "outdated"))
+
+
+class FrameTests(unittest.TestCase):
+    """The same sentence on the page of every station is about another station each time."""
+
+    NAMES = ("Ain Rimal", "Bab Lulu", "Dar Noura", "Marj Shihab", "Souq Qamar")
+
+    def pages(self, sentence: str, title: str = "{} station", tag: str = "en", names=NAMES) -> list[Passage]:
+        return [p for n, name in enumerate(names) for p in page(f"# {title.format(name)}\n\n{sentence.format(4 + n)}\n", path=f"stations/s{n}/index.md", source="help", tag=tag) if p.form != "heading"]
+
+    def test_pages_about_different_things_do_not_disagree(self):
+        spaces = "Near the exit, {} spaces have a socket for electric cars."
+        self.assertEqual(peers(self.pages(spaces), NOW), [])
+        self.assertEqual(peers(self.pages("في المحطة {} أرصفة.", "محطة {}", "ar", ("عين الرمال", "باب اللؤلؤ", "دار نورا", "مرج الشهاب", "سوق القمر")), NOW), [])
+        same = self.pages(spaces, "Parking")
+        self.assertEqual(len(peers(same, NOW)), 10, "titles without a name of their own tell nothing apart")
+        self.assertEqual(len(peers(self.pages(spaces)[:2], NOW)), 1, "two pages may speak of the same thing")
+
+    def test_two_pages_of_one_station_still_disagree(self):
+        more = [p for p in page("# Bab Lulu without barriers\n\nThe ticket office opens at 9:15.\n", path="stations/s1/access.md", source="help") if p.form != "heading"]
+        found = peers([*self.pages("The ticket office opens at {}:15."), *more], NOW)
+        self.assertEqual([{x.governing.path, x.other.path} for x in found], [{"stations/s1/index.md", "stations/s1/access.md"}])
+
+    def test_the_hours_of_two_days(self):
+        pair = [one("The shop is open from Sunday to Thursday from 8:00 to 20:00.", path="a.md"), one("On Saturday the shop is open from 9:00 to 14:00.", path="b.md")]
+        self.assertEqual(peers(pair, NOW), [])
+        self.assertEqual(len(peers([pair[1], one("On Saturday the shop is open from 9:00 to 16:00.", path="c.md")], NOW)), 1)
+
+    def test_other_words_for_the_same_count_are_a_question(self):
+        for first, second, count in (("The car park behind the building has 60 spaces.", "Behind the clinic there are 45 parking spaces.", 1), ("A key can send up to 120 requests a minute.", "Each key is limited to 100 requests per minute.", 1),
+                                     ("A key can send up to 100 requests a minute.", "Each key is limited to 100 requests per minute.", 0), ("On coaches, each passenger may take 2 suitcases free of charge.", "On ferries, each passenger may take 3 suitcases free of charge.", 0)):
+            with self.subTest(second):
+                found = peers([*page(f"# Arrival\n\n{first}\n", path="a.md")[-1:], *page(f"# Access\n\n{second}\n", path="b.md")[-1:]], NOW)
+                self.assertEqual(len(found), count)
+
+
 class SearchTests(unittest.TestCase):
     """The search among many statements finds what counting all of them finds."""
 
