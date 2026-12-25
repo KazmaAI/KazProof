@@ -29,7 +29,7 @@ from .rendered import Rendered
 from .stated import page_info
 from .view import View
 
-VERSION = f"3.{COMPARISON}"
+VERSION = f"4.{COMPARISON}"
 SHOWN, STANDS, LISTS = "page", "origin", "index"  # what a pair says: a written page is shown, a shown page was written, a list names every page
 EARLIER, FORMER = 50, 1000  # earlier contents of a page and of a text catalog in which the origin of an old text is looked for
 _FILLED = re.compile(r"\{\{.*?\}\}|\$\{.*?\}|%\(\w+\)[sd]|%\{\w+\}|\{[\w., ]*\}|%[sd]")
