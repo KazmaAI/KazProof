@@ -11,6 +11,7 @@ from typing import Any
 from ..assist.budget import Amount, priced, reserve, shortage, spent, written
 from ..assist.command import Command
 from ..assist.contract import Provider, Question, Reply, Request
+from ..assist.installed import Installed
 from ..assist.prose import addressed
 from ..assist.redact import Redactor, keyless, texts
 from ..assist.shape import read
@@ -51,6 +52,8 @@ def provider_for(rule: Assistance) -> Provider:
         return Stub()
     if rule.kind == "command":
         return Command(rule.command, rule.model, key=rule.key, seconds=rule.seconds)
+    if rule.kind == "program":
+        return Installed(rule.program, rule.command[0], rule.model, effort=rule.effort, seconds=rule.seconds)
     from ..assist.dialects import Chat, Messages
     from ..assist.remote import Remote  # The only import of the connection, reached with a permission alone.
     dialect = Messages(rule.model, effort=rule.effort) if rule.kind == "messages" else Chat(rule.model, effort=rule.effort, cap=rule.cap)

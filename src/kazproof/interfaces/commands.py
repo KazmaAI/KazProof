@@ -4,11 +4,14 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_queue, judge_run, judge_seen, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_queue, judge_run, judge_seen, judging, keeping, listing, observing, overview, permitting, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
+from ..assist import known
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotPermitted
 from ..domain.people import person
+from ..permissions import EFFORTS
+from ..project import load_project
 from ..report.view import SINCE
 from ..storage.database import explaining
 
@@ -429,8 +432,24 @@ def register(commands) -> None:
     cmd.add_argument("--which", choices=judge_seen.KINDS, default="wrong", help="only answers of this kind. disagree is where the rules had said the opposite, and overruled where a person did. Default is wrong")
     cmd.add_argument("--skip", type=int, default=0, metavar="N", help="causes before this part of the list")
     cmd.add_argument("--limit", type=int, default=judge_seen.SHOWN, metavar="N", help=f"causes in this part, at most {judge_seen.MOST}. Default is {judge_seen.SHOWN}")
+    _add(group, "programs", "list the AI programs of this computer that can judge. Nothing is sent", lambda a: permitting.programs(), config=False)
+    cmd = _add(group, "allow", "let an AI program of this computer judge this project, and say what it may see and how much it may use. Nothing is sent yet", lambda a: permitting.allow(a.config, program=a.program, model=a.model, effort=a.effort, requests=a.requests, until=a.until, sources=a.source, hide=a.hide,
+                                                                                                                                                            permissions=a.permissions or _own_place(a.config), state_dir=a.state_dir, actor=a.actor))
+    cmd.add_argument("--program", required=True, choices=known.BY_NAME, help="the program, as kazproof judge programs names it")
+    cmd.add_argument("--model", metavar="NAME", help="the model. Default is the first one that kazproof judge programs names")
+    cmd.add_argument("--effort", choices=EFFORTS, help="how long the model thinks. More takes longer and uses more of your plan")
+    cmd.add_argument("--requests", type=_most, default=permitting.REQUESTS, metavar="N", help=f"most requests from now on. Default is {permitting.REQUESTS}")
+    cmd.add_argument("--until", metavar="DATE", help=f"the last day, such as 2027-08-31. Default is {permitting.DAYS} days from now")
+    cmd.add_argument("--source", action="append", default=[], metavar="NAME", help="a source that it may see, repeatable. Default is every source of the project")
+    cmd.add_argument("--hide", action="append", default=[], metavar="WORD", help="a name that nobody outside may read, repeatable. It is taken out of every text")
+    _permissions(cmd, "the permission file to write. Default is the one that the window uses for this project. Everything else in it stays")
+    cmd.add_argument("--actor", default="operator", metavar="NAME", help="who allows it. It has to be a person")
+    cmd.set_defaults(decides="actor")
+    cmd = _add(group, "forbid", "take the permission of such a program back. What it judged is kept", lambda a: permitting.forbid(a.config, program=a.program, permissions=a.permissions or _own_place(a.config)))
+    cmd.add_argument("--program", required=True, choices=known.BY_NAME, help="the program")
+    _permissions(cmd, "the permission file to change. Default is the one that the window uses for this project")
     cmd = _add(group, "run", "let a permitted model judge. It gets the same packages, and its answers pass the same checks",
-               lambda a: judge_run.run(a.config, permissions=a.permissions, provider=a.provider, limit=a.limit, kind=a.kind, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
+               lambda a: judge_run.run(a.config, permissions=_own_permission(a), provider=a.provider, limit=a.limit, kind=a.kind, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
     _assistance(cmd, purpose=False)
     cmd.add_argument("--limit", type=_most, default=judge_run.REQUESTS, metavar="N", help=f"most requests of this run. Each one holds a few questions. Default is {judge_run.REQUESTS}")
     cmd.add_argument("--kind", choices=judge_queue.KINDS, help="only this kind")
@@ -769,6 +788,20 @@ def _mark_decisions(group) -> None:
 
 def _worded(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument("--in", dest="words", choices=prompting.LANGUAGES, default="en", help="language of the prompt. The agent answers in the language of the person")
+
+
+def _own_place(project: Path) -> Path:
+    """Where the window keeps what this person allows this project."""
+    from .window import home
+    return home.Home(home.folder()).permissions_place(project)
+
+
+def _own_permission(args: argparse.Namespace) -> Path | None:
+    if place := args.permissions or (own if (own := _own_place(args.config)).is_file() else None):
+        return place
+    if load_project(args.config, state_dir=args.state_dir).judge:
+        raise NotPermitted(permitting.NOBODY)
+    return None  # The run says that the judge is off.
 
 
 def _prompt_work(args: argparse.Namespace) -> Outcome:
