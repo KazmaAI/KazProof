@@ -150,7 +150,7 @@ The first three are always there. The next eight belong to the open project.
 
 ### Care of the project
 
-**Care of the project** is about the data that KazProof stored. Choose **Make a backup** after every day with decisions, best on another disk. The backup holds decisions, history and the text that was read. It does not hold your documents and the project file. **Restore a backup** tries it in a separate folder first. **History** shows who changed what, and when. [Keep an audit running](OPERATIONS.md#2-save-it-and-bring-it-back) says more.
+**Care of the project** is about the data that KazProof stored. Choose **Make a backup** after every day with decisions, best on another disk. The backup holds decisions, history and the text that was read. It does not hold your documents and the project file. **Restore a backup** tries it in a separate folder first. **Make an exchange file** writes the history into one file, for KazProof on another computer or for another program. To be safe, take the backup, because only that one brings this project back. **History** shows who changed what, and when. [Keep an audit running](OPERATIONS.md#2-save-it-and-bring-it-back) says more.
 
 ### Reports
 
@@ -250,5 +250,6 @@ The buttons run the commands of the console, so both give the same answers and f
 | **Freeze this state** | `kazproof baseline freeze` |
 | **Make the report** | `kazproof report` |
 | **Make a backup** | `kazproof workspace backup` |
+| **Make the exchange file** | `kazproof export` |
 
 One thing differs. The window knows the permission file of each project, and in the console you name it with `--permissions`. The page **Permissions** shows where it lies. [Your first audit](FIRST-STEPS.md) goes the whole way in the console, and [Every command](COMMANDS.md) lists the rest.

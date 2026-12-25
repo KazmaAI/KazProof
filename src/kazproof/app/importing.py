@@ -22,7 +22,7 @@ from .capture import source_record
 from .findings import UNTOLD
 from .outcome import Outcome, count, table
 from .waiting import stopped
-from .workspace import open_store
+from .workspace import open_store, outside
 
 BATCH = 2000
 IMPORTER = "2"
@@ -338,6 +338,7 @@ def export(config: Path, target: Path, *, state_dir: Path | None = None) -> Outc
     project = load_project(config, state_dir=state_dir)
     if target.exists():
         raise InvalidInput(f"{target.name} already exists, choose a new file")
+    outside(project, target)  # A file with the text of all documents must not become a document.
     with open_store(project) as store:
         if store.withheld:
             raise NotPermitted("an export holds everything that was ever recorded, and some documents may not be read any more. A backup is possible, keep it as safe as the workspace")

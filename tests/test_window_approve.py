@@ -204,6 +204,20 @@ class Backups(ApproveCase):
         self.assertEqual(content(self.saves), {"taken.txt": b"a letter"})
         self.assertEqual(self.leftovers(self.saves), [])
 
+    def test_the_exchange_file_is_the_one_of_the_console(self):
+        self.audit(code=0)
+        done = self.told("care.exchange", folder=str(self.saves), name="monday")
+        self.cli("export", self.config, self.saves / "console.zip")
+        self.assertEqual(done["file"], str(self.saves / "monday.zip"))
+        self.assertEqual((self.saves / "monday.zip").read_bytes(), (self.saves / "console.zip").read_bytes())
+        self.assertEqual(done["exported"]["events"], len(self.events()))
+        self.refused("care.exchange", "already exists", folder=str(self.saves), name="monday.zip")
+        for folder, name, words in ((str(self.base / "help"), "x", "overlaps with the source help"), (str(self.state), "x", "overlaps with the state"), ("saves", "x", "whole path"), (str(self.saves), "../x", "cannot be the name"), (str(self.saves), "", "cannot be the name"), (str(self.saves), ".zip", "cannot be the name")):
+            with self.subTest(folder=folder, name=name):
+                self.refused("care.exchange", words, folder=folder, name=name)
+        self.cli("export", self.config, self.base / "help/x.zip", code=2)  # The console may not turn the text of all documents into a document either.
+        self.assertEqual({p.name for p in self.saves.iterdir()}, {"monday.zip", "console.zip"})
+
     def test_hostile_places_are_refused(self):
         def refused(folder: str, name: str = "copy", words: str = "") -> None:
             with self.subTest(folder=folder, name=name):
@@ -644,7 +658,7 @@ class Words(unittest.TestCase):
         known |= {f"needless.{x}{y}" for x in ("former", "database", "copies", "unfinished") for y in ("", ".cost")} | {f"needless.{x}.needed" for x in keeping.PAST} | {f"label.{x}{y}" for x in approve.LABELS for y in ("", ".about")} | {f"approve.refused.{x}" for x in approve.LABELS}
         known |= {f"since.{x}" for x in (*VALUES["since"], "none")} | {f"standing.{x}" for x in VALUES["kept standing"]} | {f"severity.{x}" for x in VALUES["severity"]} | {f"gate.{x}" for x in ("passed", "failed", "undecided")}
         known |= {f"run.{x}" for x in ("completed", "running", "staged", "failed", "cancelled", "abandoned")} | {f"compare.{x}" for x in ("new", "changed", "settled", "questions")} | {f"step.{x}{y}" for x in ("freeze", "approve", "compare") for y in ("", ".about")}
-        known |= {f"{x}{y}" for x in ("backup", "restore", "check", "clean", "history") for y in ("", ".about")} | {f"{x}.{y}" for x in ("history", "runs") for y in ("title", "tab", "none", "open")} | {"said.stopped", "said.defect", "said.other"}
+        known |= {f"{x}{y}" for x in ("backup", "exchange", "restore", "check", "clean", "history") for y in ("", ".about")} | {f"exchange.there.{x}" for x in (1, 2, 3)} | {f"{x}.{y}" for x in ("history", "runs") for y in ("title", "tab", "none", "open")} | {"said.stopped", "said.defect", "said.other"}
         for language in ("en", "ar"):
             self.assertEqual(sorted(x for x in known if f"approve.{x}" not in texts(language)), [], language)
         known |= {f"said.{x}" for x in re.findall(r'", "(\w+)"\]', re.search(r"^const SAID = \[(.*?)^\];$", PAGE, re.S | re.M)[1])}
@@ -729,6 +743,44 @@ class InTheBrowser(ApproveCase):
             self.turned(page, lambda: page.click("dialog button.primary", self.t("back.do")))
             self.assertEqual(self.events()[0][2:4], ("rollback", "Too early"))
             self.fine(page)
+
+    def test_an_exchange_file_reaches_another_computer(self):
+        """The page says what to do there. Each step is done here, with a folder that has nothing but the project file."""
+        self.audit(code=0)
+        there = self.saves / "there"
+        there.mkdir()
+        shutil.copyfile(self.config, there / "project.toml")
+        other = self.known(there / "project.toml")
+        with Browser(width=400) as page:
+            self.go(page, "care")
+            self.assertIn(self.t("exchange.about"), page.text())
+            self.turned(page, lambda: page.click("button", self.t("exchange.open")))
+            self.assertIn(self.t("exchange.which"), page.text())
+            page.fill(".content .field input", str(self.saves))
+            page.click("button.primary", self.t("exchange.do"))
+            page.wait(f"document.body.innerText.includes({json.dumps(self.t('exchange.done'))})", 60)
+            for n in (1, 2, 3):
+                self.assertIn(self.t(f"exchange.there.{n}"), page.text())
+            self.fine(page)
+            file = next(self.saves.glob("*.zip"))
+            self.assertIn(file.name, page.text())
+            page.open(self.address(f"/project/{other}/care"))
+            page.click("button", self.t("begin"))
+            page.click("dialog button.primary", self.t("begin.do"))
+            page.wait(f"document.body.innerText.includes({json.dumps(self.t('begin.done'))})", 60)
+            own = json.loads((WEB / "texts/start.en.json").read_text(encoding="utf-8"))
+            page.open(self.address(f"/import/{other}"))
+            page.fill("#page .path input", str(file))
+            page.click("#page button", own["start.import.look"])
+            page.wait("!!document.querySelector('#page [aria-live=polite] .card')", 60)
+            seen = page.text("#page [aria-live=polite]")
+            self.assertIn(own["start.import.moved"], seen)
+            self.assertNotIn(own["start.import.trust"], seen)
+            page.click("#page button", own["start.import.run"])
+            page.wait(f"document.querySelector('#page').innerText.includes({json.dumps(own['start.import.moved.done'])})", 60)
+            self.assertEqual(page.errors, [])
+        ours, theirs = (self.result("review", "search", x, "--limit", "0", code=None)["counts"] for x in (self.config, there / "project.toml"))
+        self.assertEqual(ours, theirs)
 
     def test_a_backup_is_made_tried_and_used(self):
         self.audit(code=0)

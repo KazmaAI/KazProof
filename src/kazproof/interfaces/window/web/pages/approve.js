@@ -9,7 +9,7 @@ const SAID = [
   ["nothing was evaluated", "nothing"], ["stopped", "stopped"], ["another program is using", "busy"], ["another process is", "busy"], ["is already running", "busy"], ["needs kazproof workspace upgrade", "older"], ["is newer than this release", "newer"],
   ["backup is incomplete", "broken"], ["backup database", "broken"], ["backup manifest", "broken"], ["backup failed verification", "broken"], ["unsupported schema", "newer"], ["the copy is not sound", "unsound"], ["history is damaged", "damaged"], ["database is damaged", "damaged"], ["cannot open the workspace database", "damaged"],
   ["no workspace found", "missing"], ["there is no former state", "noformer"], ["nothing that can be removed", "noformer"], ["what is left of its history stays", "needed"], ["the disk is full", "full"], ["No space left", "full"], ["no baseline is approved", "noapproval"], [". Approve a state again, or name one", "ended"],
-  ["may not be read any more", "withheld"]
+  ["an export holds everything", "nofile"], ["may not be read any more", "withheld"]
 ];
 // Why a state cannot be called settled, as the program says it.
 const OPEN = {
@@ -246,6 +246,7 @@ async function care(root, app, rest) {
   }
   if (part === "backup") return backup(root, app, about);
   if (part === "look") return looking(root, app, about);
+  if (part === "exchange") return exchange(root, app, about);
   if (part === "restore") return restoring(root, app, about);
   if (part === "clean") return cleaning(root, app, about);
   if (part === "history") return ident ? change(root, app, ident) : history(root, app);
@@ -262,6 +263,7 @@ async function care(root, app, rest) {
   const place_ = (name, does) => card(head(app.t(`approve.${name}`)), text(app.t(`approve.${name}.about`)), does);
   put(root, el("div", { class: "care-cards" },
     place_("backup", row(primary(app.t("approve.backup.do"), () => app.go(at(app, "care/backup")), { class: "primary care-save" }), link(app.t("approve.look.title"), () => app.go(at(app, "care/look"))))),
+    place_("exchange", button(app.t("approve.exchange.open"), () => app.go(at(app, "care/exchange")))),
     place_("restore", button(app.t("approve.restore.open"), () => app.go(at(app, "care/restore")))),
     place_("check", check),
     place_("clean", about.needless.length ? button(app.t("approve.clean.open", { size: size(app, freed) }), () => app.go(at(app, "care/clean"))) : muted(app.t("approve.clean.none"))),
@@ -333,6 +335,19 @@ function backup(root, app, about) {
   if (about.condition !== "ready") return put(root, card(state("warn", app.t(`approve.form.${about.condition}`)), text(app.t("approve.first.care"))), foot(primary(app.t("approve.care.open"), () => app.go(at(app, "care")))));
   put(root, el("div", { class: "care-two" }, list("ok", app.t("approve.backup.holds"), [app.t("approve.backup.yes.1"), app.t("approve.backup.yes.2"), app.t("approve.backup.yes.3")]), list("off", app.t("approve.backup.holdsnot"), [app.t("approve.backup.no.1"), app.t("approve.backup.no.2")])),
     facts([app.t("approve.backup.size"), app.t("approve.backup.most", { size: size(app, about.bytes.database + about.bytes.content) })]), folder.node, field(app.t("approve.backup.name"), name, app.t("approve.backup.name.hint")), box, foot(button(app.t("approve.goback"), () => app.go(at(app, "care"))), make));
+}
+
+function exchange(root, app, about) {
+  const box = answer(), folder = folderField(app, app.t("approve.backup.folder"), app.t("approve.backup.folder.hint")), name = input(`${about.project}-${date(new Date())}`, { dir: "ltr", spellcheck: false, maxlength: 116 });
+  const make = primary(app.t("approve.exchange.do"), act(app, box, async () => {
+    const done = await run(app, "care.exchange", { folder: folder.value(), name: name.value }, "approve.exchange.busy");
+    box.replaceChildren(card(state("ok", app.t("approve.exchange.done")), el("p", {}, code(done.file)), facts([app.t("approve.exchange.events"), app.number(done.exported.events)], [app.t("approve.exchange.files"), app.number(done.exported.content)]), head(app.t("approve.exchange.there")), el("ol", {}, [1, 2, 3].map((n) => el("li", {}, app.t(`approve.exchange.there.${n}`))))));
+    make.remove();
+  }));
+  put(root, title(app.t("approve.exchange")), text(app.t("approve.exchange.which")));
+  if (about.condition !== "ready") return put(root, card(state("warn", app.t(`approve.form.${about.condition}`)), text(app.t("approve.first.care"))), foot(primary(app.t("approve.care.open"), () => app.go(at(app, "care")))));
+  put(root, el("div", { class: "care-two" }, list("ok", app.t("approve.exchange.holds"), [app.t("approve.backup.yes.1"), app.t("approve.backup.yes.2"), app.t("approve.exchange.yes")]), list("off", app.t("approve.exchange.holdsnot"), [app.t("approve.backup.no.1"), app.t("approve.exchange.no")])),
+    folder.node, field(app.t("approve.exchange.name"), name, app.t("approve.exchange.name.hint")), box, foot(button(app.t("approve.goback"), () => app.go(at(app, "care"))), make));
 }
 
 function looking(root, app, about) {

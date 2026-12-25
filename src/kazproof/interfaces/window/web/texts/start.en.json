@@ -145,6 +145,8 @@
  "start.import.would": "What would come in",
  "start.import.unwritten": "Nothing was written yet. Choose “Import” to go on.",
  "start.import.done": "The earlier audit is in the project now.",
+ "start.import.moved": "This is an exchange file of this project. The history comes in as it is, with names and times.",
+ "start.import.moved.done": "The history of the exchange file is in the project now.",
  "start.import.before": "This audit was imported before. Nothing was changed.",
  "start.import.refused": "The earlier audit could not be read. Nothing was written. The reason:",
  "start.import.failed": "The earlier audit could not be imported. What the project held before still counts. The reason:",

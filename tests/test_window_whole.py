@@ -42,7 +42,6 @@ CONSOLE = {
     "snapshot": "Each check reads the documents first, so there is no step for a person in between.",
     "extract": "Each check finds the statements in the documents that it read, so there is no step for a person in between.",
     "sources": "The list of the documents shows what was read of each source and what was not.",
-    "export": "It writes the history into a file for an empty state of the same project. In the window a backup keeps everything that is stored, and can be put back.",
     "claims": "It reads a file that is written by hand in an editor. In the window a person links one piece of evidence to a statement.",
     "inbox": "The overview counts this work. The page of the corrections lists the causes with their next step, and the review lists the rest.",
     "review list": "The list of the review shows the same statements and can search them.",
