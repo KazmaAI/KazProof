@@ -235,7 +235,7 @@ Your documents, projects and reports stay. If you do not need the folder of a ch
 | --- | --- |
 | `--window` | Opens a window of its own, with an installed Chrome or Edge. It prints no address |
 | `--no-browser` | Only prints the address. It opens the window once, so do not pass it on. If you need it again, run the same command in a second terminal: it prints a new address, which waits two minutes |
-| `--port N` | Uses this port. Without it, KazProof takes a free one |
+| `--port N` | Uses this port. Without it, KazProof takes a free one. If the page of another program comes up at an address that you typed or pasted, that program had the port before. Start KazProof without this option |
 | `--idle MINUTES` | Ends KazProof when the page was closed for so long and no work is left. Without it, the window stays until you quit it or press Ctrl+C |
 
 The buttons run the commands of the console, so both give the same answers and follow the same rules.

@@ -109,6 +109,38 @@ class DoorTests(WindowCase):
             self.assertRaises(server.NotPermitted, self.window.enter, {"once": word})
         self.assertEqual(len(self.window.words), server.OFFERED - 1)
 
+    def test_the_first_stop_for_a_port_that_a_person_chose(self):
+        """It has one page, and only this page may ask the window to remove what others left."""
+        self.window.door = 5
+        address = self.window.address("/help")
+        self.assertRegex(address, rf"^http://127\.0\.0\.1:5/#once=[\w-]+&page=%2Fhelp.*&at={self.port}$")
+        self.assertTrue(self.window.address("/", patient=True).startswith(f"http://127.0.0.1:{self.port}/#once="))  # A person can sit at the other end of a tunnel.
+        self.assertTrue(server.knock(self.port, self.window.secret, direct=True).startswith(f"http://127.0.0.1:{self.port}/#once="))
+        self.assertTrue(server.knock(self.port, self.window.secret).startswith("http://127.0.0.1:5/#once="))
+        for origin in (None, "http://evil.example", f"http://127.0.0.1:{self.port}", "http://127.0.0.1:6", "null"):
+            status, heads, _ = self.send("GET", "/fresh", X_KazProof_Key=None, Origin=origin)
+            self.assertNotIn("Clear-Site-Data", heads, origin)
+            self.assertNotIn("Access-Control-Allow-Origin", heads, origin)
+            self.assertIn(status, (403, 404))
+        self.assertIn("Clear-Site-Data", self.send("GET", "/fresh", X_KazProof_Key=None, Origin="http://127.0.0.1:5")[1])
+        self.assertEqual(self.enter({"once": self.word(address)})[0], 200)
+        self.assertNotIn("Clear-Site-Data", self.send("GET", "/fresh", X_KazProof_Key=None, Origin="http://127.0.0.1:5")[1])  # An open page would lose its key.
+        first = server.door(self.window)
+        threading.Thread(target=first.serve_forever, args=(0.05,), daemon=True).start()
+        self.addCleanup(first.server_close)
+        self.addCleanup(first.shutdown)
+        real, self.port = self.port, first.server_port
+        try:
+            for path, status in (("/", 200), ("/door.js", 200), ("/app.js", 404), ("/index.html", 404), ("/api/jobs", 404), ("/fresh", 404)):
+                got = self.send("GET", path)
+                self.assertEqual(got[0], status, path)
+                self.assertNotIn(self.window.key.encode(), got[2])
+            for path in ("/api/enter", "/api/ask/projects.list", "/api/quit"):
+                self.assertEqual(self.send("POST", path, b"{}")[0], 404, path)
+            self.assertIn(f"connect-src http://127.0.0.1:{real};", self.send("GET", "/")[1]["Content-Security-Policy"])
+        finally:
+            self.port = real
+
     def test_the_door_leads_nowhere_else(self):
         """Only these two questions need no key, and they take little."""
         word = self.word(self.window.address())

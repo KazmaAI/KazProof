@@ -278,7 +278,7 @@ def window(args: argparse.Namespace) -> int:
 
     def again(project: Path | None) -> int:
         """KazProof runs already. This start only brings its window, and ends."""
-        found = program.running(place, server.knock, str(project) if project else "")
+        found = program.running(place, partial(server.knock, direct=args.no_browser), str(project) if project else "")
         if found is None:
             raise Conflict("KazProof runs already and gives no answer. Wait two minutes and start it again. If that does not help, sign out of the computer and in again")
         address, facts = found

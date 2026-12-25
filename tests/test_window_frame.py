@@ -1,6 +1,7 @@
 """The frame of the window and its building blocks in a real browser: look, keyboard, questions, long lists, work that is found again, several tabs, and quitting."""
 from __future__ import annotations
 
+import http.server
 import json
 from pathlib import Path
 import re
@@ -17,7 +18,7 @@ from kazproof import __version__
 from kazproof.interfaces.window import home, server
 from kazproof.interfaces.window.actions import Action
 from kazproof.storage import store
-from support.browser import CHROME, Browser, loaded
+from support.browser import CHROME, Browser, free, loaded
 from support.project import source_toml
 from support.window import WindowCase
 
@@ -826,6 +827,52 @@ class WorkTests(BrowserCase):
             self.page.wait(f"document.querySelector('main')?.innerText.includes({json.dumps(words)})")
             self.assertNotIn("earlier start", self.page.text("main"))
             self.assertNotIn(self.window.key, self.page.js("location.href + JSON.stringify(sessionStorage)"))
+
+    def test_what_another_program_left_at_the_same_port(self):
+        """Its pages can leave a program in the browser that answers for this address ever after. With a port that a person chose, KazProof removes it before it says the word."""
+        left = (b"self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));"
+                b"self.addEventListener('fetch', (e) => { if (e.request.mode === 'navigate') e.respondWith(new Response(`<!doctype html><title>other</title>OTHER PROGRAM`, { headers: { 'Content-Type': 'text/html' } })); });")
+
+        class Other(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                data, kind = (left, "text/javascript") if self.path == "/left.js" else (b"<!doctype html><title>first</title>", "text/html")
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *_):
+                pass
+        port, address = free(), "http://127.0.0.1:{}/#/help"
+        with http.server.ThreadingHTTPServer(("127.0.0.1", port), Other) as other:
+            threading.Thread(target=other.serve_forever, args=(0.05,), daemon=True).start()
+            self.page.open(f"http://127.0.0.1:{port}/")
+            self.page.wait("document.title === 'first'")
+            self.page.js("navigator.serviceWorker.register('/left.js').then(() => navigator.serviceWorker.ready).then(() => 1)")
+            other.shutdown()
+        own = server.listen(self.window, port)
+        self.addCleanup(setattr, self.window, "port", self.port)
+        self.addCleanup(setattr, self.window, "door", 0)
+        first = server.door(self.window)
+        for one in (own, first):
+            threading.Thread(target=one.serve_forever, args=(0.05,), daemon=True).start()
+            self.addCleanup(one.server_close)
+            self.addCleanup(one.shutdown)
+        self.page.open(address.format(port))
+        self.page.wait("document.title === 'other'")  # A control: without the first stop it stands in the way.
+        self.page.open(self.window.address("/help"))
+        self.page.wait("document.querySelector('h1')?.innerText === 'Help'")
+        self.assertTrue(self.page.js("location.href").startswith(f"http://127.0.0.1:{port}/#/help"))
+        self.assertEqual(self.page.js("navigator.serviceWorker.getRegistrations().then((x) => x.length)"), 0)
+        other = self.browser.tab()  # The window is open. A second start takes nothing from it.
+        self.addCleanup(other.close)
+        other.open(self.window.address("/new"))
+        other.wait("document.body.dataset.ready && location.hash === '#/new'")
+        self.page.js("location.reload()")
+        self.page.wait("document.querySelector('h1')?.innerText === 'Help' && document.body.dataset.ready")
+        kept = [x["url"] for x in self.page.do("Page.getNavigationHistory")["entries"]]
+        self.assertFalse(any("once=" in x for x in kept), kept)
 
     def test_nobody_has_the_key(self):
         self.page.open(f"http://127.0.0.1:{self.port}/#key=wrong&page=/help")
