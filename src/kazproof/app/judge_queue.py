@@ -69,8 +69,8 @@ def queue(store: Store, *, judged_too: bool = False) -> list[Wait]:
     packets = {i.partition("@")[0]: p.reason for found in waiting(store).values() for p in found for i in p.items if i.startswith("decision:")}
     current = decisions(store)
     for d in current:
-        if d.basis == "reviewed" or (found := store.find(r.make_id("finding", d.id))) is not None and found.status not in ("open", "closed", "withdrawn"):
-            settled.add(r.split_ref(d.occurrence)[0])  # Somebody decided about the statement, or confirmed or corrected what was found.
+        if d.basis == "reviewed" or d.basis != judged.BASIS and d.verdict in WRONG and (found := store.find(r.make_id("finding", d.id))) is not None and found.status not in ("open", "awaiting_verification", "closed", "withdrawn"):
+            settled.add(r.split_ref(d.occurrence)[0])  # Somebody decided about the statement, or confirmed what a rule had found. After a correction, the judge looks at the new words.
     for d in current:
         ident = r.split_ref(d.occurrence)[0]
         place = places.get(ident)
