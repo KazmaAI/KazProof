@@ -12,8 +12,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import present
+from kazproof.app import present, searching
+from kazproof.project import load_project
 from kazproof.report import view
+from kazproof.storage.store import Store
 from support import archive
 from support.office import cell, docx, lines, par, row, sheet, table, xlsx
 from support.old import BESIDE, FOUND, NOW, PAGES, SAID, OldCase, rows, write
@@ -114,6 +116,10 @@ class BecameTests(OldCase):
         self.check()
         found = self.result("review", "search", self.config, "--text", "F-5", code=None)["items"]
         self.assertEqual([(x["number"], x["became"], x["today"]) for x in found], [("F-5", "changed", "")])
+        store = Store.open(load_project(self.config).state, readonly=True)  # The same holds for the place of a question that somebody answers.
+        self.addCleanup(store.close)
+        shown = {x["number"]: searching._now(store, present.newest(store), x["places"][0]["occurrence"]) for x in self.earlier()["findings"]}
+        self.assertEqual([(shown[x]["became"], shown[x]["today"]) for x in ("F-5", "F-2")], [("changed", ""), ("changed", NOW["F-2"])])
         target = self.base / "rows"
         self.cli("report", self.config, "--format", "csv", "--output", target, code=None)
         told = {x["number"]: (x["became"], x["today"]) for x in csv.DictReader(io.StringIO((target / "findings.csv").read_text(encoding="utf-8").lstrip("\ufeff")))}
