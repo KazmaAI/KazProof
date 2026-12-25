@@ -930,6 +930,7 @@ class ReportPageTests(WindowCase):
         with patch.object(server.Handler, "do_GET", seen), Browser() as page:
             self.open(page)
             told = self.made(page)
+            self.assertIn("“Save in the project” replaces the one that is there, also if it is of another kind.", told)
             page.wait("!!document.querySelector('iframe')")
             self.assertEqual(page.js("(() => { const e = document.querySelector('iframe'); return [e.getAttribute('sandbox'), e.src.slice(0, 5), e.srcdoc]; })()"), ["", "blob:", ""])
             time.sleep(1.5)

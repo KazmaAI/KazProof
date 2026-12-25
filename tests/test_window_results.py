@@ -948,6 +948,27 @@ class PageTests(ResultCase):
                     self.assertIn(part, self.page.text("main"))
                 self.assertEqual(self.page.js("document.querySelectorAll('.review-near').length"), 1)
 
+    def test_with_what_to_begin_and_the_rule_beside_an_advice(self):
+        """The overview says it with the number, the list has a heading for each kind of work, and `Correct this page` never stands without the words of the document that decides."""
+        self.check()
+        rule = "Only librarians can delete a member account."
+        items = [x for x in self.ask("review.list", project=self.id, limit=200, state=["waiting"])["result"]["items"]]
+        known = next(x for x in items if x["stage"] == "translation")
+        cause = next(x["id"] for x in self.console("next", "--limit", "10")["result"]["items"] if any(p["finding"] == known["id"] for p in x.get("places", ())))
+        for language in ("en", "ar"):
+            texts = {k: v for area in ("results", "review", "correct") for k, v in json.loads((WEB / f"texts/{area}.{language}.json").read_text(encoding="utf-8")).items()}
+            self.ask("person.set", language=language)
+            self.visit("", anew=True)
+            begin = self.status()["begin"]
+            self.assertEqual(self.page.text(".results-begin p"), texts[f"results.begin.{begin['stage']}"].replace("{count}", str(begin["count"])))
+            self.visit("/review")
+            self.assertEqual(self.page.js("[...document.querySelectorAll('h3.review-stage')].map(x => x.innerText)"), [texts[f"review.stage_.{x}"] for x in dict.fromkeys(x["stage"] for x in items[:20])])
+            self.visit(f"/review/finding/{known['id']}")
+            self.assertIn(rule, self.page.text(".review-right"))
+            self.visit(f"/correct/cause/{cause}")
+            self.assertIn(texts["correct.rule"], self.page.text("main"))
+            self.assertIn(rule, self.page.text("main"))
+
     def program_words(self) -> list[str]:
         """Latin sentences of the page that no document of the project holds and that nobody marked as English. A name in a sentence stands between signs of its own."""
         texts = self.page.js("""(() => {
