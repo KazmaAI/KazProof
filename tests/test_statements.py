@@ -204,6 +204,20 @@ class MeaningTests(unittest.TestCase):
         self.assertEqual(analyse("Vaccines are kept between 2 °C and 8 °C.", "en").parts, ())
         self.assertEqual(len(analyse("Vaccines are kept for 2 days and drugs for 8 days.", "en").parts), 2)
 
+    def test_a_title_belongs_to_the_name_behind_it(self):
+        """`Ask at the desk for Ms.` was one statement and `Haddad` another. The bar shows where a sentence really ends."""
+        for tag, texts in (
+                ("en", ("Ask at the desk for Ms. Haddad.", "Ask Mr. Benaissa, Mrs. Toubal or Prof. Dr. Smith.", "Written by Prof. Haddad.|She works here.", "The fee is 5 dinars.|Ms. Haddad knows it.", "Bring a card, e.g. Visa.", "The last day, i.e. Friday, is free.", "It takes approx. 5 minutes.", "See Fig. 3 and Figs. 4 and 5.", "See Fig. A.",
+                        "See p. 5, pp. 7 to 9 and vol. 2.", "Rule No. 5 applies.", "The room is on floor No. 3.|Ask there.", "The answer takes 5 ms.|Ask there.", "She has MS.|Ask there.", "Ask the prof.|Then go home.", "Eat a fig.|Ask there.", "It costs 50 p.|3 people paid.", "Is it open?|No.|It is closed.",
+                        "Vaccines are kept between 2 °C and 8 °C.|Read the thermometer once a day and write the value on the sheet.")),
+                ("ar", ("اسأل عن د. سامي حداد.", "د. سامي يعمل هنا.", "تكلم مع د. علي حسن.", "راجع أ.د. سامي حداد.", "راجع أ. د. سامي حداد.", "يعمل هنا د. سامي ود. ليلى.", "الموعد مع (د. سامي حداد) غدًا.", "اتصل بنا.|د. سامي يجيب.", "انتظر 5 د.|ثم اسأل.", "العيادة في المبنى د.|اسأل هناك.", "القاعة أ.|اسأل هناك.", "فيتامين د.|تناوله يوميًا.",
+                        "الخيارات هي أ، ب، ج، د.|الجواب في الصفحة التالية.", "نرحب بكم بكل ود.|فريقنا ينتظركم.", "لا بد.|سنعود غدًا.", "الطابق رقم 3.|اسأل هناك.", "د.|افتح النافذة."))):
+            for text in texts:
+                with self.subTest(text):
+                    plain = text.replace("|", " ")
+                    self.assertEqual("|".join(plain[a:b] for a, b in sentences(plain, language(tag))), text)
+        self.assertEqual([analyse(x, "en").parts for x in ("Vaccines are kept between 2 °C and 8 °C.", "Read the thermometer once a day and write the value on the sheet.")], [(), ()])
+
     def test_a_sentence_ends_behind_a_unit_of_one_letter(self):
         for text, tag, pieces in (("Keep it at 2 to 8 °C. Do not freeze it.", "en", 2), ("Up to 46 °F. It is cold.", "en", 2), ("Use 5 V. Do not use more.", "en", 2), ("A fuse of 10 A. Never bridge it.", "en", 2), ("Ask J. Smith about it.", "en", 1), ("It is sold in the U.S. and here.", "en", 1), ("Take vitamin C. difficile is a germ.", "en", 1),
                                   ("احفظه في حرارة 8 °م. لا تجمده.", "ar", 2), ("Approval no. HC-12 is valid. It ends soon.", "en", 2), ("Is it open? No. It is closed.", "en", 3)):

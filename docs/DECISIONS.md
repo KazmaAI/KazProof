@@ -613,6 +613,7 @@ Applies to S05-04 and S13. Changes the point about a narrower group in D052, who
 - **A condition at the beginning ends where the main clause begins, also without a comma.** Before, all of `If you are late you cannot enter` was a condition, and it agreed with `If you are late you can enter`. Where no new subject with a verb can be seen, the sentence stays one condition.
 - **A document may say what it is, and only itself.** `No longer valid` at the beginning speaks of the document, `An old card is no longer valid` does not. The name of a file or folder decides nothing, because `drafts` can be a folder of valid rules. A person can see the words that decided.
 - **What was, what is planned and examples are no rules.** The past needs a word that says so and a verb in the past, or the Arabic `كان` at the beginning. `Last year we reached 99.9%` has no such word and still needs evidence. An example goes on to the end of its paragraph, so a rule behind it in the same paragraph is listed as an example and not compared.
+- **A title belongs to the name behind it.** `Ms. Haddad`, `Prof. Smith`, `Fig. 3` and `د. سامي` are read in one sentence. `5 ms.`, `floor No. 3.`, `المبنى د.` and `فيتامين د.` end one. Where a letter with a full stop can be both, the word before it decides.
 - **An end without a year leaves a doubt.** Nobody can tell whether `until the end of September` is over, so the amounts of this sentence are `unclear` and never a sure contradiction.
 - **`Newer than` is no bound.** It is less for an age and more for a version.
 

@@ -236,6 +236,8 @@ class Language:
     imperatives: frozenset[str] = frozenset()
     stop: frozenset[str] = frozenset()
     abbreviations: frozenset[str] = frozenset()
+    counted: frozenset[str] = frozenset()  # abbreviations only before a number, as in `No. 5`
+    title: str = r"(?!)"  # an abbreviation with its full stop and the first two letters of the name behind it, as in `Ms. Ha`
     booleans: Mapping[str, bool] = field(default_factory=dict)
     synonyms: Mapping[str, str] = field(default_factory=dict)  # inflected or related word to one stem
     opposites: Mapping[str, str] = field(default_factory=dict)  # stem of a word that denies another, as `exclude` denies `include`

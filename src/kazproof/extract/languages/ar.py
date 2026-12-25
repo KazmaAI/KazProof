@@ -156,6 +156,10 @@ _STATUS = {key(w): state for state, words in {"draft": "مسودة|مقترح|م
 
 _MONTHS = "|".join(sorted((key(x) for x in "يناير فبراير شباط مارس آذار أبريل إبريل نيسان مايو أيار يونيو حزيران يوليو تموز أغسطس آب سبتمبر أيلول أكتوبر نوفمبر ديسمبر".split()), key=len, reverse=True))
 
+# `د.` stands for a doctor before a name. Behind a place, a number or other letters it names one of several, and a vitamin has a letter as well.
+_LETTERED = r"(?:و?[بلف]?(?:ال|لل)?(?:مبني|مبنى|غرفة|قاعة|طابق|دور|بوابة|باب|مدخل|مخرج|جناح|ممر|رصيف|موقف|منطقة|فرع|قسم|فئة|درجة|مستوي|مستوى|نوع|صنف|مجموعة|فريق|صف|فصل|بند|فقرة|نقطة|خيار|خطوة|ملحق|جدول|شكل|نموذج|خطة|خط|حرف|رمز|فيتامين)|\S*\d\S*|\W*[ء-ي]\W*)"
+_DOCTOR = r"[(\[«\"“]*(?:أ\. ?)?د"
+
 AR = register(Language(
     tag="ar", name="Arabic", letters=r"[\u0621-\u064a]", direction="rtl", decimal="٫", group="٬",
     units=_table(_UNITS), plural=frozenset(_PLURAL),
@@ -284,6 +288,7 @@ AR = register(Language(
                           .split())),
     verbs=frozenset(key(v) for v in _VERBS),
     verb=r"[وف]?ي(?!وم|ورو|ناير|ونيو|وليو|مين|سار|قين|د\b|دوي)\w{3,}",
+    title=rf"(?:^\W*|(?:^|\s)(?!{_LETTERED}\s)\S+\s+)(?:{_DOCTOR}\. [^\W\d_].?|[(\[«\"“]*أ\. د\.)$|(?:^|\s){_DOCTOR}\.\s[^.]*\sو(?:أ\. ?)?د\. [^\W\d_].?$",
     imperatives=frozenset(key(v) for v in "جرب افتح اختر انقر اضغط أدخل انتقل حدد اكتب شغل احفظ انسخ الصق احذف أضف أرسل حمل نزل ثبت فعل عطل سجل أعد تحقق راجع أنشئ أغلق ابحث استخدم اسحب".split()),
     stop=frozenset(key(w) for w in "من في على إلى عن مع هذا هذه ذلك تلك التي الذي ما لا لم لن أن إن كان كانت يكون تكون هو هي هم أو ثم قد كل بعد قبل عند عبر أي و يمكن يمكنك يمكنكم يجب ينبغي أثناء مدة يستطيع تستطيع دون فوق تحت أكبر أصغر أعلى أدنى".split()),
     booleans={key(w): v for v, words in {True: "نعم صحيح مفعل مفعلة", False: "معطل معطلة خطأ"}.items() for w in words.split()},

@@ -18,7 +18,7 @@ from .quantities import PRICE, Fact, facts, label, rhythms
 from .regions import PROSE, Block, Document
 from .text import squash
 
-VERSION = f"7.{DOCUMENTS}.{commands.VERSION}"
+VERSION = f"8.{DOCUMENTS}.{commands.VERSION}"
 LONGEST = 4000  # characters of one sentence, longer ones are kept whole and stay unclassified
 _SPACE, _STEP = re.compile(r"\s*"), re.compile(r"\s*\d{1,3}")
 _END = re.compile(r"(?<![.!?؟。！？])[.!?؟。！？]+[\"'\u201d\u2019\u00bb)\]]*(?=\s|$)")
@@ -26,6 +26,7 @@ _OPEN = {"(": ")", "[": "]", "«": "»", "\u201c": "\u201d", '"': '"'}
 _NUMBERED = re.compile(r"[^\W\d_][^:=\d]*\s\d[\d.]*")  # a heading that ends with a bare number
 _TOKEN = re.compile(r"[^\W_](?:[^\W_]|['\u2019\u0300-\u036f\u064b-\u065f\u0670](?=\w)|[\u064b-\u065f\u0670])*")
 _IDENT = re.compile(r"[A-Z]{0,5}-?\d")
+_COUNTED = re.compile(r"\d\s?$")
 _UNIT = re.compile(r"[\u00b0\u00ba\d][ \u00a0]?[A-Z]$")  # `8 °C`, `5 V` and `10 A`, where the letter is no name
 _CODE = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*|\b[a-z][a-z0-9]*(?:[._][a-z0-9]+)+\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
 _YES = {"yes", "no", "نعم", "لا"}
@@ -139,6 +140,12 @@ def _before(text: str, at: int) -> str:
     return text[first:end]
 
 
+def _titled(text: str, start: int, dot: int, behind: int, pack: Language) -> bool:
+    """The word before this full stop is a title, and a name follows. A name is no instruction."""
+    word = _TOKEN.match(text, behind)
+    return word is not None and folded(word[0])[0] not in pack.imperatives and re.search(pack.title, f"{text[max(start, dot - 80):dot].strip()}. {text[behind:behind + 2]}") is not None
+
+
 def sentences(text: str, pack: Language, protected: Iterable[tuple[int, int]] = ()) -> list[tuple[int, int]]:
     """Ranges of the sentences. Abbreviations, numbers and code do not end one."""
     inside = sorted(protected)
@@ -159,7 +166,8 @@ def sentences(text: str, pack: Language, protected: Iterable[tuple[int, int]] = 
         if text[first] == ".":
             word = _before(text, first)
             name = folded(word)[0] if word else ""
-            if name in pack.abbreviations and not (name == "no" and not _IDENT.match(text, behind)) or len(name) == 1 and name.isalpha() and word.isupper() and not _UNIT.search(text, max(0, first - 4), first) or name and not name.isascii() and re.fullmatch(r"(?:[^\W\d_]\.)+[^\W\d_]", name) or after.islower() and not code:
+            numbered = name in pack.counted and _IDENT.match(text, behind) and not _COUNTED.search(text, max(0, first - len(word) - 2), first - len(word))
+            if name in pack.abbreviations or numbered or _titled(text, start, first, behind, pack) or len(name) == 1 and name.isalpha() and word.isupper() and not _UNIT.search(text, max(0, first - 4), first) or name and not name.isascii() and re.fullmatch(r"(?:[^\W\d_]\.)+[^\W\d_]", name) or after.islower() and not code:
                 if after:
                     continue
             if _STEP.fullmatch(text, start, first) and after:

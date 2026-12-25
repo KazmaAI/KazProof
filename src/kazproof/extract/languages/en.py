@@ -341,7 +341,9 @@ EN = register(Language(
     stop=frozenset("a an the of to in on at by for with from as is are was were be been it its this that these those and or you your we our they their "
                    "he she his her which who whom do does did has have had will would can could may might must shall should not no if when "
                    "than then once so such into over under per each there here also only all any every within up most least more less just simply really very".split()),
-    abbreviations=frozenset("e.g i.e etc vs mr mrs dr no fig approx inc ltd st sec min max dept est jan feb mar apr jun jul aug sep sept oct nov dec".split()),
+    counted=frozenset("no nos fig figs p pp vol".split()),
+    title=r"\b(?:Ms|Prof|Fig)\. [^\W\d_a-z].?$",  # `5 ms.` and `She has MS.` end a sentence
+    abbreviations=frozenset("e.g i.e etc vs mr mrs dr approx inc ltd st sec min max dept est jan feb mar apr jun jul aug sep sept oct nov dec".split()),
     booleans={"true": True, "yes": True, "on": True, "enabled": True, "enable": True, "false": False, "no": False, "off": False,
               "disabled": False, "disable": False},
     endings=((r"(?<=\w{2})ie[sd]$", "y"), (r"^(\w*[aeiouy]\w*[^aeiou\W])(?:ed|ings?|es|e)$", r"\1"), (r"(?<=\w[^suai])s$", "")),
