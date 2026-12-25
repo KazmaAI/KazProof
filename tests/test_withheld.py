@@ -237,7 +237,7 @@ class LeakTests(WithheldCase):
             with self.subTest(name):
                 added = Counter(plain(self, mine[name])) - Counter(plain(twin, other[name]))
                 gap = {'"detail": "some documents may not be read, and nothing that rests on them is shown"', '"reason": "withheld"', '"source": "wiki"', '"subject": "wiki"', '"completeness": "partial"', '"gaps": 1', '"gaps": ['}
-                self.assertEqual({x for x in added if x not in "[]{}" and x not in gap} - {'"triaged": 1', '"status": "triaged"', '"decide": 0', '"correct": 1', '"next": "correct"'}, set())  # People had already looked at one finding, so it waits for its correction and no longer for a decision.
+                self.assertEqual({x for x in added if x not in "[]{}" and x not in gap} - {'"triaged": 1', '"status": "triaged"', '"decide": 0', '"correct": 1', '"next": "correct"', '"begin": null'}, set())  # People had already looked at one finding, so it waits for its correction and no longer for a decision, and nobody is told to begin with it.
         counts = [json.loads(x.cli("workspace", "check", x.config, "--json"))["result"]["records"] for x in (self, twin)]
         self.assertEqual(*({k: v for k, v in x.items() if k not in ("selector", "snapshot", "baseline")} for x in counts))
 

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app.findings import WRONG
+from kazproof.app.upcoming import STAGES
 from kazproof.domain import records as r
 from kazproof.interfaces import agent, cli
 import test_agent as clients
@@ -109,8 +110,9 @@ class ReplayTests(ReplayCase):
                 self.assertEqual(work["left"], 0)
                 listed = [(p["finding"], p["severity"], x["owner"], p["statement"]["occurrence"]) for x in work["items"] if x["kind"] == "correct" for p in x["places"]]
                 self.assertEqual(sorted(listed), sorted((ident, severity, owner, place) for ident, severity, owner, places in expected for place in places), "next")
-                ranks = [r.SEVERITIES.index(x["severity"]) for x in work["items"] if x["kind"] == "correct"]
-                self.assertEqual(ranks, sorted(ranks))
+                stages = {x["id"]: x["stage"] for x in self.run_json("review", "search", self.config, "--limit", "200", "--state-dir", state, code=None)["result"]["items"]}
+                ranks = [(min(STAGES.index(stages[p["finding"]]) for p in x["places"]), r.SEVERITIES.index(x["severity"])) for x in work["items"] if x["kind"] == "correct"]
+                self.assertEqual(ranks, sorted(ranks), "what is sure before what nobody decided, and the gravest first in each of them")
                 self.assertEqual({(x["statement"]["occurrence"], x["question"]) for x in work["items"] if x["kind"] == "recheck"}, {(x["id"], x["question"]) for x in console["questions"] if x["kind"] == "recheck"})
                 for ident, *_ in expected:
                     self.assertIn(ident, json.dumps(self.ask("explain", state, id=ident)), "a name from the job can be looked up")
