@@ -13,7 +13,7 @@ import re
 
 from ..domain.scope import Scope
 from ..extract.languages import folded, key, language
-from ..extract.quantities import Fact, counted, facts, label_unit, named, numbered, rhythms
+from ..extract.quantities import UNITS, Fact, counted, facts, label_unit, named, numbered, rhythms
 from ..extract.text import squash
 from .groups import groups
 
@@ -34,6 +34,23 @@ _AGAINST = {word: frozenset(other for pair in (*_PAIRS_AGAINST, *_ACTIONS) if wo
 ACTIONS = frozenset().union(*_ACTIONS)
 CONTRARY = {frozenset(x.split()) for x in ("before after", "before from", "until after", "until from", "with without", "if unless", "at unless", "above below", "inside outside")}  # Both cannot hold for the same thing.
 APART = {frozenset(x.split()) for x in ("before during", "after during", "before at", "after at", "before if", "to from", "into out", "at outside", "until during")}  # They say something else, and nobody can tell whether it matters.
+_TELLING = frozenset("another others again instead both few several own".split())  # Short words that change what a sentence says.
+_BEFORE_NOUN = frozenset("a an the this that these those each every any no all some of for by with from in on per your our their its his her my whose".split())
+_DEGREE = frozenset(key(w) for w in "longest shortest latest earliest highest lowest largest smallest أطول أقصر أقصى أدنى أعلى أقل أكبر أصغر".split())  # They tell how much, and not of what.
+_IDLE = frozenset(key(w) for w in "us me him them itself themselves ourselves yourself yourselves myself value values date dates لنا لكم لهم إياه إياها قيمة قيم تاريخ تواريخ".split())  # Who is spoken to, and that a value or a day follows.
+_BEFORE_VERB = frozenset("i you we they he she it to not never who".split())
+GENERAL = frozenset(language(tag).concept(w) for tag, words in (("en", "thing item object article product goods piece amount sum file content kind type sort person people"), ("ar", "شخص أشخاص شيء أشياء غرض أغراض منتج منتجات سلعة سلع قطعة قطع مبلغ مبالغ ملف ملفات محتوى عملية عمليات نوع"))
+                    for w in words.split())  # They stand for nearly every other noun.
+_NOBODY = re.compile(r"\b(?:nobody|nothing|no one)\b")
+# Without a price. `Pay nothing` denies no more than `free of charge` does.
+_FREE = {"en": re.compile(r"(?<!feel )\bfree(?: of (?:any )?charge)?\b(?! (?:of|from|to|spaces?|seats?|rooms?|places?|time)\b)|\b(?:at|for) no (?:extra |additional )?(?:cost|charge)\b|\bwithout (?:any |a |an )?(?:extra |additional )?(?:charge|costs?|fee)\b"
+                          r"|\b(?:pays?|costs?|charges?) nothing\b|\bnothing is charged\b|\bno (?:fee|charge|costs?)\b"),
+         "ar": re.compile(r"(?<!\w)(?:[وبف]?(?:ال)?مجان\w*|[وف]?(?:بلا|بدون|من دون|دون) (?:اي )?(?:مقابل|رسوم?|تكلف[هة])|[وف]?لا (?:[تين]دفع\w*|[ين]كلف\w*) (?:اي )?شي\w*)(?!\w)")}
+# A denial that belongs to a thing, as in `a booking that was not paid is kept`, and none of what is said about it.
+_PART = {"en": re.compile(r"(?P<noun>[\w'-]+),? (?:that|which|who|whom|whose)(?: (?:is|are|was|were|be|been|has|have|had|do|does|did|can|could|will|would|may|must|should|i|you|we|they|he|she|it|nobody))*? (?:not|never|cannot|nobody|[\w]+n't)\b"),
+         "ar": re.compile(r"(?<!\w)(?:الذي|التي|الذين|اللذان|اللتان|ممن)(?: \w+){0,2}? (?:لا|لم|لن|ليست?)(?!\w)|(?<!\w)غير (?=ال\w)")}
+_REFERS = {"en": re.compile(r"\b(?:it|they|them|these|those)\b"), "ar": re.compile(r"(?<!\w)(?:من|ل|في|ب|عن|علي)(?:ها|هم|هما|هن)(?!\w)|(?<!\w)(?:هي|هم|هما|هن)(?!\w)")}
+ENDING, LASTING = (frozenset(map(language("en").stem, words.split())) for words in ("delete remove discard destroy erase expire end close lose dispose stop leave depart empty", "keep stay remain hold store last continue valid"))
 DENYING = frozenset(("without", "except", "unless"))
 
 
@@ -103,6 +120,28 @@ def states(text: str, tag: str) -> tuple[tuple[str, int, int], ...]:
     pack, (plain, places) = language(tag), folded(text)
     found = [(m[name], *m.span(name)) for m in re.finditer(pack.states, plain) for name in m.groupdict() if m[name]]
     return tuple((language("en").stem(pack.state.get(word, word)), places[start], places[end - 1] + 1) for word, start, end in found)
+
+
+_SECTION = re.compile(r"\s*\d+(?:[.\u066b-]\d+)+[.)]?\s+|\s*\d+[.)]\s+")
+
+
+def leading(text: str) -> int:
+    """Where a text begins behind the number of its section, as in `1.2 Visitors…`."""
+    return found.end() if (found := _SECTION.match(text)) else 0
+
+
+@lru_cache(maxsize=65536)
+def ordinals(text: str, tag: str) -> tuple[tuple[str, int], ...]:
+    """Places in an order, such as `the third day`, with the stem of what is counted."""
+    pack, result = language(tag), []
+    stated = [f for f in facts(text, tag)]
+    words = [*_TOKEN.finditer(text)]
+    for at, word in enumerate(words):
+        if (number := pack.word(pack.ordinals, word[0])) is None or any(f.start < word.end() and word.start() < f.end for f in stated):
+            continue
+        beside = words[at - 1:at] if pack.article and key(word[0]).startswith(pack.article) else words[at + 1:at + 2]  # `اليوم الثالث`, but `ثالث يوم`.
+        result.append((min(concepts(beside[0][0], tag)[0], default="") if beside else "", int(str(number))))
+    return tuple(result)
 
 
 @dataclass(frozen=True)
@@ -215,7 +254,9 @@ class Passage:
     @cached_property
     def words(self) -> Mapping[str, float]:
         """Weight of each word. Conditions and exceptions count less, because a page may leave them out."""
-        body, _, foreign = concepts(unvalued(self.main, self.tag), self.tag)
+        text = self.main if not self.gratis else _FREE[self._short].sub(lambda m: " " * len(m[0]), folded(self.main)[0])
+        body, _, foreign = concepts(unvalued(text, self.tag), self.tag)
+        body |= {"free"} if self.gratis else set()
         body = _grouped(body, self.main, self.tag)
         result = {w: _FOREIGN if w in foreign else 1.0 for w in sorted(body)}
         for kind in self.measures:  # What is measured identifies a statement. How much is what gets compared.
@@ -249,6 +290,8 @@ class Passage:
     def amounts(self) -> Mapping[str, Fact]:
         """How many of which things, for each that is counted once."""
         found = [(min(names), fact) for word, fact in counted(self.main, self.tag) if (names := concepts(word, self.tag)[0])]
+        if self.form == "cell" and len(single := [f for f in self.values if f.kind == "number" and (f.unit is None or f.family.startswith("count:"))]) == 1 and not found:
+            found = [(name, single[0]) for label in self.context[-2:] for name in sorted(concepts(unvalued(label, self.tag), self.tag)[0])]  # The column says what is counted.
         often = Counter(name for name, _ in found)
         return {name: fact for name, fact in found if often[name] == 1}
 
@@ -288,9 +331,116 @@ class Passage:
         return {w for w in self.words.keys() - other.words.keys() - other.around if self.words[w] > _QUALIFIER}
 
     @cached_property
+    def named(self) -> frozenset[str]:
+        """The words of `words` that name a thing or a property. A verb says what happens to it."""
+        pack, english = language(self.tag), language("en")
+        acts, names = set(), set()
+        words = [key(w) for w in _TOKEN.findall(self.main)]
+        verbal = [pack.has(pack.verbs, w) or re.fullmatch(pack.verb, w) is not None for w in words]
+        for at, word in enumerate(words):
+            before, behind = words[at - 1] if at else "", words[at + 1:at + 2]
+            noun = pack is english and word not in pack.auxiliaries and (before in _BEFORE_NOUN or at > 0 and verbal[at - 1] and before not in pack.auxiliaries or before not in _BEFORE_VERB and before not in pack.auxiliaries and (verbal[at + 1:at + 2] == [True] or behind in (["that"], ["which"], ["of"])))
+            act = verbal[at] and not noun or word in _DEGREE or pack is english and word.endswith("ly")  # `The export` and `exports are kept`, but `we export`.
+            (acts if act else names).update(concepts(word, self.tag)[0])
+        for phrase in (*self.conditions, *self.exceptions):
+            names |= concepts(unvalued(phrase, self.tag), self.tag)[0]
+        return frozenset(w for w in self.words if not w.startswith("unit:") and (w not in acts or w in names)) - _spans()
+
+    @cached_property
+    def home(self) -> frozenset[str]:
+        """Proper names that the title of the page has as well, such as the station that the page is about. A language without capitals shows them only as words that nobody translated."""
+        pack = language(self.tag)
+        if not self.context or self.form == "cell":
+            return frozenset()
+        title = {key(w) for w in _TOKEN.findall(self.context[0])}
+        words = [m[0] for m in _TOKEN.finditer(self.main)]
+        foreign = concepts(self.main, self.tag)[2]
+        return frozenset(name for at, word in enumerate(words) if key(word) in title and (at and word[:1].isupper() if pack.capital else True) for name in concepts(word, self.tag)[0] if pack.capital or name in foreign)
+
+    @cached_property
+    def proper(self) -> frozenset[str]:
+        """Names with a capital letter inside of the sentence."""
+        words = [m[0] for m in _TOKEN.finditer(self.main)]
+        return frozenset(name for word in words[1:] if language(self.tag).capital and word[:1].isupper() for name in concepts(word, self.tag)[0])
+
+    @cached_property
+    def refers(self) -> bool:
+        """Whether a pronoun stands for the thing that the sentence is about, and no word in it names one."""
+        pattern = _REFERS.get(self._short)
+        return self.form != "cell" and not self.named - self.light and pattern is not None and pattern.search(folded(self.main)[0]) is not None
+
+    @cached_property
+    def light(self) -> frozenset[str]:
+        """Words that tell nothing of their own: those without a meaning by themselves, those that make a value a bound, and those of a duty, which are compared as such."""
+        pack, (plain, places) = language(self.tag), folded(self.main)
+        marks = [m.span() for pattern in (pack.negation, *(p for p, _ in (*pack.modality, *pack.quantifiers))) for m in re.finditer(pattern, plain) if m[0]]
+        found = {(places[a], places[b - 1] + 1) for a, b in (*marks, *(m.span() for m in _linking(self.tag).finditer(plain) if m[0]))}
+        words = [*_TOKEN.finditer(self.main)]
+        for fact in self.values:
+            if fact.kind == "version" and (before := [w.span() for w in words if w.end() <= fact.start]):
+                found.add(before[-1])  # What stands before its number.
+            if fact.operator != "eq" and fact.start:
+                near, at = folded(self.main[:fact.start])
+                found |= {(at[m.start()], fact.start) for pattern, _ in pack.bounds if (m := re.search(rf"(?:{pattern})\s*\Z", near))}
+        often, seldom = Counter(), Counter()
+        for word in words:
+            plain = key(word[0])
+            forms = (plain, *(plain[len(p):] for p in pack.prefixes if plain.startswith(p)))
+            idle = plain in pack.filler and plain not in _TELLING or any(x in _IDLE for x in forms) or any(x in pack.stop for x in forms[1:]) or any(a <= word.start() < b for a, b in found)
+            for name in concepts(word[0], self.tag)[0]:
+                (often if idle else seldom)[name] += 1
+        return frozenset(often.keys() - seldom.keys())
+
+    @property
+    def _short(self) -> str:
+        return self.tag.casefold().partition("-")[0]
+
+    @cached_property
+    def gratis(self) -> bool:
+        """Whether something has no price."""
+        pattern = _FREE.get(self._short)
+        return pattern is not None and pattern.search(folded(self.main)[0]) is not None
+
+    @cached_property
+    def lacking(self) -> bool:
+        """Whether it speaks of a thing that something is denied of, such as a booking that was not paid."""
+        return self._parts()[1]
+
+    def _parts(self) -> tuple[str, bool]:
+        """The folded assertion without the denials that belong to a thing or a price, and whether there was one of a thing."""
+        plain, pack, found = folded(self.main)[0], language(self.tag), False
+        if self.gratis:
+            plain = _FREE[self._short].sub(" ", plain)
+        if (pattern := _PART.get(self._short)) is None:
+            return plain, False
+        for match in reversed([*pattern.finditer(plain)]):
+            if (noun := match.groupdict().get("noun")) and pack.has(pack.verbs, noun) and not self._names(noun):  # `We promise that data is not sold`.
+                continue
+            plain, found = plain[:match.start()] + " " + plain[match.end():], True
+        return plain, found
+
+    def _names(self, word: str) -> bool:
+        return not concepts(word, self.tag)[0].isdisjoint(self.named)
+
+    def acts(self) -> tuple[bool, bool]:
+        """Whether something ends or lasts, as in `we remove` and `it may stay`."""
+        return not ENDING.isdisjoint(self.words), not LASTING.isdisjoint(self.words)
+
+    def ends(self, other: Passage) -> bool:
+        """Whether one tells how long something lasts and the other one when it ends."""
+        (mine, kept), (theirs, stays) = self.acts(), other.acts()
+        return mine and stays and not theirs or theirs and kept and not mine
+
+    @cached_property
     def denied(self) -> bool:
         """`not included` and `excluded` mean the same."""
-        return ((self.polarity == "negative" or self.modality == "must_not") + concepts(self.main, self.tag)[1]) % 2 == 1
+        plain, part = self._parts()
+        said = self.polarity == "negative" or self.modality == "must_not"
+        if said and (part or self.gratis):  # Then the denial may be the one that was taken out.
+            pack = language(self.tag)
+            rest = re.sub(pack.neutral, " ", plain)
+            said = re.search(pack.negation, rest) is not None or any(name == "must_not" and re.search(pattern, rest) for pattern, name in pack.modality)
+        return ((said or _NOBODY.search(plain) is not None) + concepts(plain if part or self.gratis else self.main, self.tag)[1]) % 2 == 1
 
     @cached_property
     def values(self) -> tuple[Fact, ...]:
@@ -298,11 +448,18 @@ class Passage:
         text = self.text
         for phrase in self.exceptions:
             text = text.replace(phrase, " " * len(phrase))
-        found = facts(text, self.tag)
+        found = [f for f in facts(text, self.tag) if f.start >= leading(text)]  # The number of a section is no amount.
         if self.form == "cell" and (single := [f for f in found if f.kind == "number" and f.start >= len(text) - len(self.said)]) and all(f.unit is None for f in single):
             unit = label_unit(self.context[-1], self.tag) if self.context else None
             found = [replace(f, unit=unit) if f in single else f for f in found]
         return tuple(found)
+
+
+@lru_cache(maxsize=1)
+def _spans() -> frozenset[str]:
+    """Stems of the units of time, which name nothing."""
+    pack = language("en")
+    return frozenset(pack.stem(w) for w, unit in pack.units.items() if UNITS.get(unit, ("",))[0] in _TIME)
 
 
 @lru_cache(maxsize=65536)

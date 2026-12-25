@@ -4,19 +4,21 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import groupby
+from os.path import commonprefix
 import re
 
 from ..domain.scope import ANY, Scope
 from ..extract.languages import folded, language
-from ..extract.quantities import UNITS, WEEKDAYS, Fact, convert, named, opposed, pace, rhythms, same_clock, told_rate, told_side
+from ..extract.quantities import UNITS, WEEKDAYS, Fact, convert, counted, facts, named, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.text import squash
 from .groups import bounded, groups, limits, mentions
-from .matching import ACTIONS, APART, CONTRARY, DENYING, NEAR, SURE, Index, Link, Passage, concepts, measure, unvalued
+from .matching import ACTIONS, APART, CONTRARY, DENYING, ENDING, GENERAL, LASTING, NEAR, SURE, Index, Link, Passage, concepts, leading, measure, ordinals, unvalued
 from .values import _SIGN, show
 
-VERSION = "10"
+VERSION = "11"
 MARGIN = 0.1  # candidates this close to the best one are considered together
 SAME_STEP = 0.4
 REVIEW = ("conflict", "outdated", "upcoming", "unclear", "qualifier", "missing", "extra", "order")  # in order of urgency
@@ -105,7 +107,7 @@ def _value(governing: Fact, other: Fact) -> tuple[str, str]:
         return "conflict", "value"
     if value == governing.value:
         signs = {governing.operator, other.operator}
-        return ("equal" if len(signs) == 1 else "conflict" if signs in ({"le", "ge"}, {"lt", "gt"}, {"le", "gt"}, {"lt", "ge"}) else "bound"), "value"
+        return ("equal" if len(signs) == 1 or "eq" in signs and signs <= {"eq", "le", "ge"} and governing.side == other.side else "conflict" if signs in ({"le", "ge"}, {"lt", "gt"}, {"le", "gt"}, {"lt", "ge"}) else "bound"), "value"
     if "approx" in (governing.operator, other.operator):
         close = abs(value - governing.value) * 10 <= abs(governing.value)
         return ("bound" if close else "conflict"), "value"
@@ -197,7 +199,7 @@ def _days(passage: Passage) -> frozenset[str]:
 def _recurring(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
     """Statements about how often or on which day something happens, if they have nothing in common."""
     result = []
-    one, two = ({x.pace: x for x in rhythms(p.main, p.tag)} for p in (governing, other))
+    one, two = ({x.pace: x for x in rhythms(p.text, p.tag)} for p in (governing, other))
     if one and two and not one.keys() & two.keys():
         a, b = next(iter(one.values())), next(iter(two.values()))
         if not (a.stated and b.stated):  # Both amounts are compared as values.
@@ -210,12 +212,104 @@ def _recurring(governing: Passage, other: Passage) -> list[tuple[str, Difference
     return result
 
 
+def _everything(passage: Passage) -> list[Fact]:
+    """Every amount, date and time that a statement gives, also in its conditions and as a word. The number of its section is none."""
+    behind = leading(passage.text)
+    found = {f.start: f for f in (*(f for _, f in counted(passage.text, passage.tag)), *facts(passage.text, passage.tag), *passage.values)}
+    paced = {x.stated.start for x in rhythms(passage.text, passage.tag) if x.stated}  # `Every seven days` is compared as a rhythm.
+    return [found[at] for at in sorted(found) if at >= behind and at not in paced]
+
+
+def _answered(stated: Fact, known: Fact) -> bool:
+    """Whether one amount of the governing statement says what the other one says. How they differ in detail is told elsewhere."""
+    if stated.kind in ("date", "period"):
+        return stated.kind == known.kind and stated.value == known.value  # The sides are compared as days.
+    if stated.kind != known.kind and "unlimited" not in (stated.kind, known.kind):
+        return False
+    if (stated.unit is None) != (known.unit is None) and stated.kind == known.kind == "number" and not any(f.family.startswith("count:") and f.unit for f in (stated, known)) and any(f.operator != "eq" for f in (stated, known)):
+        return False
+    return _value(known, stated)[0] == "equal" or _value(known, stated)[0] == "bound"
+
+
+def _priced(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
+    """`Free of charge` beside an amount that somebody pays."""
+    if governing.gratis == other.gratis:
+        return []
+    amounts = [f for f in (other if governing.gratis else governing).values if f.family == "money" or f.unit is None and {"fee", "price", "pay"} & (other if governing.gratis else governing).words.keys()]
+    told = "free of charge", ", ".join(map(_tell, amounts))
+    return [("conflict", Difference("value", *(told if governing.gratis else reversed(told))))] if amounts and all(f.value for f in amounts) else []
+
+
+def _complement(governing: Passage, other: Passage) -> bool:
+    """Whether one bounds what the other one leaves, as `at most 21 days` and `more than 21 days`."""
+    pairs = [(a, b) for a in governing.values for b in other.values if a.kind == b.kind == "number" and a.family == b.family and a.unit and b.unit and a.base == b.base]
+    return any({a.operator, b.operator} in ({"le", "gt"}, {"lt", "ge"}) for a, b in pairs)
+
+
+def _more(one: Passage, far: Passage) -> list[tuple[str, str]]:
+    """Amounts, dates, days, rhythms and places in an order that one side states and the other one does not, with their aspect. As long as there is one, nobody knows that both say the same."""
+    known = _everything(far)
+    result = [("value", _tell(f)) for f in _everything(one) if f.kind != "version" and not any(_answered(f, x) for x in known)]
+    pack, paces = language(far.tag), {x.pace for x in rhythms(far.text, far.tag)}
+    units = {u for f in known for u in f.per} | {str(u) for w in re.findall(r"[^\W\d_]+", far.text) if (u := pack.word(pack.units, w))}  # `Per month` in a table, and `a monthly price`.
+    result += [("rate", str(x)) for x in rhythms(one.text, one.tag) if x.pace not in paces and not (x.times == x.span == 1 and x.unit in units) and not any(x.stated and _answered(x.stated, f) for f in known)]
+    days, theirs = _days(one), _days(far) | {x.name for label in far.context for x in named(label, far.tag)}
+    if not (theirs and days.isdisjoint(theirs) and (one.denied != far.denied or one.against(far))):  # `Closed on Friday` beside `open from Sunday to Thursday`.
+        result += [("value", x) for x in WEEKDAYS if x in days - theirs]
+    halves, theirs_ = (Counter(folded(w)[0] for w in re.findall(r"[^\W\d_]+", p.text) if folded(w)[0] in language(p.tag).parts) for p in (one, far))
+    if one.tag == far.tag and any(f.kind == "number" for f in known):  # `An hour and a half` beside `an hour`.
+        result += [("value", x) for x in sorted((halves - theirs_).keys())]
+    months = {x.name for x in named(far.text, far.tag)}
+    result += [("value", x.name) for x in named(one.text, one.tag) if x.kind == "month" and x.name not in months]
+    places = {number for _, number in ordinals(far.text, far.tag)}
+    return result + [("value", f"{number}. {name}") for name, number in ordinals(one.text, one.tag) if name and number not in places]
+
+
+def _omitted(governing: Passage, other: Passage) -> list[tuple[str, str]]:
+    """What the governing statement states and the page does not. A page may tell one of several amounts of a kind, and it may leave out since when a rule holds."""
+    told = {measure(f) for f in other.values}
+    dated = governing.scope.effective_from or governing.scope.effective_to
+    passed = {_tell(f) for f in _everything(governing) if f.kind in ("date", "period") and dated or f.kind == "version" or measure(f) in told}
+    return [(aspect, x) for aspect, x in _more(governing, other) if x not in passed and not (x in WEEKDAYS and _days(other))]
+
+
+def _span(passage: Passage) -> dict[str, str]:
+    """The first and the last day that a statement gives, as in `from 1 October to 31 January`."""
+    found = [f for f in facts(passage.text, passage.tag) if f.kind == "date" and not f.ambiguous]
+    result = {}
+    for at, fact in enumerate(found):
+        if fact.side[0] in ("until", "before") or at and _UPTO.fullmatch(passage.text[found[at - 1].end:fact.start]):
+            result["last"] = str(fact.value)
+        elif fact.side[0] == "from":
+            result["first"] = str(fact.value)
+    return result if len(result) == len(found) else {}
+
+
+def _dates(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
+    """Something that ends on two days, or begins on two."""
+    mine, theirs = _span(governing), _span(other)
+    return [("conflict", Difference("date", f"{side} day {mine[side]}", f"{side} day {theirs[side]}")) for side in ("first", "last") if side in mine and side in theirs and abs(date.fromisoformat(mine[side]) - date.fromisoformat(theirs[side])) > timedelta(days=side == "last")]  # `Until 31 January` and `before 1 February`.
+
+
+def _placed(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
+    """`From the first day` and `from the third day`, if each side names one place of the same thing."""
+    result = []
+    mine, theirs = (defaultdict(set) for _ in range(2))
+    for table, passage in ((mine, governing), (theirs, other)):
+        for name, number in ordinals(passage.text, passage.tag):
+            table[name].add(number)
+    for name in sorted(mine.keys() & theirs.keys() - {""}):
+        if len(mine[name]) == len(theirs[name]) == 1 and mine[name] != theirs[name]:
+            result.append(("conflict", Difference("value", f"{min(mine[name])}. {name}", f"{min(theirs[name])}. {name}")))
+    return result
+
+
 def _amounts(governing: Passage, other: Passage) -> list[tuple[str, Difference]]:
     """How many of the same things, if a side writes the number as a word. Two digits are compared as values."""
     result = []
     for name in sorted(governing.amounts.keys() & other.amounts.keys()):
         a, b = governing.amounts[name], other.amounts[name]
-        if not (a in governing.values and b in other.values):
+        if not (a in governing.values and b in other.values) or a.family != b.family:
             state, aspect = _value(a, b)
             if state != "equal":
                 result.append(("qualifier" if state == "bound" else state, Difference(aspect, _tell(a), _tell(b))))
@@ -291,6 +385,8 @@ def _phrases(aspect: str, governing: Passage, other: Passage) -> list[tuple[str,
         for phrase in own:
             words = _phrase(unvalued(phrase, one.tag), one.tag) or _phrase(phrase, one.tag)  # The values are compared on their own, so `2 mm` and `0.2 cm` are no difference.
             named = {x.head for items in one.links.values() for x in items if x.name in DENYING and x.text in squash(phrase)} if one.tag == far.tag else set()
+            if one.tag != far.tag:  # A word that nobody translated shows no difference. The whole pair is doubted for it.
+                words -= concepts(phrase, one.tag)[2]
             if not words or _overlap(words, everything) >= 0.6 and named <= everything or words <= dims or one.tag != far.tag and not any(w in everything for w in words) and getattr(far, aspect + "s"):
                 continue
             result.append(("qualifier", Difference(aspect, squash(phrase) if omitted else "", "" if omitted else squash(phrase))))
@@ -336,11 +432,20 @@ def _unknown(governing: Passage, other: Passage) -> bool:
     return bool(mine[1] and theirs[2] - mine[0] or theirs[1] and mine[2] - theirs[0]) and (mine[1] - theirs[1]) % 2 == 1
 
 
-def relate(governing: Passage, other: Passage, score: float) -> Relation:
-    """What two statements about the same subject have to say to each other. `apart` means that they are about different things after all."""
+def relate(governing: Passage, other: Passage, score: float, *, equal: bool = False) -> Relation:
+    """What two statements about the same subject have to say to each other. `apart` means that they are about different things after all.
+
+    `equal` tells that none of them governs, so that either one can name something that the other one does not.
+    """
     if governing.tag == other.tag and governing.wording == other.wording:
         return Relation("same", governing, other, score=score)
-    found = _values(governing, other) + _recurring(governing, other) + _amounts(governing, other)
+    found = _values(governing, other) + _recurring(governing, other) + _amounts(governing, other) + _placed(governing, other) + _priced(governing, other)
+    ends, denied = governing.ends(other), governing.denied != other.denied
+    complement = (ends or denied) and _complement(governing, other)  # `We remove what was left for more than 21 days` and `it may stay for at most 21 days`.
+    if complement:
+        found = [x for x in found if x[1].aspect != "value"]
+    if not any(d.aspect in ("date", "period") for _, d in found):
+        found += _dates(governing, other)
     apart, against = _numbers(governing, other), governing.against(other)
     valued = [d for state, d in found if state == "conflict"]
     said = [(a, b) for a, b in against if a in governing.states and b in other.states]
@@ -357,7 +462,9 @@ def relate(governing: Passage, other: Passage, score: float) -> Relation:
     turned, unsure = _links(governing, other)
     turned += [Difference("wording", a, b) for a, b in said]
     found += [("unclear", d) for d in (*unsure, *(Difference("wording", a, b) for a, b in against if (a, b) not in said))]
-    denied = governing.denied != other.denied and not _begins(governing, other)
+    denied = denied and not _begins(governing, other) and not complement and not (ends and any(_answered(b, a) for a in governing.values for b in other.values))  # `No ferry leaves` and `every ferry stays`.
+    if governing.lacking != other.lacking:
+        found.append(("unclear", Difference("polarity", *("denied of a part" if x.lacking else "stated" for x in (governing, other)))))
     days, others = _days(governing), _days(other)
     if (denied + len(turned)) % 2 and days and others and days.isdisjoint(others):  # `Open from Monday to Friday` and `closed on Saturday`.
         found = [x for x in found if x not in _recurring(governing, other)]
@@ -385,24 +492,73 @@ def relate(governing: Passage, other: Passage, score: float) -> Relation:
         found = [x for x in found if x[0] not in ("omitted", "added")]
     if not found:
         found = _provided(governing, other)
+    lacking = {a for a, _ in against}, {b for _, b in against}
+    mine, theirs = _left(governing, other) - lacking[0], _left(other, governing) - lacking[1]
+    if governing.form != "cell" and not (mine & governing.named) - GENERAL:  # `Exports` and `exported files`, `items` and `products`.
+        theirs -= GENERAL
+    if governing.tag == other.tag:  # `North` and `northern`.
+        kin = {(a, b) for a in mine for b in theirs if (same := len(commonprefix((a, b)))) >= 5 and same * 5 >= max(len(a), len(b)) * 3}
+        mine, theirs = mine - {a for a, _ in kin}, theirs - {b for _, b in kin}
+    if ends and other.values:
+        mine, theirs = mine - ENDING - LASTING, theirs - ENDING - LASTING
+    if not mine & (governing.home | governing.proper):  # `At the northern station, parking is free` on the page of this station, and a rule for all of them.
+        theirs -= other.home
+    if governing.form != "cell" and (plans := _offers(other)) and not _offers(governing):  # What holds for everybody holds for one plan.
+        theirs -= {*plans, *_phrase(" ".join(plans.values()), other.tag)}
     kinds = {state for state, _ in found}
-    differences = tuple(d for _, d in found)
-    mine, theirs = governing.alone(other) - {a for a, _ in against}, other.alone(governing) - {b for _, b in against}
     measured = {measure(f) for f in governing.values if f.unit} & {measure(f) for f in other.values if f.unit}
     counted = all(d.aspect in ("value", "rate") for state, d in found if state == "conflict")
     alike = not counted or measured or not mine or not theirs or score >= 0.8  # `The depot accepts 40 boats` and `A member can borrow 30 boats of the depot` count the same things, and still say something else.
-    if "conflict" in kinds:
-        kind = "conflict" if score >= SURE and alike else "unclear"
+    if score < SURE and kinds & {"conflict", "unclear"} and not _same_thing(governing, other, ()):
+        kind = "similar"
+    elif "conflict" in kinds:
+        kind = "conflict" if score >= SURE and alike and _same_thing(governing, other, () if equal else theirs) else "unclear"
     elif "unclear" in kinds:
         kind = "unclear"
     elif kinds & {"qualifier", "omitted", "added"}:
         kind = "qualifier"
-    else:
-        mine, theirs = governing.words.keys() - other.words.keys() - other.around, other.words.keys() - governing.words.keys() - governing.around
-        kind = "agrees" if score >= SURE and (measured or not mine or not theirs or score >= 0.8) else "similar"
-        if kind == "similar":
-            differences = (Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs))),)
-    return Relation(kind, governing, other, differences, score)
+    elif score < SURE or _bare(governing) or _bare(other) or theirs and not (compared and _same_thing(governing, other, ())):
+        kind = "similar"
+        found.append((kind, Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs)))))
+    else:  # An agreement has an answer for everything that the page says.
+        theirs |= _conditioned(other, governing) if other.tag != governing.tag else set()
+        found = [("unclear", Difference(aspect, "", x)) for aspect, x in _more(other, governing) if not complement or aspect != "value"] or [("unclear", Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs)))) for _ in "x" if theirs]
+        kind = "unclear" if found else "agrees"
+        if not found and not complement and (left_out := _omitted(governing, other)):
+            kind, found = "qualifier", [("qualifier", Difference(aspect, x, "")) for aspect, x in left_out]
+    return Relation(kind, governing, other, tuple(d for _, d in found), score)
+
+
+def _left(one: Passage, other: Passage) -> set[str]:
+    """What a statement names or says and the other one does not. Values and places in an order are compared on their own."""
+    placed = {w for word in language(one.tag).ordinals for w in concepts(word, one.tag)[0]}
+    counted = {w for f in (*one.values, *other.values) for word in [f.unit or ("version" if f.kind == "version" else "")] if word for w in concepts(word, "en")[0]}  # `5 projects` beside `unlimited projects`.
+    return {w for w in one.alone(other) if not w.startswith("unit:") and w not in placed} - one.light - counted
+
+
+def _conditioned(one: Passage, other: Passage) -> set[str]:
+    """What the conditions of a statement name and the other one does not."""
+    words = {w for phrase in (*one.conditions, *one.exceptions) for w in concepts(unvalued(phrase, one.tag), one.tag)[0]}
+    return {w for w in words - other.words.keys() - other.around - one.light if not any(w in concepts(x, other.tag)[0] for x in (*other.conditions, *other.exceptions))}
+
+
+def _same_thing(governing: Passage, other: Passage, beyond: Iterable[str]) -> bool:
+    """Whether both name the same thing, and the page nothing else. `We keep each of them for 35 days` names none, whatever its heading is about, and `the pharmacy across the street` is no part of the clinic."""
+    if other.named & frozenset(beyond) or other.refers:
+        return False
+    return bool((other.named | other.around) & (governing.named | governing.around))
+
+
+def _bare(passage: Passage) -> bool:
+    """A heading, or a few words that say nothing about their subject. Nothing can agree with them."""
+    if passage.form in ("heading", "title"):
+        return True
+    if passage.values or passage.amounts or passage.denied:
+        return False
+    if passage.form == "cell":
+        return passage.context[-1:] == (passage.said,) or not passage.said
+    pack = language(passage.tag)
+    return not pack.nominal and not any(pack.has(pack.verbs, w) or re.fullmatch(pack.verb, w) for w in re.findall(r"[^\W\d_][\w'-]*", folded(passage.text)[0]))
 
 
 # Editions and time ---------------------------------------------------------------------------------------------
@@ -470,7 +626,13 @@ def _settle(found: Sequence[Relation], other: Passage) -> Relation | None:
     settled = [x for x in near if x.governing.scope.applies_to(other.scope).state == "yes"]
     pool = settled if settled and max(x.score for x in settled) >= top - MARGIN / 2 else near
     order = ("same", "agrees", "qualifier", "conflict", "unclear", "similar")
-    return min(pool, key=lambda x: (-round(x.score / 0.03), order.index(x.kind), x.governing.at))  # A name would depend on the history of the workspace.
+    return min(pool, key=lambda x: (x.kind != "same", *_misses(x.governing, other), -round(x.score / 0.03), order.index(x.kind), x.governing.at))  # A name would depend on the history of the workspace.
+
+
+def _misses(governing: Passage, other: Passage) -> tuple[int, float]:
+    """How badly a governing statement fits the page: another day, then how much of what the page names it leaves out. How many words it has does not count."""
+    days, theirs = _days(governing), _days(other)
+    return (0 if not theirs or days & theirs else 1 if not days else 2), round(sum(other.words[w] for w in _left(other, governing)), 2)
 
 
 def match(governing: Iterable[Passage], others: Iterable[Passage], moment: str, *, least: float = NEAR) -> Result:
@@ -660,7 +822,7 @@ def peers(passages: Iterable[Passage], moment: str, beside: Iterable[Passage] = 
             first, second = sorted((passage, near), key=lambda p: p.at)
             if first.scope.applies_to(second.scope).state == "no" or second.scope.applies_to(first.scope).state == "no":
                 continue
-            relation = relate(first, second, score)
+            relation = relate(first, second, score, equal=True)
             if relation.kind != "conflict" or score < 0.75 or first.alone(second) and second.alone(first):  # Each names something that the other does not, and none of them governs.
                 continue
             if not any(_narrower(a, b, around) or _excepted(a, b, index, around) for a, b in ((first, second), (second, first))):
