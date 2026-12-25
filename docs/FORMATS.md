@@ -1,5 +1,7 @@
 # Data formats
 
+[هذا الدليل بالعربية](FORMATS.ar.md)
+
 Reference for the persisted and exchanged data. This page states what the code enforces. Every format has an integer major version. A reader refuses versions it does not know. A changed meaning needs a new major version, a migration and a test.
 
 ## Records, wire schema 1

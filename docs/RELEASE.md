@@ -1,5 +1,7 @@
 # Check one release on all its surfaces
 
+[هذا الدليل بالعربية](RELEASE.ar.md)
+
 A release is more than its code. There are promises, help pages, translations, the edition for the version before, and the pages that readers open. The same number stands on many of them, and not every place that says something else is wrong. This guide changes one product and shows who has to act on what.
 
 The example has a product with two plans and three languages. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one. What each change should lead to was written down by hand before the first run, for every place, in `tests/fixtures/one-release-scenarios.toml`.

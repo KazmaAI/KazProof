@@ -1,5 +1,7 @@
 # Let an AI agent judge
 
+[هذا الدليل بالعربية](JUDGE.ar.md)
+
 Rules compare words and numbers. They find much, and they do not understand it. So KazProof has a judge: your AI agent reads what the rules found, looks for proof in your files, and says what is true. KazProof checks every quotation of it and keeps the verdict. You can overrule each one.
 
 The judge is on in every project, also in one that you made before there was a judge. That sends nothing anywhere and starts nothing. Until the agent or you have looked, the results are called what they are: **found by rules, not judged yet**.

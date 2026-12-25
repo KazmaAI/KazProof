@@ -1,5 +1,7 @@
 # How a verdict is reached
 
+[هذا الدليل بالعربية](AUDIT.ar.md)
+
 This page describes the implemented behavior of `kazproof audit` and `kazproof explain`. File formats are in [FORMATS](FORMATS.md).
 
 ## The steps
@@ -186,4 +188,4 @@ Every sentence of a guide can be right while a new option is missing from it. Af
 | `hidden` | The product does not show it itself, for example an option without help on purpose |
 | `internal` | Left out by a rule under `[[internal]]` that gives a reason |
 
-An undocumented name makes the audit incomplete, exit code 3, and prevents a clean baseline. `watch` reports each new one once. It is not a finding, because nothing that is written is wrong. A program or registry that could not be read completely is reported too, since its missing names are unknown.
+An undocumented name makes the audit incomplete, exit code 3, and prevents an approval as `clean`. `watch` reports each new one once. It is not a finding, because nothing that is written is wrong. A program or registry that could not be read completely is reported too, since its missing names are unknown.

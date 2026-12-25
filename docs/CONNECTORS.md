@@ -1,5 +1,7 @@
 # Check documents that lie in another system
 
+[هذا الدليل بالعربية](CONNECTORS.ar.md)
+
 A help center, a wiki or a drive does not lie in a folder. Its pages change at any time, move, get other rights and disappear, and nobody tells the checker. A source of the kind `feed` gets such documents through a **connector**: a small program of yours that hands them over page by page. This page shows one, how to try it, and what happens when a document changes or may no longer be read.
 
 KazProof brings no connector for a real product and contacts none. You decide which program runs and what it may read. The example is an invented wiki in a file. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one.

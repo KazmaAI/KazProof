@@ -1,5 +1,7 @@
 # Correct what was found
 
+[هذا الدليل بالعربية](REMEDIATION.ar.md)
+
 `kazproof audit` says what is wrong and `kazproof group` says what belongs together. This page is about the correction. KazProof writes proposals and patches, and it never changes a source. [Bring an old audit to an approved release](BACKLOG.md) shows all steps with an example. [The window](WINDOW.md#correct) leads through the same steps without commands.
 
 ## From a cause to a correction
@@ -19,13 +21,13 @@
 
 | Answer | Meaning |
 | --- | --- |
-| right with the patch | The rules wrote new words, and with them the evidence agrees |
-| write it | A person has to write the words, and the reason is given |
-| publish the page again | The page is written correctly, readers still see the former version |
-| change the product | The page repeats a valid promise, so the page must not change |
-| decide what the policy says | Two valid policies disagree |
-| read it again after the change | The new words are there, and no rule can tell whether they are right |
-| still wrong with the patch | A patch of a person does not correct the place |
+| `right with the patch` | The rules wrote new words, and with them the evidence agrees |
+| `write it` | A person has to write the words, and the reason is given |
+| `publish the page again` | The page is written correctly, readers still see the former version |
+| `change the product` | The page repeats a valid promise, so the page must not change |
+| `decide what the policy says` | Two valid policies disagree |
+| `read it again after the change` | The new words are there, and no rule can tell whether they are right |
+| `still wrong with the patch` | A patch of a person does not correct the place |
 
 The rules write a new sentence only if it states one number in digits and the evidence states another one. The words around it follow the number, in English and Arabic: `1 day` and `30 days`, `7 أيام` and `30 يوما`. In Arabic, one and two change the sentence itself, so a person writes them. Versions, several numbers, hidden text, a sentence without a number and every other case are for a person. A guess would look like a correction.
 
@@ -49,17 +51,17 @@ A cause that somebody corrected without a proposal can be recorded in the same w
 
 | Answer | Meaning | What to do |
 | --- | --- | --- |
-| is right now | The words or the product changed, and the evidence agrees | |
-| no longer says it | The sentence was removed, and it stands nowhere else | |
-| was changed and is still wrong | The new words are a mistake as well. For two versions of a page this includes any other difference in the same passage | Correct it again |
-| still has the former state | Nobody changed the page, it has a new name, or its site was not published yet | Change or publish it |
-| has to follow in the file of claims | The page changed, and your list still has the former sentence | Record the list again |
-| is no longer read | The project file leaves the file out now, it was never captured here, or the source of the page or of its evidence cannot be read at the moment | Capture it, or let the verifier read it |
-| is not proven | No rule can judge the new words, or the evidence is incomplete | Somebody who did not write them uses `kazproof review decide` |
-| has to be read by the verifier | The words say nothing about the evidence any more, a promise was deleted, a page is no longer compared, or an earlier audit did not say what it had read | `--inspected` |
-| rests on somebody who made the correction | An editor decided that it is right, chose other evidence or left some of it out | Somebody else decides |
-| has no proof that the check finds the mistake | Only with `fix verify`: the check does not call the former state wrong | Look at the evidence and at its selector |
-| was not changed | The finding is gone although nothing was corrected | `kazproof review withdraw`, if it was wrong |
+| `is right now` | The words or the product changed, and the evidence agrees | |
+| `no longer says it` | The sentence was removed, and it stands nowhere else | |
+| `was changed and is still wrong` | The new words are a mistake as well. For two versions of a page this includes any other difference in the same passage | Correct it again |
+| `still has the former state` | Nobody changed the page, it has a new name, or its site was not published yet | Change or publish it |
+| `has to follow in the file of claims` | The page changed, and your list still has the former sentence | Record the list again |
+| `is no longer read` | The project file leaves the file out now, it was never captured here, or the source of the page or of its evidence cannot be read at the moment | Capture it, or let the verifier read it |
+| `is not proven` | No rule can judge the new words, or the evidence is incomplete | Somebody who did not write them uses `kazproof review decide` |
+| `has to be read by the verifier` | The words say nothing about the evidence any more, a promise was deleted, a page is no longer compared, or an earlier audit did not say what it had read | `--inspected` |
+| `rests on somebody who made the correction` | An editor decided that it is right, chose other evidence or left some of it out | Somebody else decides |
+| `has no proof that the check finds the mistake` | Only with `fix verify`: the check does not call the former state wrong | Look at the evidence and at its selector |
+| `was not changed` | The finding is gone although nothing was corrected | `kazproof review withdraw`, if it was wrong |
 
 Published pages and other languages that no longer agree with the new words become places of the same cause. A site that still shows the former sentence keeps the cause open.
 

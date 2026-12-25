@@ -1,5 +1,7 @@
 # Check PDF files, Office files, scans and API descriptions
 
+[هذا الدليل بالعربية](FILES.ar.md)
+
 Much of what readers believe stands in a PDF, in a Word file or in a table of prices. These files have no lines, so nobody can say "line 12". This page shows how KazProof reads them, how it names a place that you can find in the file, and what happens with a page that is only a picture.
 
 The example is an invented library. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one. [Install KazProof](FIRST-STEPS.md#1-install) first, so that the command `kazproof` exists. No other program is needed.
@@ -260,7 +262,7 @@ The words are right again, but nobody said so yet. Whoever corrected them record
 
 Text files are read as well: Markdown, HTML, plain text and reStructuredText, and a `README`, `CHANGELOG` or `CONTRIBUTING` without an ending.
 
-**A document that nobody can read is named.** There is no reader for OpenDocument, RTF, EPUB, AsciiDoc, LaTeX, Org, Textile, wiki text, notebooks, mail, Pages and Numbers. Such a file makes the result incomplete, each time, until you save it in another format or leave it out with [`exclude`](FORMATS.md#project-file-schema-1). A file whose ending says nothing is no gap, but `extract` lists it under `Not looked at`, and a clean approval is not possible until it is renamed or left out.
+**A document that nobody can read is named.** There is no reader for OpenDocument, RTF, EPUB, AsciiDoc, LaTeX, Org, Textile, wiki text, notebooks, mail, Pages and Numbers. Such a file makes the result incomplete, each time, until you save it in another format or leave it out with [`exclude`](FORMATS.md#project-file-schema-1). A file whose ending says nothing is no gap, but `extract` lists it under `Not looked at`, and an approval as `clean` is not possible until it is renamed or left out.
 
 `read` lists what was left out on purpose, with its number. What could not be read is another matter: it makes the result incomplete until somebody repairs the file or excludes it.
 

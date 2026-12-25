@@ -1,5 +1,7 @@
 # Guides
 
+[هذا الدليل بالعربية](README.ar.md)
+
 KazProof compares what documents say with what decides it: rules, programs, settings, published pages and versions in other languages. It shows the evidence, says what needs another look after a change, and leaves the decisions to people. It runs on your computer, needs no account, and reads your files without changing them.
 
 **If you never used a terminal, begin with [the window](WINDOW.md)** ([بالعربية](WINDOW.ar.md)). It needs no commands. That guide installs KazProof on Windows and leads through a first check.

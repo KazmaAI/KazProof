@@ -1,5 +1,7 @@
 # Your first audit
 
+[هذا الدليل بالعربية](FIRST-STEPS.ar.md)
+
 A small library tells its members in English and Arabic how long they can keep a book. One page is wrong, one translation lost a word, and then the rules change. This guide goes the whole way: find the mistakes, correct them, have somebody else confirm it, approve the result, and follow the next release. It takes about half an hour, needs no account and no connection, and ends with your own documents.
 
 This guide types commands. If you want to work with a window and a mouse, read [the guide to the window](WINDOW.md) ([بالعربية](WINDOW.ar.md)) instead.

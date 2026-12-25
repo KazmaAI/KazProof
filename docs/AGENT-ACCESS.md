@@ -1,5 +1,7 @@
 # Let an agent read along
 
+[هذا الدليل بالعربية](AGENT-ACCESS.ar.md)
+
 An agent that edits code or documents can ask KazProof what its change does to the documents, why an answer is what it is, and which finding comes next. It gets the same results as you do in the console. It has no way to correct, approve, close or publish anything. In a project with [the judge](JUDGE.md) it can also store verdicts, with proof that KazProof checks. The sample of this page has no judge.
 
 If KazProof is not installed yet, or if the agent should do a whole check and explain it to you, take one of the two texts in [Begin with an agent](AGENT-START.md).

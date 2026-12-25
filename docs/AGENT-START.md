@@ -1,5 +1,7 @@
 # Begin with an agent
 
+[هذا الدليل بالعربية](AGENT-START.ar.md)
+
 You have the files of a release and an agent. A chat on a web page usually cannot do this. You need an agent that can run commands on this computer. This page holds a text that you paste into it. The agent then installs KazProof, shows that it works and waits. The work with your documents is a second text, which you get when KazProof is there.
 
 ## 1. Let the agent install KazProof
@@ -40,7 +42,7 @@ The console prints the same one. You need these commands only in a terminal:
 
 The agent reads, runs checks, [judges what the rules found](JUDGE.md) and explains. For every verdict it needs a proof in your files, which KazProof checks letter by letter, and you can overrule it. With the task `explain`, or if the judge is off in the project, it only reads and explains. It hands over the findings with their places, what was not checked, and the decisions that wait for you, each with a recommendation. The text forbids it to approve, verify, close or publish anything, and to change a document. KazProof itself refuses decisions under the name `agent`. An agent that takes another name is not stopped by that.
 
-What an agent reads goes to whoever runs its model. Do not name documents that must not go there. If the agent should have no console at all, [connect it to the server](AGENT-ACCESS.md), which can only read.
+What an agent reads goes to whoever runs its model. Do not name documents that must not go there. If the agent should have no console at all, [connect it to the server](AGENT-ACCESS.md). There it can only read and, if the project has a judge, store answers that KazProof checked.
 
 ## The text in English
 

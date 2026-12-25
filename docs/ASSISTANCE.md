@@ -1,5 +1,7 @@
 # Let a model suggest
 
+[هذا الدليل بالعربية](ASSISTANCE.ar.md)
+
 Rules decide what they can prove. Everything else waits for a person. A model can read these statements first and suggest an answer, if you allow it. It never decides, and an audit without a model gives the same result as an audit with one.
 
 This way is for a person who wants to decide everything alone. If the AI should judge and you only overrule it where you see it otherwise, use [the judge](JUDGE.md) instead. It is on by default and takes the same permission file. For an AI program that is installed on this computer, `kazproof judge allow` [writes that file for you](JUDGE.md#an-ai-program-on-this-computer). The sample of this page has it switched off.
@@ -168,7 +170,7 @@ Reports are encrypted before they are stored.
     reader suggests supported: The report is encrypted and then stored.
 ```
 
-Both statements still wait. A new audit would say the same as before.
+Both statements still wait. A new audit would say the same as before. `kazproof assist list` shows the suggestions with their quotations at any time, and the statements for which no usable answer came.
 
 ## 5. Decide
 

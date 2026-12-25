@@ -1,5 +1,7 @@
 # Read a published site
 
+[هذا الدليل بالعربية](LIVE.ar.md)
+
 A built folder shows what your generator wrote. Readers get what the server sends, and that can be an older build, a redirect, a sign-in page or nothing. A source of the kind `live` asks the site itself. [Compare a site](SITES.md) explains what is compared then. This page is about reading it: who allows it, what is asked, and why a page that nobody could read never counts as checked.
 
 KazProof opens no connection unless you name a permission file on the command line. A project file cannot allow it, because everybody who proposes a change can edit that file.

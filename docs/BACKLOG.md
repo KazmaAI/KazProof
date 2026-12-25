@@ -1,5 +1,7 @@
 # Bring an old audit to an approved release
 
+[هذا الدليل بالعربية](BACKLOG.ar.md)
+
 An audit from last winter left a list of findings. Some were corrected since, some were copied to other pages, and one asks for a proof that nobody has. This guide takes such a list to the point where nothing of it is open, where somebody answers for the result, and where it can be taken back.
 
 Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one. [Correct what was found](REMEDIATION.md) explains each step in general. [The window](WINDOW.md#projects) can import an old audit too, with a preview first.

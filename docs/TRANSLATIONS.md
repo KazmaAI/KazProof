@@ -1,5 +1,7 @@
 # Compare translations
 
+[هذا الدليل بالعربية](TRANSLATIONS.ar.md)
+
 A translation can read well and say something else. "Only administrators" becomes "all users", 30 days become 14, a denial gets lost, a warning is missing, a button has another name in the program. KazProof has to know which files are versions of each other. From then on every version is compared with its original, passage by passage. The comparison works without a network, a translation service or a model. It does not judge style.
 
 The example is a fictional help in English, Arabic and French with the texts of its program. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one.
@@ -79,13 +81,13 @@ open  help/fr/backups.md
     There is no vocabulary for French, so only figures, code, links and the number of passages were compared
 ```
 
-A lost denial in a text of the program, one number and one word each change what readers do. The Arabic numerals `٧ أيام` in the same page are right, and so is the reordered sentence about backups. Both are not reported.
+A lost denial in a text of the program, one number and one word each change what readers do. The Arabic numerals `٧ أيام` in the same page are right, and so is the reordered sentence about backups. Neither of them is reported.
 
 A missing French page is mentioned with low severity, because the project declares what readers get instead. Without `fallback` it would be a gap with medium severity. The French page itself stays open. KazProof has a vocabulary for English and Arabic, so in every other language it compares figures, code, links, names in the program and the number of passages, and says that this proves nothing about the rest.
 
 ## 3. Allow what differs on purpose
 
-Write down why a version differs, and it is a decision instead of a defect. The rule covers this heading on this page and nothing else. If it covers nothing any more, you are told.
+Write down why a version differs, and it is a decision instead of a mistake. The rule covers this heading on this page and nothing else. If it covers nothing any more, you are told.
 
 ```diff
 --- project.toml

@@ -1,6 +1,8 @@
 # Write a report
 
-`audit` and `watch` decide what is right. `report` shows it to somebody else: what is wrong and where, what nobody knows, and what happened since an earlier state. It reads the workspace and changes nothing in it. In [the window](WINDOW.md#reports), the page Reports makes the same files.
+[هذا الدليل بالعربية](REPORTS.ar.md)
+
+`audit` and `watch` decide what is right. `report` shows it to somebody else: what is wrong and where, what nobody knows, and what happened since an earlier state. It reads the workspace and changes nothing in it. In [the window](WINDOW.md#reports), the page **Reports** makes the same files.
 
 The example is the release from [One release on all its surfaces](RELEASE.md). The output below is the real one, `tests/test_walkthrough.py` runs it.
 
@@ -179,7 +181,7 @@ Wrote 11 files to reports
 
 SARIF has room for findings only. `properties` of the run counts what is not in the file: open questions, closed and withdrawn findings, and whatever a selection left out. An incomplete audit is a warning in it.
 
-The folder is the `reports` folder of the project or the one named with `--output`, which writes HTML if no format is named. It cannot overlap with a source or with the state. A repeated report replaces its own files. A file that somebody edited or added is never replaced or removed. The same state always gives the same bytes, also from a [restored copy](FORMATS.md#workspace-state-format-7) of the workspace. For PDF and XLSX this holds on one computer, because fonts and the compression library differ between computers. `view` in the manifest is the digest of the content and is the same everywhere.
+The folder is the `reports` folder of the project or the one named with `--output`, which writes HTML if no format is named. It cannot overlap with a source or with the state. A repeated report replaces its own files. A file that somebody edited or added is never replaced or removed. The same state always gives the same bytes, also from a [restored copy](FORMATS.md#workspace-state-format-7) of the workspace. For PDF and XLSX this holds on one computer, because fonts and the compression library differ between computers. `view` in `manifest.json` is the digest of the content and is the same everywhere.
 
 [Reports](FORMATS.md#reports) describes every field.
 

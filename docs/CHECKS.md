@@ -1,5 +1,7 @@
 # Check a change before it is accepted
 
+[هذا الدليل بالعربية](CHECKS.ar.md)
+
 Somebody proposes a change to a repository. KazProof can tell what the change does to the documents, before anybody accepts it: which statements would become wrong, which translations would no longer fit, and what the change repairs. What was wrong before is counted, but it is not blamed on the change.
 
 The result is advice. Nothing is sent, nothing is written to the repository, and nothing of the change is executed.

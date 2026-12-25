@@ -1,5 +1,7 @@
 # Share the work of an audit in a team
 
+[هذا الدليل بالعربية](TEAM.ar.md)
+
 An audit ends with work for several people: writers correct a page, the legal team decides which of two dates counts, the builders repair the product. Not everybody may read every document. This page shows how to say who owns a source and who may read it, how everybody finds their part, and how to make a page about the whole audit that opens in a browser.
 
 The example is an invented parcel service. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one. [Install KazProof](FIRST-STEPS.md#1-install) first, so that the command `kazproof` exists.

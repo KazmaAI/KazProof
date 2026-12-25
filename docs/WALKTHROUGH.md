@@ -1,5 +1,7 @@
 # Walkthrough: from a promise to a recheck
 
+[هذا الدليل بالعربية](WALKTHROUGH.ar.md)
+
 A small fictional product keeps records for 30 days. Its help pages, its website, an Arabic translation and two policies talk about that. This walkthrough changes the product, moves the date and shows what KazProof reports. It needs no network, account or model. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one.
 
 [Install KazProof](FIRST-STEPS.md#1-install), then copy the example. KazProof writes only to a `.kazproof` folder inside the copy.

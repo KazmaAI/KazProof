@@ -1,5 +1,7 @@
 # Compare a site with its written pages
 
+[هذا الدليل بالعربية](SITES.ar.md)
+
 A page can be right in the repository and wrong for its readers. The generator drops a section, a style sheet hides a warning, a label stays old, a page is never built. `[[sites]]` tells KazProof which captured page shows which written one, and from then on every written page is checked on the site as well. Nothing is rendered or fetched here: the site is a folder with the pages that your generator wrote. [Read a published site](LIVE.md) asks the server instead.
 
 The example is a fictional help in English and Arabic. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one.
@@ -57,7 +59,7 @@ One rule of the style sheet hides the warning in both languages, so it is one en
 
 ## 3. Allow what is left out on purpose
 
-The section for the support team is not for readers. Write down why, and it is listed as a decision instead of a defect. The rule covers this heading on this page and nothing else. If the section returns or the rule covers nothing, you are told.
+The section for the support team is not for readers. Write down why, and it is listed as a decision instead of a mistake. The rule covers this heading on this page and nothing else. If the section returns or the rule covers nothing, you are told.
 
 ```diff
 --- project.toml
@@ -121,7 +123,7 @@ still wrong for another reason  High  for publication  Readers get pages/en/expo
 Standing: 7 pages shown differently, 0 statements waiting for a person, 7 open findings (publication 7)
 ```
 
-The old label is recognised because an earlier capture had it. The same works for passages and for titles in menus: the answer names the last revision that said so.
+The old label is recognized because an earlier capture had it. The same works for passages and for titles in menus: the answer names the last revision that said so.
 
 Then somebody corrects the style sheet.
 
@@ -171,6 +173,6 @@ Differences that every generator makes are not reported, such as typographic quo
 
 - Whether the server sends the same pages, unless you [read it](LIVE.md).
 - Text that scripts write. Capture the pages after the scripts ran. A page that is empty without them is reported as not proven.
-- Rules that only a browser can decide, such as `:nth-child(3n)`. They are reported as open. Colours, sizes and positions are not judged, so white text on white ground is not found.
+- Rules that only a browser can decide, such as `:nth-child(3n)`. They are reported as open. Colors, sizes and positions are not judged, so white text on white ground is not found.
 - A passage that stands twice on the page. Many sites repeat text on purpose.
 - Differences in a view that you did not capture. Name further captures under `views`, for example one for small screens.

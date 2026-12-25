@@ -1,6 +1,8 @@
 # Ledger commands and the Python interface
 
-The first package is a portable extraction of a working audit script. It operates on explicitly named local files and writes results to stdout. There is no implicit checkout discovery, network access, model invocation or input update. All records in [the example](../examples/retention/) are fictional.
+[هذا الدليل بالعربية](PREVIEW.ar.md)
+
+A ledger is a folder with the records of an audit that was made before KazProof had projects. The commands of this page only look into such a folder. They read the local files that you name and write their results to the terminal. They search for no checkout by themselves, use no network, ask no model and change nothing. All records in [the example](../examples/retention/) are invented. If you want to go on working with an old audit, [import it into a project](BACKLOG.md) instead.
 
 ## Run from source
 
@@ -24,7 +26,7 @@ Run each separately. The example `gate` intentionally exits 1. [Your first audit
 
 | Operation | Result | Limits |
 | --- | --- | --- |
-| `doctor CONFIG` | Validate a workspace declaration and display effective policy | No acquisition or workspace creation. |
+| `doctor CONFIG` | Check a project file and show what it allows | Reads no source and creates no workspace. |
 | `verify DIR` | Structural validity, coverage totals, active vs withdrawn, heuristic groups, missing references and verdict disagreements | Status 0 means the ledger was parsed and reconciled. It may contain open findings. |
 | `gate DIR` | Same summary, exit 1 for a provisional state | Empty claims, partial pages, open findings, missing references or conflicting wording block this limited gate. It never grants clean release status. |
 | `find DIR TEXT` | Normalized substring search across serialized facts, claims and findings | If multiple records with the same ID match, the last matching record is shown. |
@@ -34,7 +36,7 @@ Run each separately. The example `gate` intentionally exits 1. [Your first audit
 
 All commands support `--json` after the subcommand. Invalid arguments or malformed inputs return 2. Search, focus and change reports can include original text and identifiers. Keep console output and redirections inside the authorized audience. Do not publish raw records.
 
-## Check a project before acquisition
+## Check a project before its sources are read
 
 Run `python -B -m kazproof doctor examples/project.toml --json` with the [fictional configuration](../examples/project.toml). The command accepts an explicit local UTF-8 TOML file up to 256 KiB. It prints project identifiers, source kinds and roles, rules, UTC time and effective access. Paths stay out of the report. A valid declaration returns 0 with `acquired` false. Invalid input returns 2 with a diagnostic on stderr.
 
@@ -48,7 +50,7 @@ Doctor checks existing directory metadata for links and non-directories after sc
 
 ## Walkthrough
 
-In the fixture two guides describe a 30-day default. The fictional setting is 14 days. The issues are already recorded in the input. The CLI does not infer these statements from prose. The English guide cites line 2 of `settings.toml` directly. Its Arabic counterpart cites a policy and lists the settings file as a further dependency. A withdrawn wording issue remains in the history. An archival page still needs review.
+In the fixture two guides describe a 30-day default. The fictional setting is 14 days. The findings are already recorded in the ledger. These commands do not read them from the text of the guides. The English guide cites line 2 of `settings.toml` directly. Its Arabic counterpart cites a policy and lists the settings file as a further dependency. A withdrawn wording issue remains in the history. An archival page still needs review.
 
 - `verify` should report 5 claims, 2 checked pages, 1 partial, 2 active issues, 1 withdrawal and 1 candidate group. All declared input digests match.
 - `--lines settings.toml:2,1` means the old side of a change starting at line 2 and covering one old line. It yields one citation hit, a separate direct hit on the Arabic page and three related occurrences. A count of zero denotes insertion after START and flags adjacent old lines. START may be zero for an insertion before line one.

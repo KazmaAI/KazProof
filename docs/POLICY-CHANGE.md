@@ -1,5 +1,7 @@
 # Walkthrough: a policy changes on a date
 
+[هذا الدليل بالعربية](POLICY-CHANGE.ar.md)
+
 A fictional shop has an approved returns policy and a support policy. From 1 July 2027 products can be returned within 14 days instead of 30. Help pages, an Arabic translation and a training guide still promise the old period. This walkthrough finds them before the date, reports them on the day and follows the correction. It needs no code, Git repository, network, account or model. Everything here is run by `tests/test_walkthrough.py`, so the output below is the real one.
 
 ```sh
