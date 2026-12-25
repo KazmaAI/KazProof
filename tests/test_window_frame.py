@@ -821,7 +821,7 @@ class WorkTests(BrowserCase):
         kept = [x["url"] for x in self.page.do("Page.getNavigationHistory")["entries"]]
         self.assertFalse(any(self.window.key in x for x in kept), kept)
         self.page.js("sessionStorage.clear()")
-        for language, words in (("en", "opened before. Open KazProof again"), ("ar", "وقد فُتح من قبل. افتح KazProof من جديد")):
+        for language, words in (("en", "works only once, and some only for two minutes. Open KazProof again"), ("ar", "وبعضها لمدة دقيقتين فقط. افتح KazProof من جديد")):
             self.page.open("about:blank")
             self.page.open(address.replace("language=en", f"language={language}"))
             self.page.wait(f"document.querySelector('main')?.innerText.includes({json.dumps(words)})")

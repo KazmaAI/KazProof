@@ -1,5 +1,5 @@
 // Before the rest of the page. An address from KazProof itself holds a word that works once, and the key of this start is given for it.
-export let spent = false; // whether this address was opened before
+export let spent = false; // whether the word of this address does not count: it was used, or it is too old
 const given = new URLSearchParams(location.hash.slice(1)), once = given.get("once");
 if (once) {
   let told = {};

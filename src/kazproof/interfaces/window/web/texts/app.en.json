@@ -16,7 +16,7 @@
  "app.show": "Show",
  "app.lost": "KazProof was started again in the meantime. Look at what is stored. Start this work again if something is missing.",
  "app.gone": "KazProof was ended. Everything that was stored is still there. Open it again from the Start menu or as you did before, then close this page.",
- "app.once": "This address works only once, and it was opened before. Open KazProof again.",
+ "app.once": "This address does not open KazProof now. Each address works only once, and some only for two minutes. Open KazProof again.",
  "app.earlier": "This page belongs to an earlier start of KazProof. Use the page that opened last, or open KazProof again.",
  "app.close": "Close",
  "app.skip": "Go to the page",
