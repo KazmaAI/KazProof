@@ -101,27 +101,39 @@ def _standing(view: View, item: r.Occurrence) -> tuple[str, int, int, str]:
     return text.text, first, text.position_of(item.locator.end_byte), said
 
 
-def _differing(store: Store, item: r.Occurrence, decision: r.Decision) -> tuple[Decimal, str | None, Decimal] | None:
-    """The wrong value with its unit, and the right one in the same unit, if one value is all in which the sentence differs from the document that the decision rests on."""
+def _differences(store: Store, item: r.Occurrence, decision: r.Decision) -> tuple[set[tuple[str, str, str]], int]:
+    """What a comparison names on both sides, between the sentence and the documents that the decision rests on, with the number of these documents. A value that only one of them states, such as a second number, is nothing that the other one speaks against."""
     governing = {selector.statement for ref in decision.evidence if (selector := store.get(store.get(ref).selector)).statement}
-    found = {(d.aspect, d.other, d.governing) for c in store.referrers(item.id, kind="comparison", role="other") if c.status != "closed" and c.governing in governing for d in c.differences}
-    if len(governing) != 1 or len(found) != 1 or (one := found.pop())[0] != "value" or decision.verdict == "conflict":
+    return {(d.aspect, d.other, d.governing) for c in store.referrers(item.id, kind="comparison", role="other") if c.status != "closed" and c.governing in governing for d in c.differences if d.aspect != "value" or d.other and d.governing}, len(governing)
+
+
+def _named(text: str) -> tuple[Decimal, str | None] | None:
+    """The one number of a side. A comparison writes both sides in one way, whatever the language of the page is."""
+    found = facts(text, "en")
+    return (found[0].value, found[0].unit) if len(found) == 1 and found[0].kind == "number" and found[0].high is None and not found[0].ambiguous else None
+
+
+def _differing(found: set[tuple[str, str, str]], decision: r.Decision) -> tuple[Decimal, str | None, Decimal] | None:
+    """The wrong value with its unit, and the right one in the same unit, if one value is all in which the sentence differs."""
+    if len(found) != 1 or decision.verdict == "conflict":
         return None
-    sides = [facts(x, "en") for x in one[1:]]  # A comparison writes both sides in one way, whatever the language of the page is.
-    if any(len(x) != 1 or x[0].kind != "number" or x[0].high is not None or x[0].ambiguous for x in sides):
+    (aspect, other, governing), = found
+    if aspect != "value" or (wrong := _named(other)) is None or (right := _named(governing)) is None:
         return None
-    (wrong,), (right,) = sides
-    value = convert(right.value, right.unit, wrong.unit) if right.unit and wrong.unit else right.value
-    return None if value is None else (wrong.value, wrong.unit, tidy(value))
+    value = convert(*right, wrong[1]) if right[1] and wrong[1] else right[0]
+    return None if value is None else (*wrong, tidy(value))
 
 
 def _rewritten(store: Store, view: View, item: r.Occurrence, claim: r.Claim, decision: r.Decision) -> tuple[Swap, Decimal]:
     raw, first, last, said = _standing(view, item)
-    differing = _differing(store, item, decision)
-    if differing is not None and len([f for f in facts(said, item.language) if f.kind != "version"]) > 1:
+    found, sides = _differences(store, item, decision)
+    differing, stated = _differing(found, decision) if sides == 1 else None, [f for f in facts(said, item.language) if f.kind != "version"]
+    if differing is not None and [f.value for f in stated] != [differing[0]]:
         old, unit, new = differing
         return swap(raw, first, last, said, item.language, old, new, (unit,)), new
     old, unit = _stated(claim, said, item.language)
+    if (wrong := [x for aspect, other, _ in found if aspect == "value" and (x := _named(other)) is not None]) and not any(value == old or unit and of and convert(value, of, unit) == old for value, of in wrong):
+        raise Unwritable("the sentence does not state the value that the comparison names")  # The number that it does state is not the wrong one.
     new = _right(store, decision, unit, item.language)
     if new == old:
         raise Unwritable("the number is right, something else is wrong")

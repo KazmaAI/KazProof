@@ -85,6 +85,7 @@ class SentenceTests(unittest.TestCase):
                 self.assertEqual(said[:start] + words + said[end:], expected)
         says("One file can have up to 20,000 rows.", 20000, "row", 10000, "One file can have up to 10,000 rows.")
         says("Keep it for 30 days and check it every 7 hours.", 7, "hour", 9, "Keep it for 30 days and check it every 9 hours.")
+        says("Books come back within 3 weeks for 2 readers.", 3, "week", 2, "Books come back within 2 weeks for 2 readers.")
         says("يمكن لكل 3 موظفين حفظ الملفات 90 يومًا.", 90, "day", 30, "يمكن لكل 3 موظفين حفظ الملفات 30 يومًا.", "ar")
         for said, old, unit, why in (("Keep 30 days, then 30 more days.", 30, "day", "2 times"), ("Keep 30 hours, then 30 days.", 30, "day", "2 times"), ("Keep 30 days, then 7 more days.", 14, "day", "another way"), ("One file can have up to twenty thousand rows.", 20000, "row", "another way"), ("3 of 5 rooms are free.", 3, "day", "does not state")):
             with self.subTest(said), self.assertRaisesRegex(Unwritable, why):
@@ -564,6 +565,18 @@ class NamedTests(ComparingCase):
                                            ("تُحفظ الملفات المحذوفة 14 يومًا لكل 2 من المستخدمين.", "تُحفظ الملفات المحذوفة 30 يومًا لكل 2 من المستخدمين.", "تُحفظ الملفات المحذوفة 14 يومًا لكل 2 من المستخدمين.", True)):
             with self.subTest(said):
                 self.assertEqual(self.places(rule, said, arabic=arabic), [(after, "")])
+
+    def test_a_second_value_that_only_the_page_has(self):
+        """The comparison lists it as well, and nothing speaks against it."""
+        for rule, said, after, arabic in (("Each reader may borrow up to 6 books.", "Each reader may borrow up to 9 books for 21 days.", "Each reader may borrow up to 6 books for 21 days.", False), ("يمكن لكل قارئ استعارة 6 كتب.", "يمكن لكل قارئ استعارة 9 كتب لمدة 21 يومًا.", "يمكن لكل قارئ استعارة 6 كتب لمدة 21 يومًا.", True)):
+            with self.subTest(said):
+                self.assertEqual(self.places(rule, said, arabic=arabic), [(after, "")])
+
+    def test_never_another_number_than_the_wrong_one(self):
+        """The wrong value is written as a word, and the only number in digits is right."""
+        after, note = self.places("Each reader may borrow up to 6 books.", "Each reader may borrow up to nine books for 21 days.")[0]
+        self.assertEqual(after, "")
+        self.assertIn("writes the number in another way", note)
 
     def test_a_number_that_nobody_can_name_is_left_to_a_person(self):
         after, note = self.places("One file can have up to 10,000 rows.", "One file can have up to twenty thousand rows.")[0]

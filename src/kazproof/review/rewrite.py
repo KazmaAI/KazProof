@@ -91,7 +91,7 @@ def sentence(said: str, tag: str, old: Decimal, new: Decimal, named: tuple[str |
         raise Unwritable("the noun behind the number may need another form")
     now = facts(after, tag)
     same = lambda f: (f.kind, f.unit, f.operator, f.high, f.per, None if f.value in (old, new) else f.value)  # noqa: E731
-    if [same(f) for f in now] != [same(f) for f in stated] or len(_found(after, tag, new)) != 1:
+    if [same(f) for f in now] != [same(f) for f in stated] or len(_found(after, tag, new)) != 1 + (len(_found(said, tag, new)) if named is not None else 0):
         raise Unwritable("the new sentence would say something else")
     return start, end, written
 
