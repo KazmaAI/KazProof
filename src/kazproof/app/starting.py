@@ -242,6 +242,8 @@ def prepare(folder: Path, *, name: str | None = None, languages: tuple[str, ...]
     if bool(named) != (permissions is not None):
         raise InvalidInput("name a new file with --permissions, outside of the project. It says where the folders lie, because a project may not say it" if named else "--permissions belongs to folders that stay where they are, name them with --documents or --decided-by")
     permissions = _straight(permissions) if permissions else None
+    if permissions is not None:
+        local.settled(permissions)  # It is refused before anything looks whether it is there.
     if found := obstacles([x.path for x in named], place, permissions):
         raise InvalidInput(str(found[0]) if found[0].kind != "full" else f"{folder.name} already holds something, name a new folder")
     if permissions is not None and os.path.lexists(permissions):

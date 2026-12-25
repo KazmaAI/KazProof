@@ -180,6 +180,39 @@ class AwayTests(WindowCase):
         self.cli("import", self.config, self.base / "moved", "--dry-run", code=2)
         self.quiet("an earlier audit that is a link")
 
+    def test_places_that_a_person_names(self):
+        """Such a place can have become a link since, for example a folder for backups on a shared drive. These links are made as links to files, because Windows does not ask a pipe behind the other kind whether it is a folder, and nobody would notice."""
+        self.cli("init", self.config)
+        ident, away = self.known(), self.link("away")
+        outside = self.base.parent / f"{self.base.name}-allow"
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.link(f"../{outside.name}/allow.toml")
+        self.link(f"../{outside.name}/far")
+        for permissions in (outside / "allow.toml", outside / "far/allow.toml"):
+            self.cli("audit", self.config, "--permissions", permissions, code=2)
+            self.assertIn("link to another computer", self.stderr)
+            self.quiet("a permission file")
+            self.cli("new", self.base / "fresh", "--documents", self.base / "help", "--permissions", permissions, code=2)
+            self.quiet("a new permission file")
+        for name, given in (("backup", {"folder": str(away), "name": "monday"}), ("backup", {"folder": str(away / "deeper"), "name": "monday"})):
+            self.assertIn("link to another computer", self.job(f"care.{name}", state="failed", project=ident, **given)["error"])
+            self.quiet("a folder for backups")
+        self.link("saves/monday/backup.json")
+        for folder in (away / "monday", self.base / "saves/monday"):
+            self.home.save(ident, {"folder": str(folder), "at": "2027-01-01T00:00:00Z", "events": 1})
+            self.assertFalse(self.ask("care.about", project=ident)["backup"]["there"])
+        self.home.clear_up()
+        self.quiet("the note of the last backup")
+        for words in (("import", self.config, away, "--dry-run"), ("import", self.config, away / "old.zip", "--dry-run"), ("verify", away), ("verify", away / "old")):
+            self.cli(*words, code=2)
+            self.quiet(words[0])
+        self.configure('\n[[sources]]\nid = "help"\nkind = "files"\nelsewhere = true\nrole = "publication"\n')
+        allow = outside / "real.toml"
+        allow.write_text(f'schema = 1\nproject = "sample-help"\n[[folder]]\nsource = "help"\npath = {json.dumps(str(outside / "far"))}\n', encoding="utf-8")
+        self.cli("audit", self.config, "--permissions", allow, code=2)
+        self.assertIn("link to another computer", self.stderr)
+        self.quiet("a folder that a permission names")
+
     def test_the_list_of_generated_files(self):
         self.cli("init", self.config)
         self.cli("audit", self.config, code=None)
