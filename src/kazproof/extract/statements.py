@@ -4,8 +4,8 @@ Rules only recognize what a language pack describes. What they cannot classify s
 """
 from __future__ import annotations
 
-from bisect import bisect_right
-from collections.abc import Iterable, Iterator
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from itertools import accumulate
@@ -172,6 +172,17 @@ def sentences(text: str, pack: Language, protected: Iterable[tuple[int, int]] = 
         if a < b and re.search(r"\w", text[a:b]):
             trimmed.append((a, b))
     return trimmed
+
+
+def _within(ranges: Iterable[tuple[int, int]]) -> Callable[[int, int], list[tuple[int, int]]]:
+    """Gives those that lie in a part of the text, counted from its beginning and in the order of `ranges`. Looking at all of them for every sentence would take minutes on a page with many."""
+    known = sorted((start, number, end) for number, (start, end) in enumerate(ranges))
+    begins = [x[0] for x in known]
+
+    def found(first: int, last: int) -> list[tuple[int, int]]:
+        some = sorted((number, start, end) for start, number, end in known[bisect_left(begins, first):bisect_right(begins, last)] if end <= last)
+        return [(start - first, end - first) for _, start, end in some]
+    return found
 
 
 def _verbal(clause: _Clause) -> int | None:
@@ -553,10 +564,11 @@ def extract(document: Document, tag: str) -> Reading:
         found_here = sentences(block.text, pack, block.codes)
         if not found_here:
             reading.regions.append(Region(form, block.start, block.end, "excluded", "has no words"))
+        codes = _within(block.codes)
         for a, b in found_here:
             sentence = block.text[a:b]
             extra = [question] if question and folded(re.match(r"\W*(\w*)", sentence)[1])[0] in _YES and question not in context else []
-            found = analyse(sentence, here, form=form, protected=[(x - a, y - a) for x, y in block.codes if a <= x and y <= b],
+            found = analyse(sentence, here, form=form, protected=codes(a, b),
                             ordered=bool(attrs.get("ordered")), lead=lead)
             if attrs.get("area") == "navigation" or attrs.get("area") == "footer" and found.why in ("a statement of fact", "no rule recognizes a statement"):
                 found = replace(found, disposition="narrative", why=f"page {attrs['area']}", parts=())

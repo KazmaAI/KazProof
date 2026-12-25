@@ -4,6 +4,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 import re
 from typing import Any
 
@@ -48,11 +49,16 @@ class Block:
     runs: tuple[tuple[int, int, int], ...] = ()
     codes: tuple[tuple[int, int], ...] = ()
 
+    @cached_property
+    def _begins(self) -> list[int]:
+        """Where each run is visible. A block is asked for a place once for every sentence, and it can have thousands of both."""
+        return [r[0] for r in self.runs]
+
     def source(self, start: int, end: int) -> tuple[int, int]:
         """Source range behind a visible range. A decoded entity maps to its whole notation."""
         if not self.runs or start >= end:
             return self.start, self.end
-        keys = [r[0] for r in self.runs]
+        keys = self._begins
 
         def at(position: int, last: bool) -> int:
             index = max(0, bisect_right(keys, position) - 1)

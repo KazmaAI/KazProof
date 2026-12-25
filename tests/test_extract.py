@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.domain.errors import InvalidInput
+from kazproof.extract import statements
 from kazproof.extract.documents import read
 from kazproof.extract.languages import Language, language, register, supported
 from kazproof.extract.python import Module
@@ -355,6 +356,20 @@ class DocumentTests(unittest.TestCase):
                 began = time.perf_counter()
                 extract(read(f"Text {text}\n\nA lamp is lent for 3 days.\n".encode(), "text/markdown"), "en")
                 self.assertLess(time.perf_counter() - began, 10)
+
+    def test_thousands_of_code_pieces_in_one_paragraph(self):
+        """Every sentence asks for its place and its code. None of them may look at all the others."""
+        many = 40_000
+        document = read(("# A\n\n" + " ".join(f"`a{n}`" for n in range(many)) + "\n").encode(), "text/markdown")
+        block, inside = document.blocks[1], statements._within(document.blocks[1].codes)
+        began = time.perf_counter()
+        for start, end in block.codes:
+            a, b = block.source(start, end)
+            self.assertEqual(document.text.text[a:b], block.text[start:end])
+            self.assertEqual(inside(start, end), [(0, end - start)])
+        self.assertLess(time.perf_counter() - began, 10)
+        nested = statements._within([(5, 10), (0, 15), (20, 22)])  # In the order in which they were given.
+        self.assertEqual((nested(0, 20), nested(5, 30), nested(1, 9)), ([(5, 10), (0, 15)], [(0, 5), (15, 17)], []))
 
     def test_marks_that_end_only_once(self):
         body = "A {{ b {{ c }} d {{ e <!-- f <!-- g --> h <!-- i `` j ` k `` l ` m\n"
