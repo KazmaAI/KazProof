@@ -209,6 +209,8 @@ def written(path: str, code: str | None = None) -> set[str]:
             given = [z for x in ast.walk(node.value) if isinstance(x, ast.Tuple) for z in x.elts[1:]]
         elif isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in (*STORED, "fault"):
             given = [node.value]
+        elif isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "REASONS" and isinstance(node.value, ast.Dict):
+            given = node.value.values
         elif isinstance(node, ast.FunctionDef) and path in RETURNING and RETURNING[path] in (None, node.name):
             given = [x.value for x in ast.walk(node) if isinstance(x, ast.Return) and x.value is not None]
         elif isinstance(node, ast.Dict):
@@ -217,7 +219,7 @@ def written(path: str, code: str | None = None) -> set[str]:
             name = getattr(node.func, "id", getattr(node.func, "attr", ""))
             if name in TOLD and (name != "replace" or path == "extract/statements.py"):
                 given = [*node.args, *(k.value for k in node.keywords)]
-            elif name == "append" and getattr(node.func.value, "attr", getattr(node.func.value, "id", "")) in COLLECTED:
+            elif name in ("append", "add") and isinstance(node.func, ast.Attribute) and getattr(node.func.value, "attr", getattr(node.func.value, "id", "")) in COLLECTED:
                 given = node.args
             else:
                 given = [k.value for k in node.keywords if k.arg in STORED]
@@ -254,7 +256,7 @@ class FixedTests(unittest.TestCase):
     def test_a_sentence_without_words_is_found(self):
         self.assertEqual(written("app/fixing.py", 'raise Conflict(f"{a} is blue")\nraise Conflict("nobody knows this" if a else f"{b} was lost")\nraise Conflict("--limit is wrong")'), {"{} is blue", "nobody knows this", "{} was lost", "--limit is wrong"})
         self.assertEqual(written("app/fixing.py", 'LOST = "all of it was lost"\nraise Conflict(LOST)'), {"all of it was lost"})
-        self.assertEqual(written("app/fixing.py", 'out.faults.append("a leaf was lost")\nlines.append("not a sentence for a person")\nreason = "all of it was sold"'), {"a leaf was lost", "all of it was sold"})
+        self.assertEqual(written("app/fixing.py", 'out.faults.append("a leaf was lost")\nproblems.add(where, "a branch fell off")\nlines.append("not a sentence for a person")\nreason = "all of it was sold"'), {"a leaf was lost", "a branch fell off", "all of it was sold"})
         self.assertEqual(written("app/authoring.py", 'def _find():\n    return place, "missing", "the leaf was not found"'), {"the leaf was not found"})
         self.assertGreater(len(written("project.py")), 100)
         self.assertIn("{} counts in {}s", written("compare/usage.py"))
