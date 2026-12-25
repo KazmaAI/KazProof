@@ -187,7 +187,7 @@ class PageWriter:
         if reason := other_script(page.reading, language, assumed=assumed):
             unread = (r.Gap(subject="page", reason="language", detail=reason), *unread)
         self.cover(language, key, "partial" if unread else "checked", counts, left_out, unread, document=page.info.document, supersedes=page.info.supersedes,
-                   edition=page.info.edition, state=page.info.state, scope=plain(page.info.scope), ends=ends)
+                   edition=page.info.edition, state=page.info.state, told=page.info.told, scope=plain(page.info.scope), ends=ends)
 
     def cover(self, language: str | None, key: str, status: str, counts: Any = None, left_out: Any = (), unread: Any = (), **extra: Any) -> None:
         entry = self.view.entries[self.path]

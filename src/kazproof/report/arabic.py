@@ -13,11 +13,11 @@ from .refused import FIELDS, PROBLEMS, REFUSED
 from .sentences import ALL, REFUSALS
 from .texts import ARABIC_UNITS, SENTENCES, VALUES, amount
 
-_UNITS = {"business day": "workday", "°C": "celsius", "°F": "fahrenheit", "feet": "foot", "inches": "inch", "copies": "copy"}
+_UNITS = {"business day": "workday", "working hour": "workhour", "°C": "celsius", "°F": "fahrenheit", "feet": "foot", "inches": "inch", "copies": "copy"}
 _SIGNS = {"": "{}", "at most ": "{} كحد أقصى", "at least ": "{} كحد أدنى", "less than ": "أقل من {}", "more than ": "أكثر من {}", "about ": "نحو {}", "not ": "غير {}"}
 _AMOUNT = re.compile(rf"(?P<sign>{'|'.join(x for x in _SIGNS if x)}|)(?P<number>-?\d[\d.,]*)(?: to (?P<high>\d[\d.,]*))?(?: (?P<unit>[A-Za-z°][A-Za-z ]*?))??(?: per (?P<per>[a-z]+))?")
 _MOMENT = re.compile(rf"({'|'.join(x for x in _SIGNS if x)}|)“(\d{{4}}-\d\d(?:-\d\d)?|\d\d?:\d\d)”")
-_WORDS = {"unlimited": "بلا حد", "not set": "غير محددة", "not stated": "غير مذكور", "nothing": "لا شيء", "stated": "إثبات", "denied": "نفي", "all": "الكل", "some": "البعض", "only": "حصرًا", "is": "وصف فقط", "none": "لا أحد", "must": "واجب", "must_not": "ممنوع", "should": "مستحسن", "may": "جائز", "can": "ممكن",
+_WORDS = {"unlimited": "بلا حد", "free of charge": "مجانًا", "half the price": "نصف السعر", "the full price": "السعر كاملًا", "not set": "غير محددة", "not stated": "غير مذكور", "nothing": "لا شيء", "stated": "إثبات", "denied": "نفي", "all": "الكل", "some": "البعض", "only": "حصرًا", "is": "وصف فقط", "none": "لا أحد", "must": "واجب", "must_not": "ممنوع", "should": "مستحسن", "may": "جائز", "can": "ممكن",
           "Monday": "الاثنين", "Tuesday": "الثلاثاء", "Wednesday": "الأربعاء", "Thursday": "الخميس", "Friday": "الجمعة", "Saturday": "السبت", "Sunday": "الأحد", "January": "يناير", "February": "فبراير", "March": "مارس", "April": "أبريل", "May": "مايو", "June": "يونيو",
           "July": "يوليو", "August": "أغسطس", "September": "سبتمبر", "October": "أكتوبر", "November": "نوفمبر", "December": "ديسمبر"}
 _ASPECTS = {"value": "القيمة", "currency": "العملة", "polarity": "الإثبات أو النفي", "unit": "الوحدة", "plan": "الباقة", "version": "الإصدار", "quantifier": "الكل أو البعض فقط", "strength": "الوجوب أو الجواز", "condition": "الشرط", "exception": "الاستثناء", "date": "التاريخ",

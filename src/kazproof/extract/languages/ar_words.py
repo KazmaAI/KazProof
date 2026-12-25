@@ -6,6 +6,7 @@ particles, pronouns and regular plurals are removed before a word is looked up.
 from __future__ import annotations
 
 from collections.abc import Callable
+import re
 
 _WORDS = """
 able: قادر قدرة
@@ -75,7 +76,7 @@ available: متاح متوفر يتوفر إتاحة توفر
 average: متوسط معدل وسطي
 background: خلفية
 backup: احتياطي احتياطية نسخة نسخ
-bag: حقيبة كيس
+bag: حقيبة حقائب كيس أكياس
 balance: رصيد
 bank: بنك بنكي مصرف مصرفي
 bar: شريط أشرطة
@@ -970,3 +971,35 @@ def table(key: Callable[[str], str]) -> dict[str, tuple[str, ...]]:
             if form not in _OTHERS:
                 found.setdefault(form, found[word])
     return {k: tuple(v) for k, v in found.items()}
+
+
+
+# Plurals by their form, folded: `أشخاص`, `أجهزة`, `مفاتيح`, `رسائل`, `صفحات`. No word that describes one thing looks like them.
+_SURE = r"ا\w\wا\w|ا\w{3}ة|\w\wا\w[يو]\w|[^م\W]\wاي\w|\w{3,}ات"
+
+
+def _roots(word: str) -> str:
+    """The letters that a word and its plural have in common, as in `شخص` and `أشخاص`."""
+    return re.sub(r"(?<=\w{3})(?:ات|ون|ين)$|[اويةء]", "", word)
+
+
+def nouns(key: Callable[[str], str]) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    """Things that can be counted, as the list has them: one of them, several of them, and one of those whose plural does not end like two of them."""
+    one, many, plain = set(), set(), set()
+    for line in _WORDS.strip().splitlines():
+        words = [w for x in line.partition(": ")[2].split() if not (w := key(x)).startswith("ي") or w.startswith("يوم")]
+        for number, word in enumerate(words):
+            single = next((w for w in words[:number] if _roots(w) == _roots(word) and not re.fullmatch(_SURE, w) and w not in (word + "ة", word + "ي")), None)
+            if single is None and len(word) == 3:  # `غرفة` and `غرف`
+                single = next((w for w in words[:number] if w == word + "ة"), None)
+            if single and (re.fullmatch(_SURE, word) or word != single and not re.fullmatch(r"\w+[ةا]|ا\w{3}|(?!\w\wا)\w+ي|م\w\wو\w|بعد", word)):
+                one.add(single)
+                many.add(word)
+                if not word.endswith(("ون", "ين")):
+                    plain.add(single)
+    return frozenset(one - many), frozenset(many), frozenset(plain - {w for w in plain if w + "ين" in many or w + "ون" in many})
+
+
+def several(word: str) -> bool:
+    """Whether the form alone says that a folded word means more than one thing."""
+    return re.fullmatch(_SURE, word) is not None
