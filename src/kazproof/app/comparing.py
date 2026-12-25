@@ -26,6 +26,7 @@ from .following import Captures, followed
 from .meanwhile import untouched
 from .outcome import Outcome, count, unread_line
 from .policy import moment_of, policy_digest
+from .reader import quick
 from .workspace import open_store
 
 BATCH = 1000
@@ -325,6 +326,12 @@ def row(store: Store, item: r.Comparison) -> dict[str, Any]:
             "differences": plain(item.differences), "governing": place(store, item.governing), "other": place(store, item.other), "also": place(store, item.also)}
 
 
+def spot(store: Store, ident: str) -> str:
+    """Where a statement stands, as `at` says it for a whole row."""
+    item = store.get(ident)
+    return at({"source": item.source.partition(":")[2], "path": item.locator.path or item.path, "at": item.locator.inside})
+
+
 def at(side: dict[str, Any]) -> str:
     return f"{side['source']}/{side['path']}{'' if side['at'].startswith(':') else ' '}{side['at']}".rstrip()
 
@@ -370,14 +377,14 @@ def grouped(rows: list[dict[str, Any]], shown: int | None = SHOWN) -> tuple[list
 
 def work(store: Store) -> list[r.Comparison]:
     """Comparisons that wait for a person."""
-    return list(store.heads("comparison", status="open", relation=WORK))
+    return list(quick(store).heads("comparison", status="open", relation=WORK))
 
 
 def beside(store: Store) -> dict[str, r.Comparison]:
     """Statements that were compared with one that governs, with the pair that tells most. They are not without evidence: one side of the pair is it, and what is missing is a person who confirms that both speak of the same thing."""
     found: dict[str, r.Comparison] = {}
-    for item in store.heads("comparison"):
-        if not item.rule or not item.governing or not item.other or item.relation not in PAIRED or not (item.status == "open" or item.status == "accepted" and item.relation in AGREES):
+    for item in quick(store).heads("comparison", relation=PAIRED, status=("open", "accepted")):
+        if not item.rule or not item.governing or not item.other or not (item.status == "open" or item.relation in AGREES):
             continue
         known = found.get(item.other)
         if known is None or known.relation in AGREES and item.relation not in AGREES:  # One difference counts more than any agreement.
@@ -402,10 +409,11 @@ def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rul
         read = extracting.unread(store, extracting.refresh(store, project, wide, actor=actor), wide)
         done = refresh(store, project, moment, actor=actor)
         empty = extracting.bare(store, pages)
-        rows = [row(store, c) for c in store.heads("comparison") if c.status != "closed" and rule in (None, c.rule) and (c.relation in wanted and (relations or c.status == "open"))]
+        many = quick(store)
+        rows = [row(many, c) for c in many.heads("comparison", relation=wanted) if c.status != "closed" and rule in (None, c.rule) and (relations or c.status == "open")]
         rows.sort(key=lambda x: (WORK.index(x["relation"]) if x["relation"] in WORK else len(WORK), at(x["other"] or x["governing"]), x["comparison"]))
-        same = [[place(store, i) for i in group] for group in done.duplicates]
-        lost = {name: {k: [place(store, i) for i in v] for k, v in getattr(done, name).items() if rule in (None, k)} for name in ("unmatched", "uncovered")}
+        same = [[place(many, i) for i in group] for group in done.duplicates]
+        lost = {name: {k: [place(many, i) for i in v] for k, v in getattr(done, name).items() if rule in (None, k)} for name in ("unmatched", "uncovered")}
     known = {(g["source"], g["detail"]) for g in done.notes}
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + read + done.notes + [g for g in empty if len(empty) == len(pages) and (g["source"], g["detail"]) not in known]
     lines = [] if ruled else ["No document governs these pages. They are compared with each other only."]

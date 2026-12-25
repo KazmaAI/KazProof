@@ -12,7 +12,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import searching, showing
+from kazproof.app import reader, searching, showing
 from kazproof.compare import marking
 from kazproof.domain import records as r
 from kazproof.project import load_project
@@ -126,7 +126,7 @@ class SearchTests(DeskCase):
         self.cli("watch", self.config, code=None)
         after = look()
         self.assertNotEqual(after, first)
-        with mock.patch.object(searching.Reader, "_known", {}):
+        with mock.patch.object(reader.Reader, "_known", {}):
             self.assertEqual(look(), after)
 
     def test_the_memory_of_the_window_ends_with_the_history_that_it_comes_from(self):

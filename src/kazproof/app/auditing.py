@@ -26,6 +26,7 @@ from .following import CHECKS, Captures, evaluated, looked, silent
 from .outcome import GAPS, Outcome, count, table, unread_line
 from .pairs import captured, not_compared
 from .policy import moment_of, policy_digest, rule_wire
+from .reader import quick
 from .tracing import title
 from .waiting import stopped
 from .workspace import open_store
@@ -242,10 +243,11 @@ def unopened(store: Store, described: Iterable[Mapping[str, Any]] = ()) -> Itera
 
 def unfound(store: Store, today: present.Today | None = None) -> set[str]:
     """Statements that are not at their place in the documents. If only an earlier audit has answered, a sentence that holds the old words and more counts as well: a "not" or a condition in it can make it another one, so nobody can tell whether the old answer still holds. It does not count any more as soon as a rule or a person here has answered, or somebody confirmed or accepted the finding."""
+    store = quick(store)
     here = {r.split_ref(d.occurrence)[0] for d in decisions(store) if d.basis != "imported"}
     for finding in store.heads("finding", status=("triaged", "proposed", "applied", "awaiting_verification", "accepted")):
         here.update(r.split_ref(store.get(d).occurrence)[0] for d in finding.decisions)
-    today, found, open_ = today or present.newest(store), set(), []
+    today, found, open_ = today or store.today, set(), []
     for item in store.heads("occurrence"):
         if item.state == "removed" or item.method in PAIRED:
             continue
@@ -259,7 +261,7 @@ def unfound(store: Store, today: present.Today | None = None) -> set[str]:
 
 def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collection[str] | None = None) -> dict[str, Any]:
     """Totals of the current state, computed from the records alone. A frozen state has no runs, so its `basis` is given. `lost` is what `unfound` says, if somebody asked it already."""
-    judged = basis or evaluated(store) or {}
+    judged, store = basis or evaluated(store) or {}, quick(store)
     verdicts: Counter[str] = Counter()
     rests: Counter[str] = Counter()
     whole: dict[str, Counter[str]] = {name: Counter() for name in WHOLE}
@@ -327,6 +329,7 @@ LACKING = ("evidence", "proof", "agrees")
 def lacks(store: Store, what: str) -> set[str]:
     """The statements that keep a check incomplete, as `standing` counts them. Without `evidence`: they need some, and nobody named any and no document that decides was found to speak of them.
     `agrees`: a document that decides says the same, and nobody confirmed it. Without `proof`: their evidence was compared and does not show enough, or a person said so."""
+    store = quick(store)
     current = [d for d in decisions(store) if store.get(r.split_ref(d.occurrence)[0]).method not in PAIRED]
     if what == "proof":
         return {r.split_ref(d.occurrence)[0] for d in current if d.verdict in ("insufficient", "partial") and d.method != "unjudged"}

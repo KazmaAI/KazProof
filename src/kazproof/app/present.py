@@ -95,7 +95,7 @@ class Today:
     store: Any
     view: Callable[[str], View | None]
     _passages: dict[tuple[str, str, str], list[_Passage]] = field(default_factory=dict)
-    _alone: dict[tuple[str, str, str], frozenset[str]] = field(default_factory=dict)
+    known: dict[tuple[str, str, str], frozenset[str]] = field(default_factory=dict)  # sentences by capture, page and language, which never change
     _then: dict[str, View] = field(default_factory=dict)  # former captures, by snapshot
 
     def of(self, item: r.Occurrence, said: str = "") -> Now:
@@ -186,11 +186,11 @@ class Today:
             return False
         name = (view.snapshot, path, item.language)
         try:
-            if name not in self._alone:
-                self._alone[name] = frozenset(p.bare for p in self.passages(view, path, item.language))
+            if name not in self.known:
+                self.known[name] = frozenset(p.bare for p in self.passages(view, path, item.language))
         except (InvalidInput, NotFound, IntegrityError, KeyError):
             return False
-        return _bare(text) in self._alone[name]
+        return _bare(text) in self.known[name]
 
     def beside(self, item: r.Occurrence) -> dict[str, Any]:
         """What has to stand beside the recorded words of a statement if its page does not have them now, and nothing otherwise."""

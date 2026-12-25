@@ -25,7 +25,7 @@ from .auditing import assessor, lacks
 from .capture import current_view, latest_snapshot, pick, read_at, unread
 from .following import CHECKS
 from .outcome import Outcome, count
-from .searching import Reader
+from .reader import Quick, quick
 from .workspace import located, made, open_store
 
 SHOWN = 10  # of one list inside of an answer
@@ -115,7 +115,7 @@ class Point:
         return {"id": self.id, "kind": self.kind, "grade": self.grade or None, "status": self.status}
 
 
-def _placed(store: Store, idents: Iterable[str], page: str | None = None) -> tuple[tuple[str, str], ...]:
+def _placed(store: Any, idents: Iterable[str], page: str | None = None) -> tuple[tuple[str, str], ...]:
     found = [(o.source, o.locator.path or o.path) for o in map(store.get, idents)]
     if page:
         source, _, path = page.partition(" ")
@@ -164,11 +164,18 @@ def waiting(store: Store, project: Project) -> Open:
 
 
 def _waiting(store: Store, project: Project) -> Open:
+    store = quick(store)
+    known = store.memory("points")
     kinds = Counter(kind for _, kind, _ in upcoming.cause_rows(store))
     points = [point(store, f) for status in r.STATUSES if status not in (*r.CLOSED, "deferred") for f in map(store.get, store.lookup("status", status, kind="finding"))]
-    for ident, row in upcoming.queue_rows(store, assessor(store, project, moment_of(store) or utc_text(project.as_of))):
-        kinds[row["kind"]] += 1
-        points.append(point(store, store.get(ident)) if row["kind"] == "comparison" else Point(ident, row["kind"], "", "open", (row["occurrence"],), _placed(store, (row["occurrence"],))))
+    for ident, item in upcoming.queue(store, assessor(store, project, moment_of(store) or utc_text(project.as_of))):
+        kinds[item.kind] += 1
+        if item.kind == "comparison":
+            if ident not in known:
+                known[ident] = (found := point(store, store.get(ident))).occurrences, found
+            points.append(known[ident][1])
+            continue
+        points.append(Point(ident, item.kind, "", "open", (item.occurrence,), _placed(store, (item.occurrence,))))
     return Open(points, {k: kinds[k] for k in upcoming.KINDS if kinds[k]})
 
 
@@ -179,11 +186,11 @@ def moment_of(store: Store) -> str | None:
 
 def once(name: str, store: Store, count_: Callable[[Any], T]) -> T:
     """The same history gives the same answer. So a window that asks for one page after the other does not count tens of thousands of records each time.
-    `count_` gets the workspace as a `Reader`, so after a decision only what is new has to be read."""
+    `count_` gets the workspace as a `Quick`, so after a decision only what is new has to be read."""
     key = (str(store.root), store.last_event(), str(store.mark), moment_of(store))
     with _COUNTING[name, str(store.root)]:
         if (held := _HELD.get(name)) is None or held[0] != key:
-            reader = Reader(store)
+            reader = Quick(store)
             held = _HELD[name] = key, count_(reader)
             reader.share()
     return held[1]
@@ -221,6 +228,7 @@ def views_of(store: Store | None, project: Project) -> dict[str, View]:
 
 def every(store: Store | None, project: Project, views: Mapping[str, View], now: Now | None, points: Iterable[Point] = ()) -> list[File]:
     """Every file of every source in the order of the project file, also what was left out and what is only on the disk."""
+    store = quick(store) if store else None
     covers: dict[tuple[str, str], tuple[str, str]] = {}
     numbers: Counter[tuple[str, str]] = Counter()
     if store:
@@ -337,11 +345,18 @@ def documents(config: Path, *, source: str | None = None, path: str | None = Non
 def _answers(store: Store, places: Collection[str]) -> dict[str, list[dict[str, str]]]:
     """What was decided about these statements."""
     found: dict[str, list[dict[str, str]]] = defaultdict(list)
+    store = quick(store)
     past = replaced(store)
     for ident, occurrence, question, verdict, method, basis in store.values("decision", "occurrence", "question", "verdict", "method", "basis"):
         if ident not in past and method != WITHDRAWN and (place := r.split_ref(occurrence)[0]) in places:
             found[place].append({"decision": ident, "question": question, "verdict": verdict, "method": method, "basis": basis})
     return found
+
+
+def _ordered(store: Any) -> list[tuple[str, str, int, str, str]]:
+    """Every statement of a document in reading order: source, page, place, ID and what it says."""
+    return sorted((at, place or page, -1 if byte is None else byte, ident, r.split_ref(claim)[0])
+                  for ident, claim, at, page, place, byte, state, method in store.values("occurrence", "claim", "source", "path", "locator.path", "locator.start_byte", "state", "method") if state != "removed" and method not in PAIRED)
 
 
 def statements(config: Path, *, source: str | None = None, path: str | None = None, disposition: str | None = None, lacking: str | None = None, find: str = "", limit: int | None = None, skip: int = 0, state_dir: Path | None = None) -> Outcome:
@@ -350,15 +365,13 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
     project, words = load_project(config, state_dir=state_dir), sought(find)
     names = {r.named_id("source", s.id): s.id for s in pick(project, [source] if source else [])}
     with open_store(project) as store:
-        claims = {i: (kind, text) for i, kind, text in store.values("claim", "disposition", "text")} if disposition or words else {}
-        bare = lacks(store, lacking) if lacking else None
+        claims = {i: (kind, text) for i, kind, text in quick(store).values("claim", "disposition", "text")} if disposition or words else {}
+        bare = once(f"lacking {lacking}", store, lambda known: lacks(known, lacking)) if lacking else None
 
         def fits(claim: str) -> bool:
             return not claims or disposition in (None, claims[claim][0]) and words in sought(claims[claim][1])
-        keys = sorted((names[at], place or page, -1 if byte is None else byte, ident)
-                      for ident, claim, at, page, place, byte, state, method in store.values("occurrence", "claim", "source", "path", "locator.path", "locator.start_byte", "state", "method")
-                      if at in names and state != "removed" and method not in PAIRED and path in (None, place or page) and (bare is None or ident in bare) and fits(r.split_ref(claim)[0]))
-        shown = [x[-1] for x in (keys[skip:] if limit is None else keys[skip:skip + limit])]
+        keys = [ident for at, page, _, ident, claim in once("order", store, _ordered) if at in names and path in (None, page) and (bare is None or ident in bare) and fits(claim)]
+        shown = keys[skip:] if limit is None else keys[skip:skip + limit]
         answers, open_ = _answers(store, frozenset(shown)), defaultdict(list)
         for item in waiting(store, project).points:
             for place in item.occurrences:
@@ -382,7 +395,7 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
     left = max(0, len(keys) - skip - len(rows))
     if left:
         lines += ["", f"{left} more, go on with --skip {skip + len(rows)}"]
-    confirmed = {"confirmed": sum(beside[x[-1]].status == "accepted" for x in keys)} if lacking == "agrees" else {}
+    confirmed = {"confirmed": sum(beside[x].status == "accepted" for x in keys)} if lacking == "agrees" else {}
     return Outcome("statements", {"statements": rows, "total": len(keys), "left": left, **confirmed}, lines, suppressed=left)
 
 

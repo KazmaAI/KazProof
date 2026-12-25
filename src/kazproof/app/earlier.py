@@ -15,7 +15,8 @@ from ..storage.store import Clock, Store, system_clock
 from . import present, upcoming
 from .auditing import evaluated
 from .outcome import Outcome, count, table
-from .searching import FINDINGS, TOLD, Reader
+from .reader import Reader
+from .searching import FINDINGS, TOLD
 from .tracing import title
 from .workspace import open_store
 

@@ -18,6 +18,7 @@ from .capture import completeness, manifest_of, take
 from .following import CHECKS, last_evaluation
 from .listing import CHANGES, NOT_ASKED, SHOWN, STATES, TOLD, File, Open, counts_line
 from .outcome import Outcome, table
+from .reader import quick
 from .workspace import made, open_store
 
 RUNS = 5
@@ -97,18 +98,15 @@ def _next(result: Mapping[str, Any]) -> str:
 
 def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
     """What the stored checks say."""
-    runs = store.runs()
-    halted = observing.interrupted(runs)  # Of the same list, because another program can begin a run meanwhile.
-    done = [x for x in runs if x.status == "completed" and x.operation in CHECKS]
-    if halted is not None and done and runs.index(halted) < runs.index(done[-1]):
-        halted = None  # A later check came to its end.
+    done = store.ended(*CHECKS, limit=RUNS)[::-1]
+    halted = observing.interrupted(store.unfinished(since=done[-1].id if done else None))  # One before the last check is no matter any more.
     state, waits, reports = listing.once("standing", store, standing), listing.waiting(store, project), take(store, project, project.sources, actor="", capture=False)
     corrected = sum(p.kind == "finding" and p.status == "awaiting_verification" for p in waits.points)  # Counted apart from what is still wrong, as `kazproof review search` does.
     severity, relations = waits.grades("finding", r.SEVERITIES), waits.grades("comparison", comparing.WORK)
     came = reach(state, completeness(reports)) if done else ""
-    return {"begun": store.count("snapshot") > 0, "compared": store.ran("compare"), "check": _run(done[-1]) if done else None, "before": _run(done[-2]) if len(done) > 1 else None, "runs": [_run(x) for x in reversed(done[-RUNS:])],
+    return {"begun": store.count("snapshot") > 0, "compared": store.ran("compare"), "check": _run(done[-1]) if done else None, "before": _run(done[-2]) if len(done) > 1 else None, "runs": [_run(x) for x in reversed(done)],
             "interrupted": {**_run(halted), "under_way": store.under_way(halted.operation)} if halted else None, "outdated": upcoming.stale(store, project, last_evaluation(store)) if done else [],
-            "since": _since(store, done[-2], done[-1]) if len(done) > 1 else None, "standing": state, "never_read": never_read(store, [s.id for s in project.sources]), "earlier": sum(1 for _, audit in store.values("finding", "origin.namespace") if audit),
+            "since": _since(store, done[-2], done[-1]) if len(done) > 1 else None, "standing": state, "never_read": never_read(quick(store), [s.id for s in project.sources]), "earlier": sum(1 for _, audit in store.values("finding", "origin.namespace") if audit),
             "complete": came in ("complete", "waiting"), "reach": came,
             "waiting": {"total": sum(waits.kinds.values()), "decide": waits.decide, "correct": len(waits.points) - waits.decide - corrected, "kinds": waits.kinds, "findings": sum(severity.values()), "severity": severity, "relations": relations,
                         "corrected": corrected}}, waits

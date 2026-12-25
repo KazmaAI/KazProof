@@ -11,7 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import comparing, extracting
+from kazproof.app import auditing, comparing, extracting, grouping, listing, overview, reader, reviewing, searching, upcoming
 from kazproof.evidence import unchanged
 from kazproof.evidence.translation import Translated
 from kazproof.project import load_project
@@ -245,6 +245,91 @@ class ShownTests(AgainCase):
             self.write("web/p1/index.html", page("<h1>Returns 1</h1><p>Returns are possible within 30 days.</p>"))
             self.cli("audit", self.config, code=None)
             self.assertEqual(len(calls), every)
+
+
+class RememberedTests(AgainCase):
+    """What a window put together for one page serves the next one, and never tells an older state."""
+
+    def looks(self) -> list:
+        """The pages of the window that count and list everything."""
+        told = [overview.status(self.config), searching.search(self.config, limit=200), searching.search(self.config, states=searching.STATES, text="14", limit=200), listing.documents(self.config), listing.documents(self.config, path="en/p1.md"),
+                listing.statements(self.config), *(listing.statements(self.config, lacking=x) for x in auditing.LACKING), reviewing.queue(self.config), grouping.listing(self.config), upcoming.upcoming(self.config, limit=10)]
+        return [{k: v for k, v in x.result.items() if k != "seen_at"} for x in told]
+
+    def compared(self, what: str) -> None:
+        found = self.looks()
+        with patch.object(reader.Reader, "_known", {}), patch.object(listing, "_HELD", {}):
+            for one, other in zip(found, self.looks()):
+                self.assertEqual(one, other, what)
+
+    def test_after_every_kind_of_change(self):
+        self.write("rules/more.md", "# More rules\n\nReturns are possible within 21 days.\n\nParcels must be closed.\n")
+        self.write("docs/en/p1.md", EN.format(n=1).replace("14", "30") + "\nParcels can be open.\n")
+        self.write("docs/ar/p2.md", AR.format(n=2).replace("14", "40"))
+        self.ready()
+        self.compared("the first look")
+        say = lambda name, ident, *more: self.cli("review", name, self.config, ident, *more, "--reason", f"{name} it", "--actor", "rana", code=None)  # noqa: E731
+        items = lambda **chosen: searching.search(self.config, limit=200, **chosen).result["items"]  # noqa: E731
+        first = items(kinds=["comparison"])
+        self.assertGreater(len(first), 2)
+        say("dismiss", first[0]["id"])
+        self.compared("a difference was set aside")
+        self.assertNotIn(first[0]["id"], [x["id"] for x in items()])
+        say("accept", next(x["id"] for x in first[1:] if x["relation"] in comparing.PAIRED))
+        self.compared("a difference was confirmed")
+        finding = items(kinds=["finding"])[0]["id"]
+        say("triage", finding, "--status", "triaged", "--severity", "Low")
+        self.compared("somebody confirmed a finding")
+        self.assertEqual([x["severity"] for x in items(kinds=["finding"], states=searching.STATES) if x["id"] == finding], ["Low"])
+        claim = self.result("statements", self.config, "--path", "en/p1.md")["statements"][-1]["claim"]
+        self.cli("review", "classify", self.config, claim, "--as", "narrative", "--reason", "x", "--actor", "rana")
+        self.compared("a statement was classified")
+        self.audit()
+        self.compared("another check")
+        self.write("docs/ar/p0.md", AR.format(n=0) + "\nالموقف مجاني.\n")
+        self.write("docs/en/p7.md", "# Parking\n\nReturns are possible within 60 days.\n")
+        self.cli("watch", self.config, code=None)
+        self.compared("pages changed")
+        self.write("docs/ar/p2.md", AR.format(n=2))
+        self.audit()
+        self.compared("a finding was corrected")
+        (self.base / "docs/en/p1.md").unlink()
+        self.audit()
+        self.compared("a page is gone")
+
+    def test_what_was_taken_back_is_not_remembered(self):
+        """A trial writes and takes everything back. The next real change has the same number."""
+        self.ready()
+        self.compared("the first look")
+        self.write("docs/en/p1.md", EN.format(n=1).replace("14", "30"))
+        self.cli("impact", self.config, "--keep-nothing", code=None)
+        self.compared("after the trial")
+        self.write("docs/en/p1.md", EN.format(n=1).replace("14", "50"))
+        self.audit()
+        self.compared("after the change")
+
+    def test_a_decision_reads_only_what_is_new(self):
+        """With 60,000 differences every decision took as long as the first look."""
+        self.write("docs/en/more.md", "# More\n\n" + "".join(f"Returns in hall {n} are possible within {n + 20} days.\n\n" for n in range(40)))
+        self.ready()
+        self.looks()
+        first = searching.search(self.config, kinds=["comparison"], limit=200).result["items"]
+        self.assertGreater(len(first), 30)
+        self.cli("review", "dismiss", self.config, first[0]["id"], "--reason", "x", "--actor", "rana")
+        read, made, checked, apart = [], [], Store._checked, searching._apart
+        values = Store.values
+
+        def scanned(this, kind, *names, **fields):
+            if kind in reader.BIG:
+                made.append(kind)
+            return values(this, kind, *names, **fields)
+        with patch.object(Store, "_checked", staticmethod(lambda body, checksum, ref: read.append(ref) or checked(body, checksum, ref))), patch.object(Store, "values", scanned), \
+                patch.object(searching, "_apart", lambda *args: made.append(args[1]) or apart(*args)):
+            after = searching.search(self.config, kinds=["comparison"], limit=1, around=first[1]["id"]).result
+            overview.status(self.config)
+        self.assertEqual((after["found"], after["around"]["at"]), (len(first) - 1, 0))
+        self.assertEqual(made, [], "nothing is put together again, and no kind of record is read as a whole")
+        self.assertLess(len(read), 25)
 
 
 if __name__ == "__main__":

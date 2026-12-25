@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Container, Iterable, Iterator, Mapping
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping
+from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,7 @@ from . import comparing, present, reviewing, upcoming
 from .auditing import ENGINE, assessor, evaluated, inputs, standing
 from .outcome import Outcome, count
 from .policy import moment_of
+from .reader import quick
 from .tracing import title
 from .workspace import open_store
 
@@ -31,56 +34,6 @@ FINDINGS = {"open": "waiting", "triaged": "confirmed", "proposed": "confirmed", 
 FACETS = ("kind", "severity", "state", "owner", "source", "document", "language")
 SHOWN, MOST = 20, 200
 LISTED = 300  # documents that a list for choosing one can hold
-KIND_OF = {r.prefix(k): k for k in r.KINDS}
-WORKSPACES = 8  # whose records are kept in memory at once
-
-
-class Reader:
-    """The workspace, with every record read only once. A revision never changes within one history, so the window can go on with what it read for the page before. A state that was put back has another history."""
-
-    _known: dict[str, dict[str, Any]] = {}  # by workspace
-
-    def __init__(self, store: Store):
-        self._store, self._revisions = store, {}
-        name = digest([str(store.root), store.mark])
-        kept: dict[str, Any] = self._known.pop(name, {})
-        number, said = kept.get("until", (0, None))
-        self.kept = kept if store.event_digest(number) == said else {}
-        self._known[name] = self.kept
-        for old in list(self._known)[:-WORKSPACES]:
-            self._known.pop(old, None)
-        self._used: dict[str, r.Record] = {}
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._store, name)
-
-    def _newest(self, ident: str) -> int | None:
-        kind = KIND_OF.get(ident.partition(":")[0], "")
-        if kind not in self._revisions:
-            self._revisions[kind] = {i: rev for i, rev, _ in self._store.digests(kind)}
-        return self._revisions[kind].get(ident)
-
-    def get(self, ref: str) -> Any:
-        ident, rev = r.split_ref(ref)
-        rev = rev or self._newest(ident)
-        if rev is None:
-            return self._store.get(ref)  # It tells what is wrong.
-        name = f"{ident}@{rev}"
-        if name not in self._used:
-            self._used[name] = self.kept.get("records", {}).get(name) or self._store.get(name)
-        return self._used[name]
-
-    def heads(self, kind: str, *, without: Container[str] = (), **fields: Any) -> Iterator[Any]:
-        return (self.get(i) for i in self._store.ids(kind, **fields) if i not in without)
-
-    def share(self) -> None:
-        """Keep what was read for the next look, beside what another page read. Of each record only the revisions that were used last."""
-        used = {name.partition("@")[0] for name in self._used}
-        self.kept.update(records={**{k: v for k, v in self.kept.get("records", {}).items() if k.partition("@")[0] not in used}, **self._used}, until=self._store.last_event())
-
-    def keep(self, **found: Any) -> None:
-        """Older revisions are forgotten with this."""
-        self.kept.update(records=self._used, until=self._store.last_event(), **found)
 
 
 def _side(store: Any, ident: str) -> dict[str, Any]:
@@ -159,6 +112,36 @@ def _now(store: Any, today: present.Today, place: str) -> dict[str, Any]:
     return {"became": found["today"]["became"], "said": store.get(item.claim).text, "today": found["today"]["text"]} if found else {}
 
 
+@dataclass
+class Entry:
+    """One piece with what it can be chosen by. What a person reads of it is only put together if it is shown or if somebody looks for words, because two documents can differ in many thousands of places."""
+
+    id: str
+    state: str
+    earlier: bool
+    values: dict[str, tuple[str, ...]]
+    make: Callable[[Any], dict[str, Any]]  # from the workspace
+    words: str | None = None
+
+    def said(self, store: Any) -> str:
+        if self.words is None:
+            self.words = _words(self.make(store))
+        return self.words
+
+
+def _whole(item: dict[str, Any]) -> Entry:
+    return Entry(item["id"], item["state"], item["earlier"], _values(item), lambda store: item, _words(item))
+
+
+def _apart(store: Any, ident: str, item: reviewing.Question) -> tuple[Iterable[str], Entry]:
+    """Two statements that differ, or one that lacks something, and the places that it rests on."""
+    pair = store.get(ident)
+    sides = [store.get(i) for i in (item.occurrence, pair.governing, pair.other, pair.also) if i]
+    documents = tuple(dict.fromkeys(f"{o.source.partition(':')[2]}/{o.locator.path or o.path}" for o in sides))
+    values = {"kind": (item.kind, item.relation), "state": STATES[:1], "severity": (), "owner": (), "source": tuple(dict.fromkeys(x.partition("/")[0] for x in documents)), "document": documents, "language": (sides[0].language,)}
+    return tuple(o.id for o in sides), Entry(ident, STATES[0], False, values, lambda store: _question(store, ident, reviewing.row_of(store, ident), store.today))
+
+
 def _question(store: Any, ident: str, row: Mapping[str, Any], today: present.Today) -> dict[str, Any]:
     more: dict[str, Any] = {}
     side = _side(store, row["occurrence"])
@@ -192,15 +175,24 @@ def _moment(store: Any, ident: str) -> int:
     return store.order(item.ref)
 
 
-def entries(store: Any, worker: Any) -> list[dict[str, Any]]:
+def entries(store: Any, worker: Any) -> list[Entry]:
     """Everything that waits, the gravest findings first and the questions in the order of `review list`, and then everything that somebody answered, the newest first."""
-    today = present.newest(store)
-    found = [_finding(store, f, today) for f in store.heads("finding")]
+    today = store.today
+    known = store.memory("findings", named=True)
+    for ident in (every := store.ids("finding")):
+        if ident not in known:
+            known[ident] = store.traced(lambda: _finding(store, store.get(ident), today))
+    found = [known[ident][1] for ident in every]
     found.sort(key=lambda x: (r.SEVERITIES.index(x["severity"]), r.OWNERS.index(x["owner"]), x["place"], x["id"]))
-    questions = [_question(store, ident, row, today) for ident, row in upcoming.queue_rows(store, worker)]
-    waiting = {x["id"] for x in questions} | {reviewing.decision_id(x["occurrence"], x["question"]) for x in questions if x["kind"] == "recheck" and x["question"]}
+    questions = [(ident, item) for ident, item in upcoming.queue(store, worker)]
+    waiting = {ident for ident, _ in questions} | {reviewing.decision_id(x.occurrence, x.question) for _, x in questions if x.kind == "recheck" and x.question}
+    pairs = store.memory("pairs")
+    for ident, x in questions:
+        if x.kind == "comparison" and ident not in pairs:
+            pairs[ident] = _apart(store, ident, x)
+    asked = [pairs[ident][1] if x.kind == "comparison" else _whole(_question(store, ident, x.row(store), today)) for ident, x in questions]
     said = sorted(_answered(store, waiting, today), key=lambda x: (_moment(store, x["id"]), x["at"], x["id"]), reverse=True)  # Times are whole seconds, and two people can answer in one of them.
-    return [*sorted((*found, *questions), key=lambda x: STATES.index(x["state"])), *said]
+    return [*sorted((*map(_whole, found), *asked), key=lambda x: STATES.index(x.state)), *map(_whole, said)]
 
 
 def _values(item: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
@@ -214,35 +206,37 @@ def _words(item: Mapping[str, Any]) -> str:
     return fold(" ".join(str(x) for x in (item["id"], item["number"] or "", item["text"], item["said"], item["today"], item["shown"], item["place"], item["reason"], item["by"] or "", against.get("text", ""), against.get("place", ""), *item["documents"])))
 
 
-def all_entries(store: Store, project: Project, moment: str) -> list[dict[str, Any]]:
+def all_entries(store: Store, project: Project, moment: str) -> list[Entry]:
     """Kept as long as nothing was written and the rules are the same."""
-    reader, state = Reader(store), digest([ENGINE, store.last_event(), inputs(store, project, moment)])
+    reader, state = quick(store), digest([ENGINE, store.last_event(), inputs(store, project, moment)])
     if reader.kept.get("state") != state:
         found = entries(reader, assessor(store, project, moment) if store.count("proposal") else None)  # Only suggestions of a model have to be compared with the evidence of now.
-        reader.keep(state=state, entries=[(x, _values(x), _words(x)) for x in found])
+        reader.keep(state=state, entries=found)
     return reader.kept["entries"]
 
 
-def choose(found: Iterable[tuple[dict[str, Any], dict[str, tuple[str, ...]], str]], chosen: Mapping[str, Iterable[str]], text: str = "") -> tuple[list[dict[str, Any]], dict[str, dict[str, int]]]:
+def choose(store: Any, found: Iterable[Entry], chosen: Mapping[str, Iterable[str]], text: str = "") -> tuple[list[Entry], dict[str, dict[str, int]]]:
     """The entries that fit, and for every filter how many each of its values would leave if the others stay."""
     wanted, words = {k: frozenset(v) for k, v in chosen.items() if v}, fold(text).split()
-    counts: dict[str, Counter[str]] = {name: Counter() for name in FACETS}
-    items = []
-    for item, values, said in found:
-        if not all(w in said for w in words):
+    items: list[Entry] = []
+    counted: dict[str, list[Entry]] = {name: [] for name in FACETS}  # those that only this filter leaves out
+    for item in found:
+        if words and not all(w in item.said(store) for w in words):
             continue
+        values = item.values
         missed = [name for name, want in wanted.items() if want.isdisjoint(values[name])]
         if not missed:
             items.append(item)
-        for name in missed if len(missed) == 1 else () if missed else FACETS:
-            counts[name].update(values[name])
+        elif len(missed) == 1:
+            counted[missed[0]].append(item)
+    counts = {name: Counter(chain.from_iterable([x.values[name] for x in chain(items, counted[name])])) for name in FACETS}
     return items, {name: dict(sorted(c.items(), key=lambda x: (-x[1], x[0]))) for name, c in counts.items()}
 
 
-def _beside(items: list[dict[str, Any]], ident: str) -> dict[str, Any]:
+def _beside(items: list[Entry], ident: str) -> dict[str, Any]:
     """Where a piece stands in this selection, and which ones are before and after it."""
-    at = next((n for n, x in enumerate(items) if x["id"] == ident), None)
-    return {"id": ident, "at": at, "before": items[at - 1]["id"] if at else None, "after": items[at + 1]["id"] if at is not None and at + 1 < len(items) else None}
+    at = next((n for n, x in enumerate(items) if x.id == ident), None)
+    return {"id": ident, "at": at, "before": items[at - 1].id if at else None, "after": items[at + 1].id if at is not None and at + 1 < len(items) else None}
 
 
 def search(config: Path, *, kinds: Iterable[str] = (), severities: Iterable[str] = (), states: Iterable[str] = (), owners: Iterable[str] = (), sources: Iterable[str] = (), documents: Iterable[str] = (), languages: Iterable[str] = (),
@@ -256,14 +250,15 @@ def search(config: Path, *, kinds: Iterable[str] = (), severities: Iterable[str]
         basis = evaluated(store)
         moment = moment_of(project, None, clock)
         every = all_entries(store, project, moment)
-        items, counts = choose(every, chosen, text)
+        known = quick(store)
+        items, counts = choose(known, every, chosen, text)
+        shown = [x.make(known) for x in items[skip:skip + limit]]
         changed = upcoming.outdated(store, project, basis) if basis else [{"source": "", "subject": "evaluation", "reason": "missing", "detail": "nothing was evaluated yet, run kazproof audit"}]
-        waiting = sum(x["state"] == STATES[0] for x, _, _ in every)
+        waiting = sum(x.state == STATES[0] for x in every)
         looked = standing(store) if basis and not waiting else None  # Only an empty list has to tell what was looked at. This reads everything.
-    shown = items[skip:skip + limit]
     documents_ = counts["document"]
     counts["document"] = dict(sorted(list(documents_.items())[:LISTED]))
-    result = {"earlier": sum(x["earlier"] for x, _, _ in every), "items": shown, "found": len(items), "waiting": waiting, "skip": skip, "limit": limit, "counts": counts, "documents": len(documents_), "around": _beside(items, around) if around else None, "evaluated": basis["moment"] if basis else None, "standing": looked}
+    result = {"earlier": sum(x.earlier for x in every), "items": shown, "found": len(items), "waiting": waiting, "skip": skip, "limit": limit, "counts": counts, "documents": len(documents_), "around": _beside(items, around) if around else None, "evaluated": basis["moment"] if basis else None, "standing": looked}
     lines = [f"{len(items)} found, {waiting} waiting in total", *(y for x in shown for y in _told(x))]
     if left := len(items) - skip - len(shown):
         lines += ["", f"{left} more, go on with --skip {skip + len(shown)}"] if shown and left > 0 else []

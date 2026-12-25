@@ -24,7 +24,7 @@ from .baselines import AUDIT, frozen_states, pick, rank, state_of
 from .following import last_evaluation
 from .outcome import Outcome, count, shown_at, table
 from .projecting import Frame, Projection
-from .searching import Reader
+from .reader import Reader
 from .starting import name_of
 from .workspace import open_store, outside
 

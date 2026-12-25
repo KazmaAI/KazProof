@@ -15,7 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import comparing, listing, overview, reviewing, searching, surface
+from kazproof.app import comparing, listing, overview, reader, reviewing, surface
 from kazproof.domain import records as r
 from kazproof.domain.errors import InvalidInput
 from kazproof.interfaces.window.actions import results
@@ -574,17 +574,17 @@ class DefectTests(ResultCase):
     def test_a_look_while_a_check_begins(self):
         """Another window can begin one between two questions to the store."""
         self.check()
-        real = Store.runs
+        real = Store.ended
 
-        def runs(store, *words, **given):
+        def ended(store, *words, **given):
             found = real(store, *words, **given)
             if not started:
                 with Store.open(self.config.parent / ".kazproof") as other:
                     started.append(other.start_run("audit", "f" * 64, owner="kim").id)
             return found
         started: list[str] = []
-        Store.runs = runs
-        self.addCleanup(setattr, Store, "runs", real)
+        Store.ended = ended
+        self.addCleanup(setattr, Store, "ended", real)
         self.assertIsNotNone(self.status()["check"])
         self.assertTrue(started)
         self.assertEqual(self.status()["interrupted"]["operation"], "audit")
@@ -620,7 +620,7 @@ class SpeedTests(ResultCase):
         self.addCleanup(setattr, stores.Store, "_checked", staticmethod(real))
         stores.Store._checked = staticmethod(lambda body, checksum, ref: read.append(ref) or real(body, checksum, ref))
         listing._HELD.clear()
-        searching.Reader._known.clear()
+        reader.Reader._known.clear()
         first = self.status()["waiting"]
         before = len(read)
         self.assertLess(before, 2 * len(set(read)))  # A record was read up to five times.
