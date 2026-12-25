@@ -142,6 +142,7 @@ async function main(root, app) {
   const show = async () => below.replaceChildren(...(await found(app, now, anew)).flat(Infinity).filter(Boolean));
   rest.append(...(now.on && now.checked ? [neither(app, act)] : []), el("p", { class: "judge-texts" }, to(t("judge.texts"), "/agents"), " ", el("span", { class: "muted" }, t("judge.texts.about"))));
   const anew = async () => { now = await status(app); draw(); await show(); }; // A person decided, so the numbers are others.
+  if (now.on && now.judged) below.replaceChildren(head(t("judge.answers")), busy(t("app.working"))); // The head already says that there are answers.
   await Promise.all([show(), looking]);
   // Counts by itself. Answers that a person reads below stay where they are, and one line offers the new ones.
   async function count() {

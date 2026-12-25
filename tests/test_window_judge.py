@@ -1,6 +1,7 @@
 """The page of the AI judge: what it says in each state, in both languages."""
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import partial
 import json
 import os
@@ -8,6 +9,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -540,6 +542,19 @@ class StateTests(WindowCase):
             self.assertEqual(self.page.js(first), wanted, state)
         self.told.update(judged.status("working"), judged=400)  # Now an agent goes on, and the page notices it by itself.
         self.page.wait(f"{first} === 'answers'")
+        self.assertEqual(self.page.errors, [])
+
+    def test_answers_that_are_still_loading_are_announced(self):
+        """The head says that there are answers. In a large project they come seconds later, and the page looked as if there were none."""
+        self.told, held = judged.stand_in(self.window, "done"), threading.Event()
+        self.addCleanup(held.set)
+        real = self.window.actions["judge.answers"]
+        self.window.actions["judge.answers"] = replace(real, call=lambda context, given: held.wait(20) and real.call(context, given))
+        self.page.open(self.address(f"/project/{self.project}/judge"))
+        self.page.wait(f"document.querySelector('#page .busy')?.innerText.includes({json.dumps(json.loads((server.WEB / 'texts/app.en.json').read_text(encoding='utf-8'))['app.working'])})")
+        self.assertIn(say("answers"), self.page.text("#page"))
+        held.set()
+        self.page.wait("document.querySelector('.judge-cause') && !document.querySelector('#page .busy')")
         self.assertEqual(self.page.errors, [])
 
     def test_a_run_that_has_ended_does_not_work_any_more(self):
