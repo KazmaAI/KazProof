@@ -9,6 +9,7 @@ from typing import Any
 from ..compare.matching import measure
 from ..domain import records as r
 from ..domain.wire import plain
+from ..evidence import judged
 from ..evidence.links import PAIRED, TRANSLATED
 from ..evidence.points import Point, key, points_of
 from ..extract.quantities import facts, named, rhythms
@@ -159,6 +160,8 @@ def changes(store: Store) -> list[r.Finding]:
         extra = plain(found.extra) or {}
         if not found.type.startswith(f"{TRANSLATED}/") or found.origin is not None or found.suggested_fix and MARK not in extra:
             continue
+        if judged.MARKED in extra:
+            continue  # The judge said which page has to change.
         settled, original, version = _of(store, found)
         told = sentence(settled, original, version) if settled else ""
         mark = {MARK: {"original": settled.original, "version": settled.version, "right": settled.right, "governing": list(settled.governing), "sources": list(settled.sources)}} if settled and told else {}

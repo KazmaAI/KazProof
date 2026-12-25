@@ -18,7 +18,7 @@ from .changes import SourceChange, compare_views
 from .graph import Edge, Graph, path_node
 
 AUTHORED = ("claim", "selector", "binding", "occurrence")
-EVALUATION = ("audit", "watch", "anchor")  # Events that only follow statements and never add any.
+EVALUATION = ("audit", "watch", "anchor", "judge")  # Events that only follow statements and never add any.
 
 
 @dataclass
@@ -108,6 +108,8 @@ def find(store: Store, base: Mapping[str, Any] | None, now: Mapping[str, Any], *
         result.full = "this release evaluates differently from the one before"
     elif now["moment"] < base["moment"]:
         result.full = "the evaluation time moved back"
+    elif base.get("judge", True) != now.get("judge", True):
+        result.full = f"the judge was switched {'on' if now.get('judge', True) else 'off'}"
     graph = Graph(store)
     starts: dict[str, tuple[Edge, ...]] = {}
     unsettled: dict[str, list[str]] = {}

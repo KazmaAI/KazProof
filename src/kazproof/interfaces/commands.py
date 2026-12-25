@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotPermitted
@@ -412,6 +412,21 @@ def register(commands) -> None:
     cmd.add_argument("id", nargs="+", help="finding, or a cause for all of its findings")
     _decided(cmd)
 
+    group = commands.add_parser("judge", help="let an AI agent judge what the rules find, with proof that is checked", description="let an AI agent judge what the rules find, with proof that is checked").add_subparsers(dest="action", required=True)
+    cmd = _add(group, "next", "hand out the next package: statements of one page with everything that could decide them, the gravest first",
+               lambda a: judging.ahead(a.config, limit=a.limit, kind=a.kind, typed=_typed(a), state_dir=a.state_dir))
+    cmd.add_argument("--limit", type=int, default=judging.SHOWN, metavar="N", help=f"items of one package, at most {judging.MOST}. Default is {judging.SHOWN}")
+    cmd.add_argument("--kind", choices=judging.KINDS, help="only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right")
+    cmd = _add(group, "record", "check the answers of an agent and keep those that stand up to it. Repeating a file changes nothing",
+               lambda a: judging.record(a.config, a.file, answers=a.answers, agent=a.agent, state_dir=a.state_dir))
+    rest = cmd.add_argument("file", type=Path, nargs="?", help="file with the answers as JSON, one object in each line or a list. - reads the standard input")
+    cmd.set_defaults(rest=rest)
+    cmd.add_argument("--answers", metavar="JSON", help="the answers themselves instead of a file")
+    cmd.add_argument("--agent", default=judging.AGENT, metavar="NAME", help="name of the agent and model that judged, for the history")
+    _add(group, "status", "tell what was judged and by whom, what waits, what was refused, and where a person or the rules say something else", lambda a: judging.status(a.config, state_dir=a.state_dir))
+    for word, text in (("on", "let the judge have the last word after the rules. Its former verdicts count again, as far as nothing changed since"), ("off", "let rules and people decide alone. The verdicts of the judge are kept and stop counting")):
+        cmd = _add(group, word, text, lambda a, on=word == "on": judging.switch(a.config, on, state_dir=a.state_dir, actor=a.actor))
+        cmd.add_argument("--actor", default="operator", metavar="NAME", help="who switches, for the history")
     group = commands.add_parser("assist", help="let a permitted model suggest answers for statements that wait for a person",
                                 description="let a permitted model suggest answers for statements that wait for a person").add_subparsers(dest="action", required=True)
     cmd = _add(group, "check", "ask one question about an invented product, to see whether a provider answers", lambda a: assisting.check(a.config, permissions=a.permissions, provider=a.provider, state_dir=a.state_dir, actor=a.actor))

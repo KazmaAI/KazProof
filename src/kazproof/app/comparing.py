@@ -117,8 +117,10 @@ def _record(project: Project, rule: Rule | None, relation: Relation, claims: dic
                        differences=tuple(map(_contrast, relation.differences)), page=f"{r.named_id('source', relation.page[0])} {relation.page[1]}" if relation.page else None)
     if known is None or known.status == "closed":
         return new
-    if known.status == "accepted" or known.key == new.key:
-        return replace(new, status=known.status, actor=known.actor, reason=known.reason)
+    if known.status == "accepted" and known.role is None or known.key == new.key:
+        return replace(new, status=known.status, actor=known.actor, reason=known.reason, role=known.role)
+    if known.role is not None:  # The judge saw other words.
+        return new
     if known.status == "dismissed":
         return replace(new, reason=f"{known.actor} dismissed an earlier version: {known.reason}")
     return new
@@ -245,7 +247,7 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
     run.advance(run.cursor, {"moment": moment})
     pages = Collection(store, project, glossary)
     known = {c.id: c for c in store.heads("comparison")}
-    answered = {(c.rule, c.other, c.key): c for c in known.values() if c.status in ("accepted", "dismissed")}
+    answered = {(c.rule, c.other, c.key): c for c in known.values() if c.status in ("accepted", "dismissed") and c.role is None}
     pending: dict[str, r.Comparison] = {}
     carried: list[r.Comparison] = []
     applied = [(rule, *_apply(rule, pages, result, moment)) for rule in governed(store, project)]

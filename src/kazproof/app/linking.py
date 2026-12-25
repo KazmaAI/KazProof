@@ -10,7 +10,7 @@ from typing import Any
 from ..domain import records as r
 from ..domain.wire import digest, plain
 from ..evidence.interface import VERSION, Link
-from ..evidence.links import DERIVED
+from ..evidence.links import DERIVED, MADE
 from ..evidence.stated import METHOD
 from ..evidence.view import Unreadable
 from ..extract.regions import Document
@@ -61,11 +61,11 @@ def _save(store: Store, change: Change, claim: r.Claim, found: dict[str, list[Li
     """Returns whether the statement had no evidence for the question before."""
     known = [b for b in store.referrers(claim.id, kind="binding") if b.question == QUESTION]
     own = {b.id: b for b in known if b.method == DERIVED}
-    if any(b.method != DERIVED and b.role != "none" for b in known):  # A person chose the evidence.
+    if any(b.method not in MADE and b.role != "none" for b in known):  # A person chose the evidence.
         for binding in own.values():
             change.save(replace(binding, role="none"))
         return False
-    refused = {b.id for b in known if b.method != DERIVED}  # A person said that it does not answer the question.
+    refused = {b.id for b in known if b.method not in MADE}  # A person said that it does not answer the question.
     wanted = {}
     for source, links in _strongest(found).items():
         for link in links:

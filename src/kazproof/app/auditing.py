@@ -19,7 +19,7 @@ from ..project import Project, load_project
 from ..sources.manifest import READ
 from ..sources.select import first
 from ..storage.store import Change, Clock, Store, system_clock
-from . import comparing, extracting, linking, pairing, present, settling, surface
+from . import comparing, extracting, linking, pairing, present, settling, surface, switching
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
 from .findings import WAITS, findings_for, lapse, regressed
 from .following import Captures, evaluated, looked, silent
@@ -56,7 +56,7 @@ def assessor(store: Store, project: Project, moment: str, *, reuse: bool = False
     return Assessor(store, [source_record(project, s) for s in project.sources], project.rules, moment,
                     current=current or (lambda source: current_view(store, source)), older=lambda ident: view_of(store, store.get(ident)), reuse=reuse,
                     looked=looked(store), since=base.get("statements", 0), max_age=project.max_age_days,
-                    pairs=pairing.specs(project), past=lambda source: pairing.past(store, source))
+                    pairs=pairing.specs(project), past=lambda source: pairing.past(store, source), judge=project.judge)
 
 
 def packet_id(item: Assessment) -> str | None:
@@ -119,7 +119,7 @@ def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
     return {"engine": ENGINE, "policy": policy_digest(project), "moment": moment, "snapshots": snapshots,
             "statements": store.last_change(affected.AUTHORED, ignoring=affected.EVALUATION),
             "sources": {s.id: {k: v for k, v in plain(source_record(project, s)).items() if k not in ("id", "rev", "project")} for s in project.sources},
-            "rules": [rule_wire(x) for x in project.rules], **store.mark, **({"pairs": [{"method": method(s), **plain(s)} for s in specs], "captured": pairing.captured(store, project)} if (specs := pairing.specs(project)) else {}), **({"max_age_days": project.max_age_days} if project.max_age_days else {})}
+            "rules": [rule_wire(x) for x in project.rules], "judge": project.judge, **store.mark, **({"pairs": [{"method": method(s), **plain(s)} for s in specs], "captured": pairing.captured(store, project)} if (specs := pairing.specs(project)) else {}), **({"max_age_days": project.max_age_days} if project.max_age_days else {})}
 
 
 def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Mapping[str, Any] | None = None,
@@ -134,6 +134,7 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
     with store.change("sources", actor=actor, reason="Configured sources") as change:
         for source in project.sources:
             change.save(source_record(project, source))
+    switching.follow(store, project, actor=actor)
     basis = inputs(store, project, moment)
     run = store.start_run(operation, digest([basis, operation, reuse, idents if only is not None else "by place"]), owner=actor)
     saved = store.run(run.id).stats or {}
@@ -381,6 +382,7 @@ def open_findings(state: dict[str, Any]) -> int:
 
 def reevaluate(store: Store, project: Project, moment: str, *, actor: str) -> tuple[Any, ...]:
     """Read, link and compare what the newest captures hold, and evaluate every linked statement. Returns what each step told, and the run."""
+    switching.follow(store, project, actor=actor)
     read = extracting.refresh(store, project, extracting.extracted(store), actor=actor)
     links = linking.refresh(store, project, actor=actor)
     public = surface.refresh(store, project, actor=actor)
