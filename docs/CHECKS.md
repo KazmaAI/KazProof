@@ -80,7 +80,7 @@ The project file and the files with claims come from the branch that the change 
 $ git commit -q -a -m "Do not look at Arabic"
 
 $ kazproof change check project.toml --base main --limit 1
-Compared 94a9146b2a09 (main) with 20d20f54f668 (HEAD)
+Compared 94a9146b2a09 (main) with f8e90fd7d3e4 (HEAD)
 The rules are those of project.toml in 94a9146b2a09
 The change also edits project.toml. That did not count for this check
 
@@ -147,7 +147,7 @@ With `--output FOLDER` a check writes its result as `change.json`, a short note 
 $ git commit -q -m "Arabic follows"
 
 $ kazproof change check project.toml --base main --output ../check --in en --in ar --format sarif --limit 1
-Compared 94a9146b2a09 (main) with d014997c7743 (HEAD)
+Compared 94a9146b2a09 (main) with 057268bc18a6 (HEAD)
 The rules are those of project.toml in 94a9146b2a09
 
 New problems: 0
@@ -247,8 +247,8 @@ $ git checkout -q -b fewer-days
 $ git commit -q -a -m "Empty the bin sooner"
 
 $ kazproof change check project.toml --base main --gate-only
-Compared 06bf65b70423 (main) with e2b66b79d9c9 (HEAD)
-The rules are those of project.toml in 06bf65b70423
+Compared 52aef0c19ebd (main) with 0174e293e093 (HEAD)
+The rules are those of project.toml in 52aef0c19ebd
 
 New problems: 2
   Medium  for docs  Deleted files stay in the bin for 7 days.
