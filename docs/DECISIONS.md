@@ -724,6 +724,7 @@ Applies to S13. Adds to D012, D014, D019 and D053.
 - **Suggestions stay.** `assist` still suggests beside the queue and decides nothing. It is for a person who wants to decide everything alone, usually with the judge off. The instructions of both are different, so one was not made from the other.
 
 An agent can lie about its name and about what it understood. The name in the history is what it says itself. Applies to S13. Replaces parts of D035 and D055, adds to D009, D011 and D057.
+- **The last question gets every sentence of at least four words.** Until 25 December 2026 a rule left out what the judge had called `no_claim` and what named no value and nothing to do. The rule did not know instructions such as "Put the probe in the middle of the room", so in a measured case two of six contradictions between pages were never shown to the judge. A remark too many costs one line. An instruction that is left out is a mistake that nobody sees.
 
 ## D071 · A person picks an AI program of this computer, and it judges · owner-directed
 

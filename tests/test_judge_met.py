@@ -248,8 +248,8 @@ class ItselfTests(AcrossCase):
             self.assertIn(other, said)
             self.assertNotIn(own, said)
 
-    def test_what_says_nothing_is_not_compared(self):
-        """Only advice with a value or something to do can be contradicted."""
+    def test_a_word_or_two_are_not_compared(self):
+        """Everything longer is, also what looks like a remark: no rule knows every form of an instruction."""
         for _ in range(9):
             told = self.page()
             if not told["package"]["page"]:
@@ -258,8 +258,8 @@ class ItselfTests(AcrossCase):
             self.give({"package": told["package"]["name"], **{"no_claim" if "advice.md" in told["package"]["page"] else "undecided": re.findall(r"^\[(Q\d+)\]", text, re.M)}})
         self.assertIn("Keep the lamp on", told["text"])
         self.assertIn(FREE, told["text"])
-        for words in ("quiet mornings", '"Yes."'):
-            self.assertNotIn(words, told["text"])
+        self.assertIn("quiet mornings", told["text"])
+        self.assertNotIn('"Yes."', told["text"])
 
 
 class NoteTests(unittest.TestCase):

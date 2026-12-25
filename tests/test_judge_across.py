@@ -179,6 +179,19 @@ class AdviceTests(AcrossCase):
         self.assertEqual(self.run_json("judge", "answers", self.config, code=(0, 1, 3))["result"]["places"], 2)
 
 
+class InstructionTests(AcrossCase):
+    """No rule knows every way to tell somebody what to do. What the judge called no claim is compared in every form."""
+    pages = {"units.md": "# Units\n\nPut the probe in the middle of the room, away from the door.\n\nThen:\n", "trouble.md": "# Trouble\n\nHang the probe beside the door, where it is warmest.\n"}
+
+    def test_an_instruction_of_any_form_is_compared(self):
+        for _ in range(2):
+            told = self.page()
+            self.give({"package": told["package"]["name"], "no_claim": re.findall(r"^\[(Q\d+)\]", told["text"], re.M)}, code=0)
+        told = self.page()
+        self.assertEqual(told["package"]["name"].partition("@")[0], "across")
+        self.assertEqual(set(self.names(told["text"])), {"Put the probe in the middle of the room, away from the door.", "Hang the probe beside the door, where it is warmest."})
+
+
 class LanguageTests(AcrossCase):
     """Two pages that contradict each other, each in two languages."""
 

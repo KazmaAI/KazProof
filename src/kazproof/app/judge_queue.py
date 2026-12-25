@@ -18,7 +18,6 @@ from ..evidence.assess import Assessor
 from ..evidence.links import PAIRED, WITHDRAWN, names_itself
 from ..evidence.points import Point, key, points_of
 from ..evidence.view import View
-from ..extract.quantities import facts
 from ..project import Project
 from ..storage.store import Store
 from . import comparing, judge_texts, nearby, suggesting
@@ -376,7 +375,7 @@ class Line:
             place = self.places.get(r.split_ref(d.occurrence)[0])
             if place is None or d.verdict not in OPEN and not (d.verdict == "conflict" and done) or self._asked.get(d.id) or all(d.id != x.id for x in self.current(place.id)) or self.settled(place.id):
                 continue
-            if d.verdict == "no_claim" and not _binds(self.store.get(place.claim)):
+            if d.verdict == "no_claim" and not _says(self.store.get(place.claim)):
                 continue
             if place.status != "resolved" or place.method in PAIRED:
                 continue
@@ -423,9 +422,9 @@ class _Lane:
         return self._found
 
 
-def _binds(claim: r.Claim) -> bool:
-    """Whether advice or an example names a value or tells somebody what to do. Only then something can contradict it."""
-    return len(re.findall(r"\w+", claim.text)) >= WORDS and (claim.disposition == "procedure" or claim.predicate is not None or claim.modality != "is" or any(f.kind != "unlimited" for f in facts(claim.text, claim.language or "en")))
+def _says(claim: r.Claim) -> bool:
+    """Whether advice or an example is long enough to say something. No rule here decides more: too many ways to tell somebody what to do look like a remark."""
+    return len(re.findall(r"\w+", claim.text)) >= WORDS
 
 
 def unreadable(store: Store, project: Project) -> list[dict[str, str]]:

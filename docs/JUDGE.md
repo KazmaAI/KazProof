@@ -112,7 +112,7 @@ Nobody is asked whether a whole page says the same as its version in another lan
 
 ### The last question
 
-A page alone cannot show that another page says something else, if no text decides it. So when no page waits any more, or when `judge run` has asked about every page, one question is left. `judge next` gives all sentences that nothing decides, one line each, also advice that names a value or something to do, and asks: which of them contradict each other? The answer names them, and an empty list is a good answer:
+A page alone cannot show that another page says something else, if no text decides it. So when no page waits any more, or when `judge run` has asked about every page, one question is left. `judge next` gives all sentences that nothing decides, one line each, also advice and steps of at least four words, and asks: which of them contradict each other? The answer names them, and an empty list is a good answer:
 
 ```json
 {
