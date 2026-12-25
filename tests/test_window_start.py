@@ -678,7 +678,7 @@ class EarlierTests(PageCase):
 
     def test_what_is_refused(self):
         self.write("nothing/a.txt", "x")
-        for more, said in (({"archive": str(self.base / "nothing")}, "found no archive.json"), ({"archive": "audit"}, "whole path"), ({"archive": str(self.folder), "documents": "--json"}, "unknown source"), ({"archive": str(self.folder), "documents": "a=b"}, "unknown source"),
+        for more, said in (({"archive": str(self.base / "nothing")}, "found no earlier audit here"), ({"archive": "audit"}, "whole path"), ({"archive": str(self.folder), "documents": "--json"}, "unknown source"), ({"archive": str(self.folder), "documents": "a=b"}, "unknown source"),
                            *(((({"archive": x}, "drive of this computer")) for x in NETWORK) if WINDOWS else ())):
             for action in ("import.try", "import.run"):
                 self.assertIn(said, self.job(action, state="failed", project=self.project, **more)["error"])

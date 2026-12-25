@@ -32,6 +32,9 @@ IMPORTER = "2"
 EXPORT_FORMAT = "kazproof.export"
 EXPORT = "export"  # stands in place of the name of an audit
 DOCUMENTS, EVIDENCE = "documents", "evidence"
+NOTHING = ("found no earlier audit here. KazProof reads a folder or a ZIP file that holds archive.json, claims.jsonl or export.json. A table such as CSV or Excel and a written report have to be put into the simple form first, "
+           "which is claims.jsonl with findings.jsonl beside it. Audit archive in docs/FORMATS.md explains every field, and the folder examples/old-findings is a complete small example")
+TABLES = (".csv", ".tsv", ".xlsx", ".xls", ".ods", ".md", ".txt", ".html", ".htm", ".docx", ".doc", ".pdf", ".json", ".jsonl")  # what other tools and people write their findings into
 
 
 def cancelled() -> bool:
@@ -183,7 +186,7 @@ class Converter:
             yield r.Claim(id=ident, text=data["claim"], language=data["lang"], origin=self.origin(row, name, item),
                           extra=extra or None, disposition="unclassified", **common), True
             claim_ref = self.heads[ident].ref
-            lines = [int(n) for n in (data["line"], *data.get("also_at", []))]
+            lines = [None if n is None else int(n) for n in (data.get("line"), *data.get("also_at", []))]
             documents, page = self.at(DOCUMENTS, data["doc"])
             for position, line in enumerate(lines):
                 related = {"translation_of": "english_claim_id", "copy_of": "repo_claim_id"}
@@ -458,6 +461,8 @@ def run_import(config: Path, source: Path, *, mapping: Mapping[str, str] | None 
                keep_local: bool = False, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     mapping = dict(mapping or {})
+    if source.is_file() and source.suffix.casefold() in TABLES:
+        raise InvalidInput(NOTHING)
     with Archive(source) as archive, open_store(project, readonly=dry_run, clock=clock) as store:
         if archive.has("export.json"):
             return _import_export(store, archive, dry_run=dry_run, actor=actor)
@@ -466,7 +471,7 @@ def run_import(config: Path, source: Path, *, mapping: Mapping[str, str] | None 
         elif archive.has("claims.jsonl"):
             audit = a.read_flat(archive, name)
         else:
-            raise InvalidInput("found no archive.json, export.json or claims.jsonl in the archive")
+            raise InvalidInput(NOTHING)
         blobs = {member: digest_bytes(data) for member, data in audit.members.items()}
         converter = Converter(audit, project, mapping, blobs)
         key = digest([IMPORTER, audit.name, audit.form, sorted(blobs.items()), sorted(converter.mapping.items()), keep_local,
