@@ -9,8 +9,8 @@ const NEEDS = ["checkable", "procedure"];
 // The list. `kit` holds what the page `review` offers: addresses, the card about changes since the last check, and small parts.
 export async function lacking(root, app, chosen, kit) {
   const t = app.t, what = LACKS.includes(chosen.lack) ? chosen.lack : "evidence", notes = el("div");
-  let counts, answer, left = 0; // agreements that nobody confirmed. Those that somebody confirmed stay in the list until the next check.
-  const count = async (x) => { const { total, confirmed = 0 } = (await app.ask("review.lacking", { project: app.project, what: x, limit: 1 })).result; if (x === "agrees") left = total - confirmed; return total; };
+  let counts, answer, left = 0, same = 0; // agreements that nobody confirmed, and those of them with the same words. What somebody confirmed stays in the list until the next check.
+  const count = async (x) => { const { total, confirmed = 0, same: equal = 0 } = (await app.ask("review.lacking", { project: app.project, what: x, limit: 1 })).result; if (x === "agrees") { left = total - confirmed; same = equal; } return total; };
   try { [counts, answer] = await Promise.all([Promise.all(LACKS.map(count)), app.ask("review.list", { project: app.project, limit: 0 })]); }
   catch (problem) {
     if (!problem.message.includes("kazproof init")) throw problem;
@@ -18,24 +18,51 @@ export async function lacking(root, app, chosen, kit) {
   }
   const words = input(chosen.find ?? "", { type: "search", dir: "auto", maxlength: 200, on: { input: () => { clearTimeout(pause); pause = setTimeout(() => { chosen.find = words.value.trim(); history.replaceState(history.state, "", `/#${kit.lackAt(app, { ...chosen, lack: what })}`); list.again(0); }, 250); } } });
   let pause;
-  const load = async (skip, limit) => { const { statements, total } = (await app.ask("review.lacking", { project: app.project, what, find: words.value.trim(), skip, limit })).result; return { rows: statements, total }; };
-  const one = (x, at) => el("div", { class: "review-line" }, el("div", { class: "row" }, tag(t(`review.sort.${x.disposition}`), "low"), what === "evidence" && x.evidence ? tag(t("review.lack.named"), "good") : x.agrees_with?.confirmed ? tag(t("review.lack.agrees.confirmed"), "good") : null),
+  let from = 0, shown = [], turn = 0;
+  const load = async (skip, limit) => { const mine = ++turn, { statements, total } = (await app.ask("review.lacking", { project: app.project, what, find: words.value.trim(), skip, limit })).result; if (mine === turn) { from = skip; shown = statements.filter((x) => x.agrees_with && !x.agrees_with.confirmed); drawn(); } return { rows: statements, total }; };
+  const one = (x, at) => x.agrees_with ? pair(x, at) : el("div", { class: "review-line" }, el("div", { class: "row" }, tag(t(`review.sort.${x.disposition}`), "low"), what === "evidence" && x.evidence ? tag(t("review.lack.named"), "good") : x.agrees_with?.confirmed ? tag(t("review.lack.agrees.confirmed"), "good") : null),
     el("a", { class: "review-open", href: `#${kit.pieceAt(app, x.agrees_with?.comparison ?? x.occurrence, { lack: what, at: String(at), find: words.value.trim() })}` }, kit.words(kit.clip(x.text))),
-    x.agrees_with ? el("p", {}, el("span", { class: "muted" }, t("review.lack.agrees.with")), " ", kit.words(kit.clip(x.agrees_with.text)), " ", kit.path(`${x.agrees_with.source}/${x.agrees_with.path}${x.agrees_with.line ? `:${x.agrees_with.line}` : ""}`)) : null,
     el("p", { class: "muted" }, kit.path(`${x.source}/${x.path}${x.line ? `:${x.line}` : x.at ? ` ${x.at}` : ""}`)));
-  async function all() { // One answer for many. What each of them agrees with stands in the list below.
-    const said = await prompt(t("review.lack.agrees.all"), [t("review.lack.agrees.ask", { count: app.number(left) })], [{ name: "reason", label: t("review.reason"), hint: t("review.reason.about"), needed: true, area: true }], t("review.lack.agrees.all"), t("review.cancel"));
-    if (!said || !(await kit.named(app))) return;
-    await app.start("review.agree", { project: app.project, reason: said.reason }, { title: t("review.saving"), quiet: true });
+  // Two sentences that seem to say the same. Both stand there to their end, because somebody has to compare them.
+  const half = (label, x, role) => el("figure", { class: "review-side", data: { role } }, el("figcaption", {}, el("strong", {}, label), " ", kit.path(`${x.source}/${x.path}${x.line ? `:${x.line}` : x.at ? ` ${x.at}` : ""}`)), el("blockquote", { lang: x.language }, el("p", { class: "review-said", dir: "auto" }, kit.marked(x.pieces))));
+  const pair = (x, at) => { const other = x.agrees_with; return el("div", { class: "review-line" }, other.confirmed || other.relation === "same" ? el("div", { class: "row" }, other.confirmed ? tag(t("review.lack.agrees.confirmed"), "good") : null, other.relation === "same" ? tag(t("review.lack.agrees.same"), "low") : null) : null,
+    el("div", { class: "review-sides" }, half(t("review.side.statement"), x, "statement"), half(t("review.side.governing"), other, "governing")),
+    row(el("a", { class: "link review-open", href: `#${kit.pieceAt(app, other.comparison, { lack: what, at: String(at), find: words.value.trim() })}` }, t("review.lack.agrees.open")), other.confirmed ? null : button(t("review.lack.agrees.not"), app.attempt(() => apart(x)), { class: "small", "aria-label": `${t("review.lack.agrees.not")}: ${kit.clip(x.text)}` }))); };
+  // The reason of the answer before stands there already, so that nobody writes it for every page of a long list.
+  async function asked(way, name, told, about = "") {
+    const [last = ""] = kit.recent(app, way), said = await prompt(name, [told, about], [{ name: "reason", label: t("review.reason"), hint: t("review.reason.about"), needed: true, area: true, value: last }], name, t("review.cancel"));
+    if (!said || !(await kit.named(app))) return "";
+    kit.recent(app, way, said.reason);
+    return said.reason;
+  }
+  async function apart(x) {
+    const reason = await asked("dismiss", t("review.lack.agrees.not"), t("review.lack.agrees.not.about"), el("div", {}, [x, x.agrees_with].map((y) => quote(kit.marked(y.pieces), { lang: y.language }))));
+    if (!reason) return;
+    await app.start("review.dismiss", { project: app.project, id: x.agrees_with.comparison, seen: [x.agrees_with.seen], reason }, { title: t("review.saving"), quiet: true });
+    app.say(t("review.lack.agrees.not.done"));
+    await again(from);
+  }
+  async function agree(pairs, next) {
+    const values = { count: app.number(pairs?.length ?? same) }, reason = await asked("accept", t(pairs ? "review.lack.agrees.these" : "review.lack.agrees.equal", values), t(pairs ? "review.lack.agrees.ask" : "review.lack.agrees.equal.ask", values));
+    if (!reason) return;
+    await app.start("review.agree", { project: app.project, reason, ...(pairs ? { pairs } : {}) }, { title: t("review.saving"), quiet: true });
     app.say(t("review.lack.agrees.done"));
-    app.go(kit.lackAt(app, { lack: what }));
+    await again(next);
+  }
+  const ends = el("div", { class: "review-agree" }); // It stands below the pairs, so whoever comes to it had all of them before the eyes.
+  async function again(at) { await count("agrees"); await list.again(at); drawn(); }
+  function drawn() {
+    if (what !== "agrees") return;
+    const pairs = shown.map((x) => x.agrees_with.seen);
+    ends.replaceChildren(...[muted(t("review.lack.agrees.left", { count: app.number(left) })), row(pairs.length ? primary(t("review.lack.agrees.these", { count: app.number(pairs.length) }), app.attempt(() => agree(pairs, from + SIZE))) : null, same ? button(t("review.lack.agrees.equal", { count: app.number(same) }), app.attempt(() => agree(null, 0))) : null)]);
   }
   const list = paged({ load, draw: one, size: SIZE, label: t("review.lack"), none: () => (words.value.trim() ? empty(t("review.nofit"), t("review.lack.nofit")) : empty(t(`review.lack.${what}.none`), t("review.lack.none.about"), to(t("review.overview"), `/project/${app.project}`))) });
   notes.replaceChildren(...kit.stale(app, answer, () => app.go(kit.lackAt(app, { lack: what }))));
   root.append(el("nav", { class: "review-way" }, to([icon("back", { turns: true }), t("review.list")], `/project/${app.project}/review`)), title(t(what === "evidence" ? "review.lack" : `review.lack.${what}`)), notes,
-    tabs(t("review.lack"), LACKS.map((x, n) => [`${t(`review.lack.${x}`)} (${app.number(counts[n])})`, kit.lackAt(app, { lack: x }), x === what])), text(t(`review.lack.${what}.about`)), what === "agrees" && left ? el("div", { class: "row" }, button(t("review.lack.agrees.all"), app.attempt(all), { class: "primary" })) : "",
-    el("div", { role: "search", class: "filters" }, el("label", {}, el("span", {}, t("review.filter.text")), words)), list);
+    tabs(t("review.lack"), LACKS.map((x, n) => [`${t(`review.lack.${x}`)} (${app.number(counts[n])})`, kit.lackAt(app, { lack: x }), x === what])), text(t(`review.lack.${what}.about`)),
+    el("div", { role: "search", class: "filters" }, el("label", {}, el("span", {}, t("review.filter.text")), words)), list, ends);
   await list.ready;
+  drawn();
 }
 // The next statement of that list that nobody has named evidence for yet. After the last one it begins at the front.
 export async function onward(app, now, chosen, kit) {

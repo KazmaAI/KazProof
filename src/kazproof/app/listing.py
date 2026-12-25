@@ -9,6 +9,7 @@ from pathlib import Path
 import threading
 from typing import Any, TypeVar
 
+from ..compare import marking
 from ..domain import records as r
 from ..domain.errors import Incomplete, InvalidInput, NotPermitted
 from ..domain.wire import digest, digest_bytes, plain, utc_text
@@ -373,21 +374,25 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
         beside = comparing.beside(store) if lacking == "agrees" else {}
         for row in rows if beside else ():
             pair = beside[row["occurrence"]]
-            row["agrees_with"] = {"comparison": pair.id, "confirmed": pair.status == "accepted", **{k: v for k, v in comparing.place(store, pair.governing).items() if k in ("source", "path", "line", "at", "text", "language")}}
+            other = {k: v for k, v in comparing.place(store, pair.governing).items() if k in ("source", "path", "line", "at", "text", "language")}
+            row["pieces"], other["pieces"] = marking.beside(row["text"], row["language"], other["text"], other["language"])
+            row["agrees_with"] = {"comparison": pair.id, "seen": pair.ref, "relation": pair.relation, "confirmed": pair.status == "accepted", **other}
     lines, page = [count(len(keys), "statement")], None
     for row in rows:
         if page != (row["source"], row["path"]):
             page = (row["source"], row["path"])
             lines += ["", f"{row['source']}/{row['path']}"]
-        lines.append(f"  {row['line'] or row['at'] or '-'}  {row['disposition']}  {row['text'][:160]}")
+        whole = None if "agrees_with" in row else 160  # Whoever compares two sentences needs both to their end.
+        lines.append(f"  {row['line'] or row['at'] or '-'}  {row['disposition']}  {row['text'][:whole]}")
         lines += [f"      {x}" for x in (present.told(row["today"]) if "today" in row else ())]
         if other := row.get("agrees_with"):
-            lines.append(f"      agrees with {comparing.at(other)}  {other['text'][:160]}")
-        lines.append(f"      {row['claim']}  {('confirmed, the next check takes it into account' if other['confirmed'] else 'waits for somebody who confirms it') if other else count(row['evidence'], 'piece') + ' of evidence' if row['evidence'] else 'no evidence' if row['disposition'] in NEEDS_EVIDENCE else row['why']}")
+            lines.append(f"      {'has the same words as' if other['relation'] == 'same' else 'agrees with'} {comparing.at(other)}  {other['text']}")
+        lines.append(f"      {row['claim']}  {('confirmed, the next check takes it into account' if other['confirmed'] else f"{other['comparison']}, waits for somebody who compares both sentences") if other else count(row['evidence'], 'piece') + ' of evidence' if row['evidence'] else 'no evidence' if row['disposition'] in NEEDS_EVIDENCE else row['why']}")
     left = max(0, len(keys) - skip - len(rows))
     if left:
         lines += ["", f"{left} more, go on with --skip {skip + len(rows)}"]
-    confirmed = {"confirmed": sum(beside[x[-1]].status == "accepted" for x in keys)} if lacking == "agrees" else {}
+    pairs = [beside[x[-1]] for x in keys] if lacking == "agrees" else []
+    confirmed = {"confirmed": sum(x.status == "accepted" for x in pairs), "same": sum(x.status != "accepted" and x.relation == "same" for x in pairs)} if lacking == "agrees" else {}
     return Outcome("statements", {"statements": rows, "total": len(keys), "left": left, **confirmed}, lines, suppressed=left)
 
 

@@ -228,27 +228,54 @@ class ActionTests(ReviewCase):
             self.assertEqual(self.ask("review.lacking", project=self.project, what=what)["result"], json.loads(self.cli("statements", self.config, "--lacking", what, "--limit", "50", "--json"))["result"])
         self.assertEqual(self.ask("review.lacking", project=self.project, what="evidence")["result"]["total"], self.ask("results.status", project=self.project)["result"]["standing"]["unlinked"])
 
-    def test_statements_that_agree_are_confirmed_at_once_and_nothing_else(self):
-        self.write("help/en/again.md", "# Again\n\n" + (self.base / "policy/lending.md").read_text(encoding="utf-8").partition("\n\n")[2])
+    def pairs(self) -> list[dict]:
+        return self.ask("review.lacking", project=self.project, what="agrees")["result"]["statements"]
+
+    def status_of(self, *idents: str) -> list[str]:
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            return [store.get(x).status for x in idents]
+
+    def test_only_the_pairs_that_somebody_saw_are_confirmed(self):
+        self.write("policy/lending.md", "# Lending\n\nA book is returned within 21 days.\n\nOnly librarians can delete a member account.\n\nMembers can borrow 5 books.\n")
+        self.write("help/en/again.md", "# Again\n\nA book is returned within 21 days.\n\nOnly librarians can delete a member account.\n")
+        self.write("help/en/once.md", "# Once\n\nBooks are returned within 21 days.\n\nMembers may borrow 5 books.\n")
         self.job("results.check", project=self.project)
         before = self.ask("results.status", project=self.project)["result"]["standing"]
-        found = self.ask("review.lacking", project=self.project, what="agrees")["result"]["statements"]
-        self.assertEqual(len(found), before["agreeing"])
-        self.assertTrue(found and all(x["agrees_with"]["text"] for x in found))
+        found, told = self.pairs(), self.ask("review.lacking", project=self.project, what="agrees")["result"]
+        self.assertEqual((len(found), told["same"], told["confirmed"]), (before["agreeing"], 2, 0))
+        near = [x for x in found if x["agrees_with"]["relation"] == "agrees"]
+        self.assertTrue(near)
+        for x in found:  # Both sentences to their end, with every number marked.
+            for side in (x, x["agrees_with"]):
+                self.assertEqual("".join(y["text"] for y in side["pieces"]), side["text"])
+                self.assertEqual(re.findall(r"\d+", side["text"]), re.findall(r"\d+", " ".join(y["text"] for y in side["pieces"] if y["marked"])))
         self.home.set(person="")
         self.assertIn("say who you are", self.job("review.agree", state="failed", project=self.project, reason="x")["error"])
         self.home.set(person="Rana")
-        hidden = found[0]["agrees_with"]["comparison"]
-        self.job("review.classify", project=self.project, id=found[0]["claim"], reason="x", **{"as": "narrative"})  # The list says nothing of it any more, although the comparison is still open.
-        listed = self.ask("review.lacking", project=self.project, what="agrees")["result"]["statements"]
-        self.assertEqual(len(listed), len(found) - 1)
-        self.job("review.agree", project=self.project, reason="The same rules")
-        with Store.open(load_project(self.config).state, readonly=True) as store:
-            self.assertEqual([store.get(x).status == "accepted" for x in (hidden, listed[0]["agrees_with"]["comparison"])], [False, True])
-        self.assertIn("no agreement waits", self.job("review.agree", state="failed", project=self.project, reason="x")["error"])
+        idents = [x["agrees_with"]["comparison"] for x in found]
+        self.assertIn("not wait for an answer", self.job("review.agree", state="failed", project=self.project, reason="x", pairs=[found[0]["agrees_with"]["seen"], f"{self.of('comparison')}@1"])["error"])
+        self.assertIn("at most 25", self.job("review.agree", state="failed", project=self.project, reason="x", pairs=[f"comparison:{n:026}@1" for n in range(26)])["error"])
+        self.assertEqual(set(self.status_of(*idents)), {"open"}, "nothing was recorded")
+        self.job("review.agree", project=self.project, reason="The same rules")  # Without names only what has the same words, never what only seems to say the same.
+        self.assertEqual({x["agrees_with"]["relation"] for x in self.pairs() if x["agrees_with"]["confirmed"]}, {"same"})
+        self.assertEqual(self.status_of(*(x["agrees_with"]["comparison"] for x in near)), ["open"] * len(near))
+        self.assertIn("exactly the same words", self.job("review.agree", state="failed", project=self.project, reason="x")["error"])
+        self.job("review.agree", project=self.project, reason="Compared", pairs=[near[0]["agrees_with"]["seen"]])
+        self.assertEqual(self.status_of(*(x["agrees_with"]["comparison"] for x in near)), ["accepted", *["open"] * (len(near) - 1)])
+        for x in near[1:]:
+            self.job("review.dismiss", project=self.project, id=x["agrees_with"]["comparison"], seen=[x["agrees_with"]["seen"]], reason="Another thing")
         self.job("results.check", project=self.project)
         after = self.ask("results.status", project=self.project)["result"]["standing"]
-        self.assertEqual((after["agreeing"], after["verdicts"].get("supported", 0) - before["verdicts"].get("supported", 0), after["comparisons"]), (0, len(listed), before["comparisons"]))
+        self.assertEqual((after["agreeing"], after["unlinked"] - before["unlinked"], after["verdicts"].get("supported", 0) - before["verdicts"].get("supported", 0)), (0, len(near) - 1, len(found) - len(near) + 1))
+        self.assertIn("no agreement waits", self.job("review.agree", state="failed", project=self.project, reason="x")["error"])
+
+    def test_a_pair_that_says_something_else_now_is_not_confirmed(self):
+        self.write("help/en/again.md", "# Again\n\nOnly librarians can delete a member account.\n")
+        self.job("results.check", project=self.project)
+        [seen] = [x["agrees_with"]["seen"] for x in self.pairs()]
+        self.write("policy/lending.md", self.DOCUMENTS["policy/lending.md"].replace("Only librarians can delete a member account.", "Librarians alone can delete an account of a member."))
+        self.job("results.check", project=self.project)
+        self.assertIn("not wait for an answer", self.job("review.agree", state="failed", project=self.project, reason="x", pairs=[seen])["error"])
 
     def test_the_list_and_one_piece_are_those_of_the_console(self):
         for given, words in (({}, ()), ({"kind": ["comparison"], "language": ["ar"]}, ("--kind", "comparison", "--language", "ar")), ({"text": "--limit 3", "state": ["all"]}, ("--text=--limit 3", "--state", "all")),
@@ -384,27 +411,43 @@ class PageTests(ReviewCase):
         self.assertEqual(self.page.errors, [])
         self.assertEqual([x for x in self.page.asked if not x.startswith((f"http://127.0.0.1:{self.port}/", "about:", "data:", "blob:"))], [])
 
-    def test_statements_that_agree_with_one_answer(self):
-        self.write("help/en/again.md", "# Again\n\nA book is returned within 21 days.\n\nOnly librarians can delete a member account.\n")
+    def test_statements_that_seem_to_agree_are_compared_page_by_page(self):
+        """The page never says that they say the same, shows both sentences, and confirms nothing that it did not show."""
+        things = "Invoices Letters Maps Posters Keys Tickets Receipts Photos Drawings Recordings Coats Umbrellas Newspapers Magazines Contracts Folders Cameras Lamps Bags Toys Puzzles Games Films Notes Stamps Coins Flags Badges".split()
+        rules, said = [[f"{x} are kept for {n * times} {unit}." for n, x in enumerate(things, 2)] for times, unit in ((7, "days"), (1, "weeks"))]
+        self.write("policy/things.md", "# Things\n\n" + "\n\n".join(rules) + "\n")
+        self.write("help/en/things.md", "# Things\n\n" + "\n\n".join([*said[:-1], rules[-1]]) + "\n")
         self.job("results.check", project=self.project)
+        whole = self.ask("review.lacking", project=self.project, what="agrees")["result"]
+        total, same = whole["total"], whole["same"]
+        self.assertTrue(total > 25 and 0 < same < total, whole)
         for language in ("en", "ar"):
             self.open("/evidence/agrees", language)
-            self.assertIn(say("lack.agrees.with", language), self.page.text("#page"))
-            self.assertEqual(len(self.texts()), 2)
-            self.page.click(".review-open")
-            self.ready("document.querySelector('.review-number code')?.innerText.startsWith('comparison:')")
-        self.open("/evidence/agrees", "ar")
-        self.page.click("#page button.primary", say("lack.agrees.all", "ar"))
+            page = self.page.text("#page")
+            self.assertIn(say("lack.agrees.left", language, count=total), page)
+            self.assertNotIn("A document that decides says the same", page)
+            pairs = self.page.js("[...document.querySelectorAll('.review-line')].map(x => [...x.querySelectorAll('.review-said')].map(y => y.innerText))")
+            self.assertEqual(pairs, [[x["text"], x["agrees_with"]["text"]] for x in whole["statements"][:25]])
+            self.assertTrue(self.page.js("[...document.querySelectorAll('.review-said')].every(x => x.querySelector('mark'))"))
+            self.assertEqual(self.page.js("[...document.querySelectorAll('.review-agree button')].map(x => x.innerText)"), [say("lack.agrees.these", language, count=25), say("lack.agrees.equal", language, count=same)])
+            self.assertTrue(self.page.js("(document.querySelector('.review-agree').compareDocumentPosition([...document.querySelectorAll('.review-line')].at(-1)) & 2) === 2"), "below the pairs")
+        self.page.click(".review-line button", say("lack.agrees.not", "ar"))
         self.page.wait("!!document.querySelector('dialog textarea')")
-        self.assertIn("2", self.page.text("dialog"))
-        self.page.fill("dialog textarea", "The same rules")
+        self.assertIn(whole["statements"][0]["agrees_with"]["text"], self.page.text("dialog"))
+        self.page.fill("dialog textarea", "Another room")
         self.page.click("dialog button.primary")
-        self.page.wait(f"document.querySelector('#said').innerText.includes({json.dumps(say('lack.agrees.done', 'ar'))})")
-        self.ready(f"document.querySelector('.review-line')?.innerText.includes({json.dumps(say('lack.agrees.confirmed', 'ar'))})")  # They stay in the list until the next check, and nobody is asked again.
-        self.assertFalse(self.page.js("!!document.querySelector('#page button.primary')"))
-        self.job("results.check", project=self.project)
-        standing = self.ask("results.status", project=self.project)["result"]["standing"]
-        self.assertEqual((standing["agreeing"], standing["verdicts"]["supported"]), (0, 2))
+        self.ready(f"document.querySelector('.review-agree .muted').innerText === {json.dumps(say('lack.agrees.left', 'ar', count=total - 1))}")
+        shown = [x["agrees_with"]["comparison"] for x in self.ask("review.lacking", project=self.project, what="agrees")["result"]["statements"]]
+        self.page.click(".review-agree button.primary")
+        self.page.wait("!!document.querySelector('dialog textarea')")
+        self.assertIn("25", self.page.text("dialog"))
+        self.page.fill("dialog textarea", "Compared all")
+        self.page.click("dialog button.primary")
+        self.ready(f"document.querySelector('.review-agree .muted').innerText === {json.dumps(say('lack.agrees.left', 'ar', count=total - 26))}")
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            self.assertEqual([store.get(x).status for x in shown], ["accepted"] * 25 + ["open"] * (len(shown) - 25))
+        self.page.click(".review-agree button.primary")  # The next page, where the reason stands already.
+        self.page.wait("document.querySelector('dialog textarea')?.value === 'Compared all'")
 
     def test_which_of_two_languages_is_right(self):
         """Only if a document that decides speaks of what differs. A page that is missing is no such question."""

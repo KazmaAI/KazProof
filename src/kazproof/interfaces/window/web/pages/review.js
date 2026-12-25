@@ -451,7 +451,7 @@ function past(app, now) {
 }
 const numbers = (app, now, others) => el("div", { class: "row review-number" }, el("span", { class: "muted" }, app.t(`review.number.${others}`)), el("code", { dir: "ltr" }, now.id), copy(now.id));
 
-const KIT = { clip, words, own, path, side, named, stale, lackAt, pieceAt };
+const KIT = { clip, words, own, path, side, named, stale, lackAt, pieceAt, marked, recent };
 
 async function show(root, app, rest) {
   const [word, first = "", second = ""] = rest.split("/");

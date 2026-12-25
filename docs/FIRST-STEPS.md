@@ -135,7 +135,7 @@ not linked                       3
 agree, not confirmed             2
 statements waiting for a person  0
 points to review in documents    2  (qualifier 1, unclear 1)
-Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees
+Statements that agree with a document that decides wait for somebody who compares both sentences, because KazProof can be wrong. kazproof statements --lacking agrees shows them, and kazproof review accept confirms the pairs that you name
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
@@ -273,7 +273,7 @@ open findings                    0
 not linked                       5
 agree, not confirmed             2
 statements waiting for a person  0
-Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees
+Statements that agree with a document that decides wait for somebody who compares both sentences, because KazProof can be wrong. kazproof statements --lacking agrees shows them, and kazproof review accept confirms the pairs that you name
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof baseline freeze project.toml --actor kim

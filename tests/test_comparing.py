@@ -83,7 +83,9 @@ class ProposalTests(ComparingCase):
         self.assertEqual(state(), {"unlinked": 1, "agreeing": 3, "differing": 1, "verdicts": {}})
         listed = lambda what: [x["text"] for x in self.result("statements", self.config, "--lacking", what)["statements"]]  # noqa: E731
         self.assertEqual((listed("evidence"), listed("agrees")), (["The office has 12 rooms."], [HELP[0], HELP[2], HELP[3]]))
-        self.assertIn("agrees with policy/retention.md:8  Invoices are kept for 7 years.", self.cli("statements", self.config, "--lacking", "agrees"))
+        told = self.cli("statements", self.config, "--lacking", "agrees")
+        self.assertIn("agrees with policy/retention.md:8  Invoices are kept for 7 years.", told)
+        self.assertEqual((told.count("has the same words as"), told.count("waits for somebody who compares both sentences")), (1, 3))
         self.cli("baseline", "freeze", self.config, "--reason", "x", "--actor", "rana")
         blocked = {x["reason"]: x["count"] for x in self.result("baseline", "verify", self.config, code=None)["blockers"]}
         self.assertEqual((blocked["statements without evidence"], blocked["statements that agree with a document that decides, not confirmed"]), (1, 3))

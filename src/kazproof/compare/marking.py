@@ -44,6 +44,13 @@ def apart(one: str, other: str) -> tuple[list[tuple[int, int]], list[tuple[int, 
     return _joined(left[n] for _, a, b, _, _ in steps for n in range(a, b)), _joined(right[n] for _, _, _, a, b in steps for n in range(a, b))
 
 
+def beside(one: str, tag: str, other: str, other_tag: str) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Two sentences for somebody who has to say whether they mean the same: every number, and in one language the words that only one of them has."""
+    marks = [[(f.start, f.end) for f in facts(x, t)] if len(x) <= LONGEST else [] for x, t in ((one, tag), (other, other_tag))]
+    words = apart(one, other) if tag.partition("-")[0] == other_tag.partition("-")[0] else ([], [])
+    return pieces(one, _joined([*marks[0], *words[0]])), pieces(other, _joined([*marks[1], *words[1]]))
+
+
 def _joined(found: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
     result: list[tuple[int, int]] = []
     for start, end in sorted(found):

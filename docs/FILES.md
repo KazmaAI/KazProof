@@ -204,7 +204,7 @@ statements waiting for a person       1
 statements that were not found again  1
 statements that nobody classified     1
 pages read in part                    1
-Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees
+Statements that agree with a document that decides wait for somebody who compares both sentences, because KazProof can be wrong. kazproof statements --lacking agrees shows them, and kazproof review accept confirms the pairs that you name
 Incomplete: help handbook.pdf (unrecognized) 1 picture of text in it was not recognized
 Incomplete: help (recognition) recognizing text in pictures needs a permission file with a table [[recognition]], name it with --permissions
 Incomplete: help handbook.pdf page 3 box 60 82 460 142 (unsupported) the text of this picture was not recognized

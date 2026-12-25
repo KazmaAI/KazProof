@@ -11,6 +11,7 @@ from ....app.outcome import Outcome
 from ....app.present import BECAME
 from ....app.searching import KINDS, STATES
 from ....app.showing import SORTS, VERDICTS
+from ....domain import records as r
 from ....domain.errors import InvalidInput
 from ....domain.records import OWNERS, SEVERITIES
 from ....extract.languages import sought
@@ -66,13 +67,19 @@ def _lacking(context: Context, given: Mapping[str, Any]) -> Outcome:
 
 
 def _agree(context: Context, given: Mapping[str, Any]) -> Outcome:
-    """One answer for every statement of the list, and for nothing that does not stand in it. What differs from another document that decides is never among them."""
+    """One reason for the pairs that a page showed, each with both sentences in full. KazProof can be wrong about them, so nobody confirms what was not shown. Only pairs with exactly the same words can be confirmed all at once."""
     if not context.home.person:
         raise InvalidInput("say who you are first, the history keeps the name with every answer")
-    listed = [x for x in context.run("statements", PROJECT, option("--lacking", "agrees")).result["statements"] if not x["agrees_with"]["confirmed"]]
-    if not listed:
-        raise InvalidInput("no agreement waits for a person")
-    return context.run("review", "accept", PROJECT, *dict.fromkeys(name(x["agrees_with"]["comparison"]) for x in listed), option("--reason", given["reason"]), option("--actor", context.actor))
+    named = [r.split_ref(x) for x in dict.fromkeys(given.get("pairs", ()))]
+    if len(named) > AGREED:
+        raise InvalidInput(f"confirm at most {AGREED} pairs at once, because somebody has to compare the sentences of each")
+    waiting = {x["agrees_with"]["comparison"]: x["agrees_with"] for x in context.run("statements", PROJECT, option("--lacking", "agrees")).result["statements"] if not x["agrees_with"]["confirmed"]}
+    if any(ident not in waiting for ident, _ in named):
+        raise InvalidInput("one of these pairs does not wait for an answer any more. Look at the list again")
+    chosen = [ident for ident, _ in named] if named else [k for k, x in waiting.items() if x["relation"] == "same"]
+    if not chosen:
+        raise InvalidInput("no pair with exactly the same words waits for a person" if waiting else "no agreement waits for a person")
+    return context.run("review", "accept", PROJECT, *map(name, chosen), *(option("--seen", x) for x in given.get("pairs", ())), option("--reason", given["reason"]), option("--actor", context.actor))
 
 
 def _files(context: Context, given: Mapping[str, Any]) -> Outcome:
@@ -114,6 +121,7 @@ def _unlink(context: Context, given: Mapping[str, Any]) -> Outcome:
 
 NEEDS = ("project", "id", "reason")
 PAGE = 50
+AGREED = 25  # pairs of one answer, as many as a page shows
 _LINES = re.compile(r"\d+(-\d+)?")
 WAYS = ("key", "quote", "lines", "symbol", "run", "option", "file")  # how a piece of evidence is named, as with `review link`
 QUESTION = {"type": "string", "enum": ["behavior", "obligation", "publication", "measurement"], "description": "Which question the evidence answers"}
@@ -132,7 +140,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("review.withdraw", "The finding was wrong, as another person said before", WHY, lambda c, g: _answer(c, g, "withdraw"), NEEDS, long=True),
     Action("review.remove", "A statement that is no longer found was removed on purpose", WHY, lambda c, g: _answer(c, g, "remove"), NEEDS, long=True),
     Action("review.lacking", "Statements that kept the last check incomplete: without evidence, with evidence that does not show enough, or in agreement with a document that decides and not confirmed", {**IDENT, **PAGED, "what": {"type": "string", "enum": list(auditing.LACKING)}}, _lacking, ("project", "what")),
-    Action("review.agree", "Confirm all statements at once that agree with a document that decides", {**IDENT, "reason": WHY["reason"]}, _agree, ("project", "reason"), long=True),
+    Action("review.agree", "Confirm the pairs that a page showed: a statement and a document that decides say the same. Without names, only those with exactly the same words", {**IDENT, "pairs": SEEN["seen"], "reason": WHY["reason"]}, _agree, ("project", "reason"), long=True),
     Action("review.files", "Files in which the evidence can stand, and the sources that hold them", {**IDENT, **PAGED, "source": words("Only this source")}, _files, ("project",)),
     Action("review.parts", "What was read from one file, part by part", {**IDENT, "source": words("Its source"), "path": words("Its path in the source"), "find": PAGED["find"], "skip": PAGED["skip"]}, _parts, ("project", "source", "path")),
     Action("review.link", "Say which evidence answers a question about a statement", {**WHY, "source": words("Source that holds the evidence"), "path": words("File in that source"), "way": {"type": "string", "enum": list(WAYS)}, "what": words("The key, the exact words, the lines or the name"),

@@ -416,7 +416,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     if links.new:
         lines.append(f"Linked {count(links.new, 'statement')} to command lines in the code")
     if state["agreeing"]:
-        lines.append("Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees")
+        lines.append("Statements that agree with a document that decides wait for somebody who compares both sentences, because KazProof can be wrong. kazproof statements --lacking agrees shows them, and kazproof review accept confirms the pairs that you name")
     if state["undocumented"]:
         lines.append("Use kazproof inventory to see the public names that no document describes")
     told = list(dict.fromkeys(unread_line(g, "Incomplete" if partial else "Note") for g in gaps))
