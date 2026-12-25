@@ -268,6 +268,9 @@ class RememberedTests(AgainCase):
                 self.assertEqual(one, other, what)
         project = load_project(self.config)
         with Store.open(project.state) as store:
+            known = reader.quick(store)
+            for item in searching.all_entries(store, project, "2027-07-02T00:00:00Z"):
+                self.assertEqual(item.said(known), searching._words(item.make(known)), f"{what}: the words of a piece that nobody put together")
             worker = auditing.assessor(store, project, "2027-07-02T00:00:00Z")
             left = auditing.unasked(store, worker)
             self.assertGreater(len(left), 0)

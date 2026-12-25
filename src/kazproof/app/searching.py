@@ -122,10 +122,11 @@ class Entry:
     values: dict[str, tuple[str, ...]]
     make: Callable[[Any], dict[str, Any]]  # from the workspace
     words: str | None = None
+    say: Callable[[Any], str] | None = None  # its words, without putting it together
 
     def said(self, store: Any) -> str:
         if self.words is None:
-            self.words = _words(self.make(store))
+            self.words = self.say(store) if self.say else _words(self.make(store))
         return self.words
 
 
@@ -139,7 +140,16 @@ def _apart(store: Any, ident: str, item: reviewing.Question) -> tuple[Iterable[s
     sides = [store.get(i) for i in (item.occurrence, pair.governing, pair.other, pair.also) if i]
     documents = tuple(dict.fromkeys(f"{o.source.partition(':')[2]}/{o.locator.path or o.path}" for o in sides))
     values = {"kind": (item.kind, item.relation), "state": STATES[:1], "severity": (), "owner": (), "source": tuple(dict.fromkeys(x.partition("/")[0] for x in documents)), "document": documents, "language": (sides[0].language,)}
-    return tuple(o.id for o in sides), Entry(ident, STATES[0], False, values, lambda store: _question(store, ident, reviewing.row_of(store, ident), store.today))
+    return tuple(o.id for o in sides), Entry(ident, STATES[0], False, values, lambda store: _question(store, ident, reviewing.row_of(store, ident), store.today), None, lambda store: _apart_said(store, ident, documents))
+
+
+def _apart_said(store: Any, ident: str, documents: Iterable[str]) -> str:
+    """What `_words` finds in such a piece."""
+    pair = store.get(ident)
+    side, other = pair.other or pair.governing, pair.governing if pair.other else None
+    now, item = _now(store, store.today, side), store.get(side)
+    against = [store.get(store.get(other).claim).text, comparing.spot(store, other)] if other else ["", ""]
+    return fold(" ".join((ident, "", store.get(item.claim).text, now.get("said", ""), now.get("today", ""), "", title(store, side), pair.reason, "", *against, *documents)))
 
 
 def _question(store: Any, ident: str, row: Mapping[str, Any], today: present.Today) -> dict[str, Any]:
