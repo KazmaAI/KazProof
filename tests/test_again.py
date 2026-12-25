@@ -266,6 +266,12 @@ class RememberedTests(AgainCase):
         with patch.object(reader.Reader, "_known", {}), patch.object(listing, "_HELD", {}):
             for one, other in zip(found, self.looks()):
                 self.assertEqual(one, other, what)
+        project = load_project(self.config)
+        with Store.open(project.state) as store:
+            worker = auditing.assessor(store, project, "2027-07-02T00:00:00Z")
+            left = auditing.unasked(store, worker)
+            self.assertGreater(len(left), 0)
+            self.assertEqual({i for i in left if worker.assess(i)}, set(), f"{what}: nothing is left out that has an answer")
 
     def test_after_every_kind_of_change(self):
         self.write("rules/more.md", "# More rules\n\nReturns are possible within 21 days.\n\nParcels must be closed.\n")

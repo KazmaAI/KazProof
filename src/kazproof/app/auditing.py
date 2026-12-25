@@ -131,6 +131,14 @@ def inputs(store: Store, project: Project, moment: str) -> dict[str, Any]:
             "rules": [rule_wire(x) for x in project.rules], **store.mark, **({"pairs": [{"method": method(s), **plain(s)} for s in specs], "captured": pairing.captured(store, project)} if (specs := pairing.specs(project)) else {}), **({"max_age_days": project.max_age_days} if project.max_age_days else {})}
 
 
+def unasked(store: Store, worker: Assessor) -> set[str]:
+    """Statements that `assess` has nothing to say about: they stand where the newest capture has them, nobody named evidence for them, and nobody ever answered anything about them. In a large project these are nine of ten."""
+    known = quick(store)
+    asked, answered = {claim for _, claim in known.values("binding", "claim")}, {place for _, place in known.pointing("decision", "occurrence")}
+    return {ident for ident, claim, source, snapshot, status, start, method in known.values("occurrence", "claim", "source", "snapshot", "status", "locator.start_byte", "method", state=("current", "archived", "draft", "unknown"))
+            if ident not in answered and r.split_ref(claim)[0] not in asked and method not in PAIRED and status in ("resolved", "unresolved") and start is not None and (view := worker.view(source)) is not None and snapshot == view.snapshot}
+
+
 def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: bool = False, only: Mapping[str, Any] | None = None,
              operation: str = "audit", reporter: Reports | None = None,
              confirmed: Iterable[tuple[str, str]] = (), noted: Mapping[str, Any] | None = None, anew: bool = False) -> r.Run:
@@ -161,11 +169,12 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
     run.advance(run.cursor, {**basis, "assessed": total, "rows": rows})
     worker, pending = assessor(store, project, moment, reuse=reuse, anew=anew), waiting(store)
     worker.confirmed = frozenset(confirmed)
+    bare = unasked(store, worker)
     for start in range(run.cursor, len(idents), BATCH):
         if cancelled():
             raise Cancelled(f"stopped after {run.cursor} of {len(idents)} statements, repeat the command to continue")
         batch = idents[start:start + BATCH]
-        items = [a for ident in each(batch, "Checking every statement and every pair of pages", start, len(idents)) for a in worker.assess(ident)]
+        items = [a for ident in each(batch, "Checking every statement and every pair of pages", start, len(idents)) if ident not in bare for a in worker.assess(ident)]
         changed = [row for item in items if (row := reporter.row(item)) is not None] if reporter else []
         total += len(items)
         with store.change(operation, actor=actor, reason=f"Evaluated at {moment}") as change:
@@ -185,6 +194,7 @@ def evaluate(store: Store, project: Project, moment: str, *, actor: str, reuse: 
 
 def dropped(store: Store) -> list[r.Finding]:
     """Findings about statements that were taken from their page and from the record. Taking them only from the record corrects nothing."""
+    store = quick(store)
     result, seen = [], Captures(store)
     for found in [store.get(i) for status in WAITS for i in store.lookup("status", status, kind="finding")]:
         said = [store.get(store.get(d).occurrence) for d in found.decisions]
