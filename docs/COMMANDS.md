@@ -836,7 +836,7 @@ kazproof judge record CONFIG [FILE] [--state-dir PATH] [--json] [--answers JSON]
 | `CONFIG` | Project configuration file | required |
 | `FILE` | File with the answers as JSON, one object in each line or a list. - reads the standard input | none |
 | `--answers` | The answers themselves instead of a file | none |
-| `--agent` | Name of the agent and model that judged, for the history | none |
+| `--agent` | Name of the agent and model that judged, for the history | `ai` |
 
 ## kazproof judge status
 

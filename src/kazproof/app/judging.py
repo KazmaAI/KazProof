@@ -23,7 +23,7 @@ from .outcome import Outcome, count, quoted
 from .workspace import made, open_store
 
 LARGEST = 4_000_000  # bytes of one file with answers
-AGENT = "agent"  # the name if an agent says none
+AGENT = "ai"  # the name if an agent says none
 OFF = "the judge is off in this project, so rules and people decide. Switch it on first"
 FOUND = "Found by rules, not judged yet"
 
@@ -155,11 +155,11 @@ def _given(file: Path | None, answers: str | None) -> str:
         raise InvalidInput("the file with answers is no text in UTF-8") from None
 
 
-def record(config: Path, file: Path | None = None, *, answers: str | None = None, agent: str | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+def record(config: Path, file: Path | None = None, *, answers: str | None = None, agent: str = AGENT, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     if not project.judge:
         raise Conflict(OFF)
-    rows, agent = read_answers(_given(file, answers)), AGENT if agent is None else agent
+    rows = read_answers(_given(file, answers))
     with open_store(project, readonly=False, clock=clock) as store:
         told = judge_answers.keep(store, project, rows, agent)
         left = judge_queue.counted(judge_queue.queue(store))
