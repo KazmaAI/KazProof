@@ -390,7 +390,7 @@ def _phrases(aspect: str, governing: Passage, other: Passage) -> list[tuple[str,
     for one, own, far, omitted in ((governing, mine, other, True), (other, theirs, governing, False)):
         if not own:
             continue
-        everything = _phrase(" ".join([far.text, *far.context]), far.tag) | {t for t in far.words if t.startswith("term:")}
+        everything = _phrase(" ".join([far.text, *far.context, *far.conditions, *far.exceptions]), far.tag) | {t for t in far.words if t.startswith("term:")}
         dims = {v.casefold() for values in far.scope.dims.values() for v in values}
         for phrase in own:
             words = _phrase(unvalued(phrase, one.tag), one.tag) or _phrase(phrase, one.tag)  # The values are compared on their own, so `2 mm` and `0.2 cm` are no difference.
@@ -622,6 +622,7 @@ def _time(scope: Scope, moment: str) -> str:
 
 def _settle(found: Sequence[Relation], other: Passage) -> Relation | None:
     """One answer from the candidates that are nearly equally close. Plans that differ make an unspecific statement unclear."""
+    found = [x for x in found if not _bare(x.governing) or x.kind == "same"] or found  # A heading decides nothing as long as a sentence speaks of the same.
     if not found:
         return None
     top = max(x.score for x in found)
