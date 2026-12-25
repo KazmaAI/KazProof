@@ -12,10 +12,11 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import judge_fields, judge_run
+from kazproof.app import judge_fields, judge_run, judge_texts
 from kazproof.app.waiting import stoppable
 from kazproof.assist.contract import Reply
 from kazproof.interfaces import cli
+from kazproof.report import arabic
 from support import models
 import test_judge_across
 from test_judge_across import AcrossCase, FREE, PAID
@@ -36,6 +37,12 @@ class FieldTests(unittest.TestCase):
         for said, file in (("A", A), ("B", B), ("b", B), ("page A", A), ("A, not B", A), ("B (not A)", B), ("A: the period is old", A), ("setup.ar.md", B), ("guide/docs/setup.md", A), (["B"], B), ("A.", A)):
             self.assertEqual(judge_fields.pages(said, TWO), ({file}, "", True), said)
         self.assertEqual(judge_fields.pages("A, C", THREE)[0], {A, THREE["C"]})
+
+    def test_the_heading_of_a_page_names_it(self):
+        for said in ("A", "a", "guide/docs/setup.md", "A: guide/docs/setup.md", "a: guide/docs/setup.md", "--- A: guide/docs/setup.md", "[A] guide/docs/setup.md", "Page A: guide/docs/setup.md", "A (guide/docs/setup.md)", "A guide/docs/setup.md", "A: guide\\docs\\setup.md", "A - docs/setup.md"):
+            self.assertEqual(judge_fields.page(said, TWO), A, said)
+        for said in ("B: guide/docs/setup.md", "A: arabic/docs/setup.ar.md", "C: guide/docs/setup.md", "A: rules/rules.md", "A: setup", "A:", "docs/setup.md", "", "Aguide/docs/setup.md"):
+            self.assertIsNone(judge_fields.page(said, TWO), said)
 
     def test_words_and_what_nobody_understands(self):
         for said, word, clear in (("rule", "rule", True), ("Code", "code", True), ("the setting in the code", "code", True), ("A rule", "rule", True), ("none", "none", True), ("", "none", True), (None, "none", True), ("page", "page", True), ("other", "other", True),
@@ -110,6 +117,75 @@ class ChangeTests(ChangeCase):
 
     def test_the_judge_is_told_that_several_letters_are_allowed(self):
         self.assertIn('"A, B"', self.page()["text"])
+
+
+class BothSidesTests(ChangeCase):
+    """A rule called two sentences different, and the judge found one mistake in both."""
+
+    def differing(self, *entries: dict) -> tuple[list[str], dict]:
+        """The titles of the open differences that a rule had found, and what was told."""
+        after = self.give(self.reply(self.told, wrong=entries), code=0)
+        found = self.run_json("report", self.config, code=(0, 1, 3))["result"]["report"]["findings"]
+        return [f["title"] for f in found if f["type"] == "translation/value" and f["status"] == "open"], after
+
+    def test_one_entry_for_both_sides_says_that_they_agree(self):
+        for n, verdict in enumerate(("contradicted", "conflict")):
+            with self.subTest(verdict):
+                self.setUp() if n else None
+                entry, one, two = self.wrong(verdict=verdict, change="A, B" if verdict == "contradicted" else "rule")
+                if verdict == "conflict":
+                    entry["proof"].append({"file": "product/settings.toml", "quote": "keep_days = 60"})
+                self.assertTrue(self.before())
+                found, after = self.differing(entry)
+                self.assertEqual(found, [])
+                self.assertEqual({x["q"] for x in after["items"] if x["verdict"] == verdict}, {one, two})  # Both sentences stay wrong.
+                self.assertFalse([x for x in after["items"] if x["verdict"] == "different"])
+
+    def before(self) -> list:
+        return [f for f in self.run_json("report", self.config, code=(0, 1, 3))["result"]["report"]["findings"] if f["type"] == "translation/value" and f["status"] == "open" and "20" in f["title"]]
+
+    def test_a_quotation_of_the_other_side_says_that_they_differ(self):
+        for n, place in enumerate(("A", "guide/returns.md", "A: guide/returns.md")):
+            with self.subTest(place):
+                self.setUp() if n else None
+                entry, _, _ = self.wrong(verdict="conflict", change="A, B")
+                entry["proof"] += [{"file": place, "quote": "within 30 days"}, {"file": "B", "quote": "20 يومًا"}]
+                self.assertEqual(len(self.differing(entry)[0]), 1)
+
+    def test_one_side_alone_or_two_entries_say_that_they_differ(self):
+        entry, one, _ = self.wrong(change="A")
+        self.assertEqual(len(self.differing({**entry, "q": one})[0]), 1)
+        self.setUp()
+        entry, one, two = self.wrong(change="page")
+        self.assertEqual(len(self.differing({**entry, "q": one}, {**entry, "q": two, "reason": "20 days are too long."})[0]), 1)
+
+    def test_an_entry_that_calls_them_different_counts(self):
+        entry, one, two = self.wrong(change="A, B")
+        other = {"q": [one, two], "verdict": "different", "reason": "30 days and 20 days.", "proof": [{"file": "A", "quote": "within 30 days"}, {"file": "B", "quote": "20 يومًا"}], "change": "A, B", "severity": "High"}
+        self.assertEqual(len(self.differing(entry, other)[0]), 1)
+
+
+class HeadingTests(ChangeCase):
+    def test_a_file_can_be_named_like_the_heading_of_its_page(self):
+        entry, one, two = self.wrong()
+        said = {**entry, "verdict": "different", "proof": [{"file": "A: guide/returns.md", "quote": "within 30 days"}, {"file": "B: arabic/returns.md", "quote": "20 يومًا"}], "change": "A: guide/returns.md"}
+        after = self.give(self.reply(self.told, wrong=[said], looked=["A: guide/returns.md"]), code=0)
+        self.assertEqual((after["refused"], [n for x in after["items"] for n in x["notes"] if "looked" in n]), (0, []), after["items"])
+        self.assertIn("different", {x["verdict"] for x in after["items"]})
+
+    def test_a_letter_of_another_page_is_refused(self):
+        entry, _, _ = self.wrong(verdict="different", change="A")
+        entry["proof"] = [{"file": "B: guide/returns.md", "quote": "within 30 days"}, {"file": "B", "quote": "20 يومًا"}]
+        after = self.give(self.reply(self.told, wrong=[entry]), code=3)
+        self.assertIn("B: guide/returns.md is no captured file", " ".join(x["reason"] for x in after["items"]))
+
+
+class ArabicTests(unittest.TestCase):
+    def test_every_remark_has_words(self):
+        notes = [judge_fields.severity("bad")[1], judge_fields.severity(None)[1], judge_fields.cause("x" * 400)[1], judge_fields.cause(7)[1], judge_fields.line("top")[1], judge_texts.REASONS["both"], "change names only A, and this sentence of B is called wrong as well",
+                 "change 'the thing' names no page, rule or code, so none is stored", "verdict expects one of contradicted, different, conflict, not 'odd'", "“14 days” stands 2 times in rules/rules.md. Line 3 is stored", "“14 days” stands 2 times in rules/rules.md. The first place is stored"]
+        for said in notes:
+            self.assertRegex(arabic.sentence(said) or "", "[\u0621-\u064a]{3}", said)
 
 
 class AgainTests(JobCase):

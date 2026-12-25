@@ -111,6 +111,8 @@ class Reader:
         read = [f"{s}/{p}" for s, p in looked]
         more = data.get("looked")
         if isinstance(more, list) and all(isinstance(x, str) for x in more):
+            letters = {sheet.letter(f): f for f in sheet.files}
+            more = ["/".join(f) if (f := judge_fields.page(x, letters)) is not None else x for x in more]
             read = list(dict.fromkeys([*more, *read]))
         elif more is not None:
             result.refused.append(("looked", "looked is a list with names of files"))
@@ -187,11 +189,8 @@ class _One:
     # Files ---------------------------------------------------------------------------------------------------------
 
     def file(self, name: Any) -> File | None:
-        """A page by its letter or its name."""
-        if not isinstance(name, str):
-            return None
-        found = self.letters.get(name.strip().upper())
-        return found or next((f for f in self.sheet.files if "/".join(f) == name.strip().replace("\\", "/")), None)
+        """A page by its letter, by its name, or by both as the package shows them."""
+        return judge_fields.page(name, self.letters) if isinstance(name, str) else None
 
     def proof(self, entry: Entry) -> Any:
         """The quotations with the names of the files. Whatever is wrong with them is said by the check."""
@@ -268,7 +267,8 @@ class _One:
                 continue
             unasked = [e for x in related if x.occurrence is not None and x.occurrence.id not in waits[0] for e in self.entries.get(x.name, ())]
             quoted = [p for e in unasked for p in self.proof(e) or ()] if all(isinstance(self.proof(e), (list, type(None))) for e in unasked) else []  # Nothing else checks what is quoted for such a sentence.
-            later.append(self._given(q, h, "same", {"reason": judge_texts.REASONS["same"], **({"proof": quoted} if quoted else {})}, related))
+            agreed = any(self._agrees(e, h) for x in related for e in self.entries.get(x.name, ()))
+            later.append(self._given(q, h, "same", {"reason": judge_texts.REASONS["both" if agreed else "same"], **({"proof": quoted} if quoted else {})}, related))
         chosen = self._chosen(plans)
         for (q, h, entry, by), first in zip(plans, chosen, strict=True):
             self.told.setdefault(id(entry), []).append(h)
@@ -302,9 +302,19 @@ class _One:
                 return found, x
         for x in related if not h.lacks else ():
             for e in self.entries.get(x.name, ()):
-                if e.verdict in ("contradicted", "conflict") and (not h.loose or e.verdict == "conflict" or self._speaks_of(e, [y for y in related if y is not x], h)):
+                if e.verdict in ("contradicted", "conflict") and not self._agrees(e, h) and (not h.loose or e.verdict == "conflict" or self._speaks_of(e, [y for y in related if y is not x], h)):
                     return e, x
         return None
+
+    def _agrees(self, entry: Entry, h: Hung) -> bool:
+        """Whether one entry says the same of both sides: both are wrong for the same reason, or texts that decide disagree about both. If a page is quoted, one side is held against the other."""
+        rows = entry.row.get("proof")
+        if entry.verdict not in ("contradicted", "conflict") or h.other is None or not isinstance(rows, list) or not rows:
+            return False
+        sides = {self.named[n].file for n in entry.names if n in h.related and n in self.named}
+        pages = {name for f in self.sheet.files for name in ("/".join(f), f[1])}
+        quoted = any(isinstance(x, Mapping) and (self.file(x.get("file")) is not None or str(x.get("file")).strip().replace("\\", "/").removeprefix("./") in pages) for x in rows)
+        return {h.page, h.other} <= sides and not quoted
 
     def _speaks_of(self, entry: Entry, others: list[Asked], h: Hung) -> bool:
         """Whether a proof quotes the other one of two sentences that a rule put side by side."""
