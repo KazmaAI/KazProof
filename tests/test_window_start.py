@@ -774,6 +774,22 @@ class BrowserTests(PageCase):
         self.press("done.review")
         self.page.wait(f"location.hash === '#/project/{self.home.projects()[0]['id']}/review'")
 
+    def test_other_documents_bring_another_place_until_somebody_chooses_one(self):
+        """The proposal goes with the drive of the documents. What the person typed stays, also after a way back."""
+        self.open()
+        self.begin()
+
+        def place(proposed: str) -> str:
+            with patch.object(clouds, "proposed", lambda *given: self.base / proposed):
+                self.page.js("location.hash = '/new/languages'")
+                self.at("/new/languages")
+                self.press("next")
+                self.at("/new/place")
+                return Path(self.value(".path input")).name
+        self.assertEqual([place(x) for x in ("one", "two")], ["one", "two"])
+        self.page.fill(".path input", str(self.mine))
+        self.assertEqual(place("three"), self.mine.name)
+
     def test_a_drive_keeps_its_letter_first(self):
         """Between Arabic words `C:` would turn into `:C`."""
         self.open("/new", language="ar")

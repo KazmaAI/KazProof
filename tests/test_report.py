@@ -235,7 +235,8 @@ class UnknownTests(ProjectCase):
 
         def said() -> dict[str, object]:
             """What each command, page, report and format says about the same check."""
-            status, shown = self.result("status", self.config, code=None), self.result("report", self.config, code=None)["report"]
+            status, told = self.run_json("status", self.config, code=None), self.cli("status", self.config, code=None)
+            shown = self.result("report", self.config, code=None)["report"]
             lines = {x: "The audit is incomplete." not in self.cli(x, self.config, code=None) for x in ("report", "dashboard")}
             self.cli("report", self.config, *(y for x in ("html", "markdown", "sarif") for y in ("--format", x)), "--in", "en", "--in", "ar", code=None)
             texts = {p.name: p.read_text(encoding="utf-8").replace("<wbr>", "") for p in (self.base / "reports").rglob("*.*")}
@@ -243,7 +244,7 @@ class UnknownTests(ProjectCase):
                 lines |= {name: words in text for name, text in texts.items() if f".{tag}." in name and name.startswith(("report", "dashboard"))}
             self.assertGreater(len(lines), 5, sorted(texts))
             notes = json.loads(texts["report.sarif"])["runs"][0]["invocations"][0]
-            return {**lines, "sarif": "toolExecutionNotifications" not in notes, "status": status["reach"] == "complete", "view": view.from_wire(shown).whole}
+            return {**lines, "sarif": "toolExecutionNotifications" not in notes, "status": status["result"]["reach"] == "complete", "status ended": status["completeness"] == "complete", "status told": "\nIncomplete." not in told, "view": view.from_wire(shown).whole}
         self.assertEqual({k: v for k, v in said().items() if v}, {})
         self.cli("compare", self.config, code=None)
         for item in self.result("next", self.config, "--limit", "10", code=None)["items"]:

@@ -13,6 +13,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests"), str(ROOT / "tools")]
 
 from kazproof.app import prompting, starting
 from kazproof.interfaces import cli
+from kazproof.interfaces.window import clouds
 from kazproof.interfaces.window.actions import PROJECT, start
 from support import prompts
 from support.browser import CHROME, Browser
@@ -248,6 +249,21 @@ class PageTests(AgentsCase):
         self.page.wait(f"{BOXES}.length === 1 && {BOXES}[0].value.includes('--dry-run')")
         self.assertEqual(self.boxes(1)[0], self.console(*words, "--task", "earlier", "--earlier", self.base / "old/audit", language="en"))
         self.assertEqual(self.page.errors, [])
+
+    def test_other_folders_bring_another_place_until_somebody_chooses_one(self):
+        with patch.object(clouds, "proposed", lambda own, folders, *more: self.base / f"for {len(folders)}"):
+            self.show()
+            self.page.wait("!!document.querySelector('[data-add]')")
+            seen = []
+            for path in ("guide", "product", "audit"):
+                self.page.click("[data-add]")
+                self.take(self.base / "old" / path)
+                self.page.wait(f"document.querySelectorAll('.agents ul.rows li').length === {len(seen) + 1}")
+                seen.append(Path(self.page.js("[...document.querySelectorAll('.agents .path input')].at(-1).value")).name)
+                if len(seen) == 2:
+                    self.page.js("[...document.querySelectorAll('.agents .path input')].at(-1).id = 'place'")
+                    self.page.fill("#place", str(self.base / "chosen"))
+        self.assertEqual(seen, ["for 1", "for 2", "chosen"])
 
     def test_the_task_with_the_keyboard(self):
         self.known(self.config)
