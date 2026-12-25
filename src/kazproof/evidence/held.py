@@ -103,6 +103,7 @@ class Seen:
     imported: str | None
     unsure: list[str]
     rows: list[Row]
+    more: tuple[Any, ...] = ()  # what else decides, and only stands in the key if there is something
 
     @property
     def place(self) -> list[Any]:
@@ -116,12 +117,12 @@ class Seen:
         """The key of a decision by rules. Another version can decide differently."""
         o, c = self.occurrence, self.claim
         statement = [c.text, *(plain(getattr(c, n)) for n in r.MATERIAL), list(c.context), o.source, o.edition, o.state]
-        return digest([engine, statement, self.question, self.rules, self.place, [x.ruled for x in self.rows], self.imported, *self._products, *([["unsure", *self.unsure]] if self.unsure else [])])
+        return digest([engine, statement, self.question, self.rules, self.place, [x.ruled for x in self.rows], self.imported, *self._products, *([["unsure", *self.unsure]] if self.unsure else []), *self.more])
 
     def read(self) -> str:
         """The key of an answer by somebody who read it."""
         o, c = self.occurrence, self.claim
-        return digest(["read", [c.text, plain(c.scope), list(c.context), o.source, o.edition, o.state], self.question, self.rules, self.place, [x.read for x in self.rows], self.imported, *self._products])
+        return digest(["read", [c.text, plain(c.scope), list(c.context), o.source, o.edition, o.state], self.question, self.rules, self.place, [x.read for x in self.rows], self.imported, *self._products, *self.more])
 
 
 @dataclass(frozen=True)
