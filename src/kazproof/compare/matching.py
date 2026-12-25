@@ -49,7 +49,8 @@ _FREE = {"en": re.compile(r"(?<!feel )\bfree(?: of (?:any )?charge)?\b(?! (?:of|
 # A denial that belongs to a thing, as in `a booking that was not paid is kept`, and none of what is said about it.
 _PART = {"en": re.compile(r"(?P<noun>[\w'-]+),? (?:that|which|who|whom|whose)(?: (?:is|are|was|were|be|been|has|have|had|do|does|did|can|could|will|would|may|must|should|i|you|we|they|he|she|it|nobody))*? (?:not|never|cannot|nobody|[\w]+n't)\b"),
          "ar": re.compile(r"(?<!\w)(?:الذي|التي|الذين|اللذان|اللتان|ممن)(?: \w+){0,2}? (?:لا|لم|لن|ليست?)(?!\w)|(?<!\w)غير (?=ال\w)")}
-_REFERS = {"en": re.compile(r"\b(?:it|they|them|these|those)\b"), "ar": re.compile(r"(?<!\w)(?:من|ل|في|ب|عن|علي)(?:ها|هم|هما|هن)(?!\w)|(?<!\w)(?:هي|هم|هما|هن)(?!\w)")}
+_REFERS = {"en": (re.compile(r"\b(?:it|they|them|these|those)\b"), re.compile(r"^(?:(?:on|with|in|for|at) [^,.;]{1,40}?,? )?(?:it|they)\b(?! (?:is|was)(?: \w+){1,3} (?:to|that)\b)|\bthen\b")),
+           "ar": (re.compile(r"(?<!\w)(?:من|ل|في|ب|عن|علي)(?:ها|هم|هما|هن)(?!\w)|(?<!\w)(?:هي|هم|هما|هن)(?!\w)"), re.compile(r"^(?:و|ف)?(?:هو|هي|هم)(?!\w)|(?<!\w)(?:عندئذ|حينئذ|حينها|بعدئذ)(?!\w)|(?<!\w)ف[ت]صبح(?!\w)"))}
 ENDING, LASTING = (frozenset(map(language("en").stem, words.split())) for words in ("delete remove discard destroy erase expire end close lose dispose stop leave depart empty", "keep stay remain hold store last continue valid"))
 DENYING = frozenset(("without", "except", "unless"))
 
@@ -365,9 +366,11 @@ class Passage:
 
     @cached_property
     def refers(self) -> bool:
-        """Whether a pronoun stands for the thing that the sentence is about, and no word in it names one."""
-        pattern = _REFERS.get(self._short)
-        return self.form != "cell" and not self.named - self.light and pattern is not None and pattern.search(folded(self.main)[0]) is not None
+        """Whether the thing that the sentence is about stands in an earlier one, as in `it costs 3 dollars there` or `we keep them for 35 days`."""
+        if self.form == "cell" or self._short not in _REFERS:
+            return False
+        (anywhere, first), plain = _REFERS[self._short], folded(self.main)[0].strip()
+        return anywhere.search(plain) is not None and not self.named - self.light or first.search(plain) is not None and not self.conditions
 
     @cached_property
     def light(self) -> frozenset[str]:
@@ -500,7 +503,91 @@ class Series:
         mine, theirs = left.alone(right), right.alone(left)
         if not mine or not theirs:
             return False
-        return any(not theirs.isdisjoint(self._others.get(w, ())) for w in mine) or any(self._names(left, w) for w in mine) or any(self._names(right, w) for w in theirs)
+        return self.differ(mine, theirs) or any(self._names(left, w) for w in mine) or any(self._names(right, w) for w in theirs)
+
+    def differ(self, mine: Iterable[str], theirs: Iterable[str]) -> bool:
+        """Whether a list anywhere has one of these words where it has one of the others."""
+        theirs = frozenset(theirs)
+        return any(not theirs.isdisjoint(self._others.get(w, ())) for w in mine)
+
+
+class Frames:
+    """Finds the same sentence on several pages, each about its own thing, such as `There are 12 platforms` on the page of every station. The titles tell the things apart.
+
+    Two or three such pages may as well speak of the same thing, so they say nothing.
+    """
+
+    def __init__(self, passages: Iterable[Passage]):
+        self._passages = [p for p in passages if p.context]
+        self._titles = {p.context[0]: frozenset(map(key, _TOKEN.findall(p.context[0]))) for p in self._passages}
+        self._told: dict[str, tuple[str, tuple[str, ...]]] = {}
+        pages: dict[tuple[str, tuple[str, ...]], dict[tuple[str, str], str]] = defaultdict(dict)
+        for passage in self._passages:
+            if frame := self._frame(passage):
+                pages[frame][passage.at[:2]] = passage.context[0]
+        self._usual: dict[tuple[str, tuple[str, ...]], frozenset[str]] = {}  # what most titles of the pages with this sentence have
+        for frame, titles in pages.items():
+            names = Counter(w for t in titles.values() for w in self._titles[t])
+            usual = frozenset(w for w, n in names.items() if n * 2 >= len(titles))
+            if len({self._titles[t] - usual for t in titles.values()}) >= SERIES:
+                self._usual[frame] = usual
+        self._pages: dict[tuple[str, str], list[Passage]] = defaultdict(list)
+        for passage in self._passages if self._usual else ():
+            self._pages[passage.at[:2]].append(passage)
+        self._title = {page: self._titles[members[0].context[0]] for page, members in self._pages.items()}
+        self._places: dict[str, set[tuple[str, str]]] = defaultdict(set)
+        folders: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
+        for page, title in self._title.items():
+            folders[self._folder(page)].append(page)
+            for word in title:
+                self._places[word].add(page)
+        self._folders = {folder: (pages_, frozenset.intersection(*(self._title[p] for p in pages_))) for folder, pages_ in folders.items()}  # with the words that all titles in it have
+        self._often: dict[frozenset[str], bool] = {}  # whether more than a few titles have all of these words
+        self._related: dict[tuple[tuple[str, str], frozenset[str]], list[tuple[str, str]]] = {}
+
+    @staticmethod
+    def _folder(page: tuple[str, str]) -> tuple[str, str]:
+        return page[0], page[1].rpartition("/")[0]
+
+    def _frame(self, passage: Passage) -> tuple[str, tuple[str, ...]] | None:
+        if not passage.context:
+            return None
+        if passage.id not in self._told:
+            title = self._titles[passage.context[0]]
+            self._told[passage.id] = passage.tag, tuple(w for w in map(key, _TOKEN.findall(unvalued(passage.text, passage.tag))) if w not in title and not w.isdigit())
+        frame = self._told[passage.id]
+        return frame if len(frame[1]) > FRAME else None
+
+    def spread(self, passage: Passage) -> bool:
+        """Whether many pages have this sentence, each for its own thing."""
+        return self._frame(passage) in self._usual
+
+    def beside(self, passage: Passage) -> list[Passage]:
+        """What can be about the same thing as such a sentence: pages of its folder and pages that share a name, unless they are about another thing."""
+        page, usual = passage.at[:2], self._usual[self._frame(passage)]
+        if (page, usual) not in self._related:
+            near = {*self._folders[self._folder(page)][0], *(x for w in self._title[page] - usual for x in self._places[w])}
+            self._related[page, usual] = sorted(x for x in near if not self._other(page, x, usual)) if self._title[page] - usual else []
+        return [p for x in self._related[page, usual] for p in self._pages[x] if p.id != passage.id]
+
+    def apart(self, left: Passage, right: Passage) -> bool:
+        """Whether one of them stands on many pages, and the page of the other one is about something else."""
+        usual = next((self._usual[f] for f in (self._frame(left), self._frame(right)) if f in self._usual), None)
+        return usual is not None and bool(left.context and right.context) and self._other(left.at[:2], right.at[:2], usual)
+
+    def _other(self, one: tuple[str, str], far: tuple[str, str], usual: frozenset[str]) -> bool:
+        """Whether the title of each page has a name that the other one lacks, and nothing says that both are about one thing."""
+        mine, theirs = self._title[one] - usual, self._title[far] - usual
+        if one == far or not mine - theirs or not theirs - mine:
+            return False
+        both = mine & theirs
+        if not both or all(any(c.isdigit() for w in x for c in w) for x in (mine - theirs, theirs - mine)):  # `Line 101 to the harbour` and `line 102 to the harbour`.
+            return True
+        if (folder := self._folder(one)) == self._folder(far) and both <= self._folders[folder][1]:
+            return False  # The folder of one station.
+        if both not in self._often:
+            self._often[both] = len(set.intersection(*(self._places[w] for w in both))) > SERIES
+        return self._often[both]
 
 
 class Index:
@@ -525,6 +612,30 @@ class Index:
     @cached_property
     def series(self) -> Series:
         return Series(self._everything)
+
+    @cached_property
+    def named(self) -> Mapping[str, frozenset[str]]:
+        """Words that are a name here and a common word elsewhere, such as a plan called `Start`, with their stems. The name stands alone in a table and has its capital letter inside of a sentence."""
+        labels = {key(x): concepts(x, p.tag)[0] for p in self.passages if p.form == "cell" and language(p.tag).capital for x in p.context[-2:-1] if _TOKEN.fullmatch(x) and x[:1].isupper()}
+        told: Counter[str] = Counter()
+        for passage in self._everything if labels else ():
+            if passage.form not in ("cell", "heading", "title") and language(passage.tag).capital:
+                for word in _TOKEN.findall(passage.said)[1:]:
+                    if (plain := key(word)) in labels:
+                        told[plain] += 1 if word[:1].isupper() else -1
+        return {w: stems for w, stems in labels.items() if told[w] > 0}
+
+    def _misnamed(self, rule: Passage, passage: Passage) -> bool:
+        """Whether a sentence has the name in the table only as a common word, as in `it has not started`."""
+        if rule.form != "cell" or passage.form == "cell" or not self.named:
+            return False
+        pack = language(passage.tag)
+        for label in rule.context[-2:-1]:
+            if stems := self.named.get(key(label)):
+                same = [w[0] for w in _TOKEN.finditer(passage.text) if not concepts(w[0], passage.tag)[0].isdisjoint(stems)]
+                if same and not any(w[:1].isupper() if pack.capital else re.match(r"[وفبك]?(?:ال|لل)", key(w)) for w in same):  # An Arabic name of a plan has its article.
+                    return True
+        return False
 
     def weight(self, word: str) -> float:
         return self._common.get(word, 2.0)
@@ -621,4 +732,4 @@ class Index:
         best = self._choose(passage, limit * 8)
         scored = [(round(self.score(self.passages[n], passage), 6), n) for n in best if self.passages[n].id != passage.id]
         close = [(s, self.passages[n]) for s, n in sorted(scored, key=lambda x: (-x[0], x[1])) if s >= least]
-        return [(s, p) for s, p in close if not self.series.apart(p, passage)][:limit]
+        return [(s, p) for s, p in close if not self.series.apart(p, passage) and not self._misnamed(p, passage)][:limit]

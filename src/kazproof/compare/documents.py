@@ -15,7 +15,7 @@ from ..extract.languages import folded, language
 from ..extract.quantities import UNITS, WEEKDAYS, Fact, convert, counted, facts, named, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.text import squash
 from .groups import bounded, groups, limits, mentions
-from .matching import ACTIONS, APART, CONTRARY, DENYING, ENDING, GENERAL, LASTING, NEAR, SURE, Index, Link, Passage, concepts, leading, measure, ordinals, unvalued
+from .matching import ACTIONS, APART, CONTRARY, DENYING, ENDING, GENERAL, LASTING, NEAR, SURE, Frames, Index, Link, Passage, Series, concepts, leading, measure, ordinals, unvalued
 from .values import _SIGN, show
 
 VERSION = "11"
@@ -512,7 +512,7 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     if score < SURE and kinds & {"conflict", "unclear"} and not _same_thing(governing, other, ()):
         kind = "similar"
     elif "conflict" in kinds:
-        kind = "conflict" if score >= SURE and alike and _same_thing(governing, other, () if equal else theirs) else "unclear"
+        kind = "conflict" if score >= SURE and alike and _same_thing(governing, other, () if equal else theirs if valued else theirs | _conditioned(other, governing)) and (equal or not _short_of(governing, other)) else "unclear"
     elif "unclear" in kinds:
         kind = "unclear"
     elif kinds & {"qualifier", "omitted", "added"}:
@@ -547,6 +547,11 @@ def _same_thing(governing: Passage, other: Passage, beyond: Iterable[str]) -> bo
     if other.named & frozenset(beyond) or other.refers:
         return False
     return bool((other.named | other.around) & (governing.named | governing.around))
+
+
+def _short_of(governing: Passage, other: Passage) -> bool:
+    """`For children, 6 hours are enough` does not say for what, and the governing statement names more than one thing that it could mean."""
+    return other.form != "cell" and len(other.named & governing.named) < 2 and len((governing.named & _left(governing, other)) - GENERAL) > 1
 
 
 def _bare(passage: Passage) -> bool:
@@ -805,6 +810,57 @@ def _excepted(general: Passage, other: Passage, index: Index, around: Mapping[tu
     return any(relate(p, other, index.score(p, other)).kind in ("same", "agrees") and _narrower(general, p, around) for p in beside)
 
 
+def _past(passage: Passage) -> bool:
+    return re.search(language(passage.tag).measures.past, folded(passage.main)[0]) is not None
+
+
+def _likely(index: Index, one: Passage, other: Passage) -> float:
+    """How alike two sentences are that stand on pages about the same thing, or zero if they measure nothing in common and share few words."""
+    if one.values and other.values and not one.denied and not other.denied and set(one.measures).isdisjoint(other.measures):
+        return 0.0
+    score = round(index.score(one, other), 6)
+    return score if score >= NEAR or len(one.values) == len(other.values) > 1 and one.measures == other.measures else 0.0
+
+
+def _disagree(first: Passage, second: Passage, score: float, series: Series) -> Relation | None:
+    """Two statements of equal standing that cannot both be right. Fewer words in common need more signs that both measure the same thing, and what each of them names alone is told."""
+    if _bare(first) or _bare(second) or _past(first) != _past(second):  # What was so once can differ from what is so now.
+        return None
+    if first.values and second.values and (days := _days(first)) and (others := _days(second)) and days.isdisjoint(others):
+        return None  # The hours of Saturday and those of the week.
+    paces = [{x.pace for x in rhythms(p.text, p.tag) if x.stated is None} for p in (first, second)]
+    if first.values and second.values and all(paces) and not paces[0] & paces[1]:
+        return None  # The prices of a weekly and of a yearly ticket.
+    relation, sure = relate(first, second, max(score, SURE), equal=True), True
+    if relation.kind != "conflict":
+        relation, sure = relate(first, second, 0.8, equal=True), False  # `60 spaces behind the building` and `45 spaces behind the clinic`: only a question.
+    if relation.kind != "conflict":
+        return None
+    relation = replace(relation, score=score)
+    mine, theirs = (((_left(a, b) & a.named) | _conditioned(a, b)) - GENERAL for a, b in ((first, second), (second, first)))
+    named = [{w for w in a.named - b.words.keys() - GENERAL - a.light if a.words[w] > 0.4} for a, b in ((first, second), (second, first))]  # Without the headings, which can name all the districts.
+    mixed = (first.form == "cell") != (second.form == "cell")
+    if sure and score >= 0.75 and not (first.alone(second) and second.alone(first) or all(named)) and not (mixed and (mine or theirs)):
+        return relation
+    if first.form == "cell" or second.form == "cell" or first.refers or second.refers or not {d.aspect for d in relation.differences} <= {"value", "rate", "currency", "date", "period", "condition"}:
+        return None
+    if [g.kind for g in groups(first.text, first.tag)] != [g.kind for g in groups(second.text, second.tag)]:
+        return None
+    if sure and score >= SURE and not (mine and theirs or all(named)):
+        return relation
+    if series.differ(*named):
+        return None
+    told = replace(relation, differences=(*relation.differences, Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs))))) if mine or theirs else relation
+    if (first.named & second.named) - GENERAL and first.measures == second.measures and len(first.values) == len(second.values) > 1 and any(_answered(a, b) for a, b in zip(first.values, second.values)):
+        return told  # `Opens at 8:15 and closes at 17:15` and `is there from 10:15 to 17:15`.
+    if score < NEAR:
+        return None
+    units = [{f.unit for f in p.values if f.family.startswith("count:") and f.unit} for p in (first, second)]
+    if not (units[0] & units[1] or (first.amounts.keys() | second.amounts.keys()) & first.named & second.named) or max(len(mine), len(theirs)) > 3 or (mine or theirs) and len((first.named & second.named) - GENERAL) < 2:
+        return None
+    return told
+
+
 def peers(passages: Iterable[Passage], moment: str, beside: Iterable[Passage] = ()) -> list[Relation]:
     """Statements of equal standing that contradict each other. The earlier place is named first. `beside` are further sentences of their pages, which can say whom a page means."""
     passages = [*passages]
@@ -812,9 +868,12 @@ def peers(passages: Iterable[Passage], moment: str, beside: Iterable[Passage] = 
     for passage in (*passages, *beside):
         around[passage.at[:2]].append(passage)
     current = [p for p in passages if p.state == "current" and p.scope.effective(moment)]
-    index, result, seen = Index(current), [], set()
+    index, frames, result, seen = Index(current), Frames(current), [], set()
     for passage in index.passages:
-        for score, near in index.nearest(passage, least=SURE):
+        spread = frames.spread(passage)  # The same sentence stands on the page of every station. Only the other pages of this station can say something else about it.
+        for score, near in [(s, p) for p in frames.beside(passage) if (p.at > passage.at or not frames.spread(p)) and (s := _likely(index, passage, p)) and not index.series.apart(passage, p)] if spread else index.nearest(passage):
+            if not spread and frames.apart(passage, near):
+                continue
             pair = tuple(sorted((passage.id, near.id)))
             if pair in seen or near.section == passage.section and passage.form == near.form == "cell":
                 continue
@@ -822,8 +881,8 @@ def peers(passages: Iterable[Passage], moment: str, beside: Iterable[Passage] = 
             first, second = sorted((passage, near), key=lambda p: p.at)
             if first.scope.applies_to(second.scope).state == "no" or second.scope.applies_to(first.scope).state == "no":
                 continue
-            relation = relate(first, second, score, equal=True)
-            if relation.kind != "conflict" or score < 0.75 or first.alone(second) and second.alone(first):  # Each names something that the other does not, and none of them governs.
+            relation = _disagree(first, second, score, index.series)
+            if relation is None:
                 continue
             if not any(_narrower(a, b, around) or _excepted(a, b, index, around) for a, b in ((first, second), (second, first))):
                 result.append(relation)
