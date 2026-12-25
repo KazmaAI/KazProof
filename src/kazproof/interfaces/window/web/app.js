@@ -357,6 +357,7 @@ async function show(stay = false, given) {
   if (!again) history.replaceState({ entry: `${Date.now()}-${turn}` }, "");
   const same = last === history.state.entry;
   last = history.state.entry;
+  document.body.dataset.entry = last; // The address changes a moment before its page is called for. Until both say the same, the page belongs to the former address.
   if (!stay && !same && Date.now() > read) at("said").replaceChildren();
   page.setAttribute("aria-busy", "true");
   typed = false;

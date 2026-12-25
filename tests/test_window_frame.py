@@ -18,7 +18,7 @@ from kazproof import __version__
 from kazproof.interfaces.window import home, server
 from kazproof.interfaces.window.actions import Action
 from kazproof.storage import store
-from support.browser import CHROME, Browser, free, loaded
+from support.browser import CHROME, COMING, Browser, free, loaded
 from support.project import source_toml
 from support.window import WindowCase
 
@@ -169,6 +169,20 @@ class FrameTests(BrowserCase):
         self.page.wait("document.querySelector('h1').innerText === 'Projects' && scrollY === 0")
         self.page.js("history.back()")
         self.page.wait("document.querySelector('h1').innerText === 'Help' && scrollY > 250")  # Going back leads to the place where the person was.
+        self.quiet()
+
+    def test_a_new_address_does_not_make_the_former_page_the_next_one(self):
+        """Between the change of the address and its event the former page is whole, not marked, and under the address of the next one. A test that waited just then read the wrong page."""
+        self.open()
+        now = f"[location.hash, document.querySelector('#page > [inert]') !== null, document.querySelector('h1').innerText, Boolean({COMING})]"
+        self.assertEqual(self.page.js(now), ["#/", False, "Projects", False])
+        self.assertEqual(self.page.js(f"(() => {{ location.hash = '/help'; return {now}; }})()"), ["#/help", False, "Projects", True])
+        self.assertEqual(self.page.wait(now), ["#/help", False, "Help", False])
+        self.page.js("history.back()")
+        self.page.wait("document.querySelector('h1').innerText === 'Projects'")
+        self.assertEqual(self.page.js(now)[1:], [False, "Projects", False])
+        self.page.js("history.replaceState(history.state, '', '/#/help/more')")  # as lists write their filters into the address
+        self.assertFalse(self.page.js(now)[3])
         self.quiet()
 
     def test_pages_that_do_not_exist(self):
