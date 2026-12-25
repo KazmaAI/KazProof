@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 import re
 from typing import Any
@@ -20,6 +20,7 @@ from ..storage.store import Clock, Store, system_clock
 from . import judge_queue, upcoming
 from .auditing import evaluated, waiting
 from .outcome import Outcome, count
+from .reader import Quick
 from .tracing import title
 from .workspace import made, open_store
 
@@ -63,15 +64,17 @@ def _marked(said: dict[str, Any], proofs: list[dict[str, Any]], wrong: bool) -> 
 
 
 class Reader:
-    def __init__(self, store: Any, *, marks: bool = True):
-        self.store, self.marks = store, marks  # Without `marks`, nobody looks for the words in which a sentence and its proof differ. Whoever only counts does not need them.
+    def __init__(self, store: Any, *, short: bool = False):
+        self.store, self.short = store, short  # `short` tells only what was said, for whoever counts. It reads no sentence and no proof.
+        self.known = store.memory("opposites", named=True) if short and isinstance(store, Quick) else None  # A finding names the answer that it is about.
 
     def _row(self, ident: str, piece: str, place: r.Occurrence, *, verdict: str, reason: str, agent: str, at: str | None, extra: Mapping[str, Any], proof: Iterable[str], rules: Mapping[str, Any], text: str = "", parts: Iterable[r.Part] = (), person: dict[str, Any] | None = None, ok: str = "", seen: Iterable[str] = (), other: str = "") -> dict[str, Any]:
+        if self.short:
+            return {"id": ident, "piece": piece, "verdict": verdict, "rules": dict(rules), "person": person}
         where = title(self.store, place.id)
         said = {"text": text or self.store.get(place.claim).text, "place": where, "file": f"{place.source.partition(':')[2]}/{place.locator.path or place.path}", "line": place.locator.line, "language": place.language}
         proofs = [_proof(x) for x in proof]
-        if self.marks:
-            _marked(said, proofs, verdict in WRONG)
+        _marked(said, proofs, verdict in WRONG)
         change = extra.get("change") or "none"
         return {"id": ident, "decision": ident, "piece": piece, "verdict": verdict, "severity": extra.get("severity") or "", "change": change, "correct": {"page": said["file"], "other": other}.get(change, "") if verdict in WRONG else "", "cause": extra.get("cause") or "", "reason": reason, "agent": agent, "at": at, **said, "proof": proofs, "looked": list(extra.get("looked") or ()), "notes": list(extra.get("notes") or ()),
                 "parts": [{"text": p.subject, "verdict": p.verdict, "reason": p.reason} for p in parts], "rules": dict(rules), "person": person, "agree": ok, "seen": list(seen)}
@@ -117,15 +120,17 @@ class Reader:
 
     def comparison(self, head: r.Comparison) -> dict[str, Any] | None:
         """The verdict about two statements of which none governs, or about something that is missing."""
+        if head.status == "closed" or head.role is None and head.status == "open":
+            return None
         history = self.store.history(head.id) if head.rev > 1 else [head]
         said = next((x for x in reversed(history) if x.role == judged.ROLE), None)
-        if said is None or head.status == "closed" or head.role is None and head.status == "open":
+        if said is None:
             return None
         verdict, _, reason = said.reason.partition(": ")
         place, other = self.store.get(said.other or said.governing), self.store.get(said.governing) if said.governing and said.other else None
         actor, at = self.store.written(said.ref)
         person = {"by": head.actor, "verdict": "different" if head.status == "accepted" else "same", "reason": head.reason, "at": self.store.written(head.ref)[1]} if head.role != judged.ROLE else None
-        proof = [f"{title(self.store, other.id)}: “{squash(self.store.get(other.claim).text)}”"] if other is not None else []
+        proof = [f"{title(self.store, other.id)}: “{squash(self.store.get(other.claim).text)}”"] if other is not None and not self.short else []
         return self._row(head.id, head.id, place, verdict={"supported": "same", "contradicted": "different"}.get(verdict, verdict), reason=reason, agent=said.actor or actor, at=at, extra={"change": "none"}, proof=proof, rules={"says": said.relation, "why": ""}, person=person, ok="" if person else "accept" if said.status in ("open", "accepted") and verdict in ("different", "contradicted", "conflict") else "dismiss", seen=(head.ref,))
 
     def about(self, item: r.Record, decision: r.Decision | None) -> dict[str, Any] | None:
@@ -136,11 +141,18 @@ class Reader:
             return self.difference(item)
         return self.decision(decision) if decision is not None and self.store.find(decision.id) else None
 
+    def _once(self, make: Callable[[Any], dict[str, Any] | None], item: r.Record) -> dict[str, Any] | None:
+        if self.known is None:
+            return make(item)
+        if item.id not in self.known:
+            self.known[item.id] = self.store.traced(lambda: make(item))
+        return self.known[item.id][1]
+
     def rows(self) -> list[dict[str, Any]]:
         open_ = {i.partition("@")[0] for found in waiting(self.store).values() for p in found for i in p.items}
         heads = [d for d in decisions(self.store) if d.id not in open_]  # What waits again does not count now.
         told = {c for d in heads if (said := self.said(d)) for c in ((said.extra or {}).get("comparisons") or ())}
-        found = [*(self.decision(d) for d in heads if d.basis in ("reviewed", judged.BASIS)), *(self.difference(f) for f in self.store.heads("finding")), *(self.comparison(c) for c in self.store.heads("comparison") if c.id not in told)]
+        found = [*(self._once(self.decision, d) for d in heads if d.basis in ("reviewed", judged.BASIS)), *(self._once(self.difference, f) for f in self.store.heads("finding")), *(self._once(self.comparison, c) for c in self.store.heads("comparison") if c.id not in told)]
         return [x for x in found if x is not None]
 
 
@@ -149,9 +161,9 @@ def disagrees(row: Mapping[str, Any]) -> bool:
     return judged.opposed(row["rules"].get("says", ""), row["verdict"])
 
 
-def opposites(store: Any) -> list[dict[str, Any]]:
+def opposites(store: Any, *, short: bool = False) -> list[dict[str, Any]]:
     """The answers that are the opposite of what the rules had thought, counted in one way everywhere."""
-    return [x for x in Reader(store, marks=False).rows() if belongs(x, "disagree")]
+    return [x for x in Reader(store, short=short).rows() if belongs(x, "disagree")]
 
 
 def overruled(row: Mapping[str, Any]) -> bool:

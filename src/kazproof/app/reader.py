@@ -19,7 +19,7 @@ WORKSPACES = 8  # whose records are kept in memory at once
 SENTENCES = 20_000  # pages whose sentences are kept
 BIG = {  # Kinds of which a large project has many thousands, with the fields that lists and totals ask for.
     "occurrence": ("rev", "claim", "source", "path", "language", "state", "status", "method", "snapshot", "page", "ended", "edition", "copy_of", "translation_of", "locator.path", "locator.start_line", "locator.end_line", "locator.reader", "locator.page", "locator.pointer", "locator.heading", "locator.start_byte"),
-    "claim": ("rev", "text", "language", "disposition", "modality", "predicate", "scope"),
+    "claim": ("rev", "text", "language", "disposition", "modality", "polarity", "predicate", "scope"),
     "comparison": ("rev", "rule", "question", "relation", "governing", "other", "also", "page", "since", "status", "role", "actor", "reason", "differences"),
     "decision": ("rev", "occurrence", "question", "verdict", "reason", "method", "actor", "basis", "supersedes", "decided_at", "expires_at", "evidence", "policy"),
     "evidence": ("rev", "selector", "snapshot", "status"),
