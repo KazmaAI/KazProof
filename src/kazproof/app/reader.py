@@ -9,7 +9,8 @@ import threading
 from typing import Any, TypeVar
 
 from ..domain import records as r
-from ..domain.wire import digest, plain
+from ..domain.scope import Scope
+from ..domain.wire import Structure, digest, loads, plain
 from ..storage.store import Store
 from . import present
 
@@ -17,8 +18,8 @@ KIND_OF = {r.prefix(k): k for k in r.KINDS}
 WORKSPACES = 8  # whose records are kept in memory at once
 SENTENCES = 20_000  # pages whose sentences are kept
 BIG = {  # Kinds of which a large project has many thousands, with the fields that lists and totals ask for.
-    "occurrence": ("rev", "claim", "source", "path", "language", "state", "status", "method", "snapshot", "page", "ended", "locator.path", "locator.start_line", "locator.end_line", "locator.reader", "locator.page", "locator.pointer", "locator.heading", "locator.start_byte"),
-    "claim": ("rev", "text", "language", "disposition", "modality"),
+    "occurrence": ("rev", "claim", "source", "path", "language", "state", "status", "method", "snapshot", "page", "ended", "edition", "copy_of", "translation_of", "locator.path", "locator.start_line", "locator.end_line", "locator.reader", "locator.page", "locator.pointer", "locator.heading", "locator.start_byte"),
+    "claim": ("rev", "text", "language", "disposition", "modality", "predicate", "scope"),
     "comparison": ("rev", "rule", "question", "relation", "governing", "other", "also", "page", "since", "status", "actor", "reason", "differences"),
     "decision": ("rev", "occurrence", "question", "verdict", "reason", "method", "actor", "basis", "supersedes", "decided_at", "expires_at", "evidence", "policy"),
     "evidence": ("rev", "selector", "snapshot", "status"),
@@ -122,6 +123,11 @@ class Light:
 def _light(kind: str) -> type[Light]:
     names = [x for x in BIG[kind] if "." not in x]
     more: dict[str, Any] = {name: property(lambda item, get=itemgetter(n): get(item._row)) for n, name in enumerate(names)}
+    for name in {"copy_of", "translation_of"}.intersection(names):  # They can name a record that nobody may see now.
+        more[name] = property(lambda item, name=name, n=names.index(name): getattr(item.whole(), name) if item._row[n] is not None and item._reader.withheld else item._row[n])
+    if kind == "claim":
+        more["predicate"] = property(lambda item, n=names.index("predicate"): r.Predicate(**loads(item._row[n])) if item._row[n] is not None else None)
+        more["scope"] = property(lambda item, n=names.index("scope"): Scope(**loads(item._row[n])))
     if kind == "occurrence":
         more["locator"] = property(lambda item, n=len(names): _At(item.whole, item._row[n:]))
     if kind == "comparison":
@@ -139,7 +145,7 @@ def _field(record: r.Record, name: str) -> Any:
     value: Any = record
     for part in name.split("."):
         value = getattr(value, part)
-    return json.dumps(plain(value), ensure_ascii=False) if isinstance(value, tuple) else value
+    return json.dumps(plain(value), ensure_ascii=False) if isinstance(value, (tuple, Structure, Scope)) else value
 
 
 def _held(kind: str, names: Iterable[str]) -> bool:
@@ -147,8 +153,7 @@ def _held(kind: str, names: Iterable[str]) -> bool:
 
 
 class Quick(Reader):
-    """The same for lists and totals. Records of which there are many thousands come without a check of their digest and only with a few fields, and after a change only those that it wrote are read again.
-    What is shown of one piece alone is read from the store itself, which also proves that nobody altered it."""
+    """The same for lists and totals. Records of which there are many thousands come only with a few fields. Each one was held against its digest when it was read, and after a change only those that it wrote are read again."""
 
     def __init__(self, store: Store):
         self.now = store.last_event()  # Asked first. What somebody writes meanwhile is read twice then, and never missed.
@@ -169,7 +174,7 @@ class Quick(Reader):
         event, said, rows = self.kept.get(f"table {kind}", (0, None, None))
         if rows is None or event > now[0] or store.event_digest(event) != said:
             words: dict[str, str] = {}  # The same paths and states stand in thousands of records.
-            rows = {ident: tuple([words.setdefault(x, x) if type(x) is str and len(x) < 100 else x for x in found]) for ident, *found in store.values(kind, *BIG[kind])}
+            rows = {ident: tuple([words.setdefault(x, x) if type(x) is str and len(x) < 100 else x for x in found]) for ident, *found in store.proven(kind, *BIG[kind])}
         elif event < now[0] and (changed := store.changed_since(event, (kind,))):
             fresh = {i: tuple(_field(x, name) for name in BIG[kind]) for i in changed if (x := store.find(i)) is not None}
             rows = {**rows, **fresh} if fresh.keys() <= rows.keys() else dict(sorted({**rows, **fresh}.items()))

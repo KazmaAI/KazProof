@@ -175,7 +175,7 @@ class Projection:
         return found
 
     def place_row(self, item: r.Occurrence) -> v.Place:
-        item, claim = item.whole(), self.claims[r.split_ref(item.claim)[0]].whole()  # Only while its row is made. All of them at once take more memory than the report.
+        claim = self.claims[r.split_ref(item.claim)[0]]
         source, stated = self.sources[item.source], claim.predicate
         return v.Place(id=item.id, claim=item.claim, kind="statement" if item.method not in PAIRED else "page" if item.method == SITE_PAGE else "version", text=claim.text,
                        spot=_spot(source.name, item.path, item.locator), language=item.language, edition=item.edition, state=item.state, found=item.status, standing=self.standings[item.id],

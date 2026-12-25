@@ -1,10 +1,11 @@
 """A check that is repeated only does what something changed since. What it leaves out is counted here, and that it leaves out nothing that could have another answer."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
 import shutil
+import sqlite3
 import sys
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app import auditing, comparing, extracting, grouping, listing, observing, overview, reader, reporting, reviewing, searching, upcoming
 from kazproof.app.waiting import stoppable, telling
-from kazproof.domain.errors import Cancelled
+from kazproof.domain.errors import Cancelled, IntegrityError
 from kazproof.evidence import unchanged
 from kazproof.evidence.translation import Translated
 from kazproof.project import load_project
@@ -311,6 +312,23 @@ class RememberedTests(AgainCase):
         self.write("docs/en/p1.md", EN.format(n=1).replace("14", "50"))
         self.audit()
         self.compared("after the change")
+
+    def test_a_list_shows_nothing_that_somebody_altered(self):
+        """Lists read only a few fields of each record, and each record is held against its digest as before."""
+        self.write("docs/en/p1.md", EN.format(n=1).replace("14", "30"))
+        self.ready()
+        for look in (searching.search, listing.statements, reviewing.queue, overview.status):
+            self.assertTrue(look(self.config).lines)
+        with closing(sqlite3.connect(self.config.parent / ".kazproof" / "kazproof.sqlite3")) as db:
+            rule = db.execute("SELECT sql FROM sqlite_master WHERE name='revision_update'").fetchone()[0]
+            db.execute("DROP TRIGGER revision_update")
+            db.execute("UPDATE revision SET body=replace(body, '30 days', '31 days') WHERE id LIKE 'claim:%'")
+            db.execute(rule)
+            db.commit()
+        with patch.object(reader.Reader, "_known", {}), patch.object(listing, "_HELD", {}):
+            for look in (searching.search, reviewing.queue, overview.status, reporting.report):
+                with self.subTest(look), self.assertRaisesRegex(IntegrityError, "was altered after it was written"):
+                    look(self.config)
 
     def test_a_decision_reads_only_what_is_new(self):
         """With 60,000 differences every decision took as long as the first look."""

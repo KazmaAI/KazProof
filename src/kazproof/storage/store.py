@@ -626,6 +626,15 @@ class Store:
         parts = "".join(f", json_extract(v.body, '$.{name}')" for name in names)
         yield from self.db.execute(f"SELECT h.id{parts} FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev WHERE h.kind=?{clause} ORDER BY h.id", (kind, *given))
 
+    def proven(self, kind: str, *names: str) -> Iterator[tuple[Any, ...]]:
+        """The same for every newest record of a kind, and each one is held against its digest first. So whoever shows what comes knows that nobody altered it."""
+        _having({part: () for name in names for part in name.split(".")})
+        parts = "".join(f", json_extract(v.body, '$.{name}')" for name in names)
+        for body, checksum, ident, *found in self.db.execute(f"SELECT v.body, v.digest, h.id{parts} FROM head h JOIN revision v ON v.id=h.id AND v.rev=h.rev WHERE h.kind=? ORDER BY h.id", (kind,)):
+            if digest_bytes(body.encode("utf-8")) != checksum:
+                raise IntegrityError(f"{ident} was altered after it was written")
+            yield (ident, *found)
+
     def kinds(self) -> list[str]:
         return [row[0] for row in self.db.execute("SELECT DISTINCT kind FROM head ORDER BY kind")]
 
