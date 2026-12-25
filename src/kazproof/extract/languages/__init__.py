@@ -196,6 +196,10 @@ class Language:
     until: str = r"(?!)"  # ends right before the last day on which it applies
     before: str = r"(?!)"  # ends right before the first day on which it no longer applies
     declared: tuple[tuple[str, str], ...] = ()  # labels such as `Effective date` and the end of the interval they state
+    status: Mapping[str, str] = field(default_factory=dict)  # what a line such as `Status: withdrawn` says, as `archived` or `draft`
+    standing: str = r"(?!)"  # the label of such a line, with the value as `value`
+    speaks: tuple[tuple[str, str], ...] = ()  # sentences at the beginning of a document that say the same about it
+    entitled: str = r"(?!)"  # the same in a title, as `value`
     document: str = r"(?!)"  # a sentence about the document itself, such as `This policy applies from`
     prohibition: str = r"(?!)"  # an instruction not to do something
     narrative: str = r"(?!)"  # greetings, references and descriptions of the page itself

@@ -29,7 +29,7 @@ from .rendered import Rendered
 from .stated import Glossary, page_info
 from .view import View
 
-VERSION = f"2.{COMPARISON}.{catalogs.VERSION}"
+VERSION = f"3.{COMPARISON}.{catalogs.VERSION}"
 PAGE, CATALOG, ORIGIN = "page", "catalog", "origin"  # what a pair says: a version says the same as its original, or it has one
 History = list[tuple[int, Mapping[str, str] | None]]
 EARLIER = 50  # earlier contents of a file in which the origin of a passage is looked for

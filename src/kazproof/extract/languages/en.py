@@ -121,6 +121,18 @@ def _relatives(plain: str) -> Iterator[tuple[int, int]]:
             yield match.span("deny")
 
 
+_PAPER = r"(?:page|document|policy|list|price list|version|edition|text|notice|guide|handbook|agreement|leaflet|article|copy|schedule|rules|terms|prices|conditions|guidelines)"
+_OVER = r"(?:no longer (?:valid|in force|in effect|in use|applicable|current|up to date|maintained)|not (?:valid|in force) any ?more|withdrawn|superseded|archived|obsolete|outdated|out of date|retired|expired|revoked|repealed)"
+_TAIL = r"(?=\W*$|,| (?:on|since|by|from|as of|with|and|in) )"
+_THIS = rf"(?:(?:this|these|the whole) {_PAPER}|everything (?:here|on this page|below|in this {_PAPER})|this)"
+_SPEAKS = ((rf"^{_OVER}{_TAIL}|^replaced (?:on|since|in) \d|^(?:replaced|superseded) by (?:the |our |a )?(?:\w+ ){{0,3}}{_PAPER}\b|^{_THIS} (?:(?:is|are|was|were|has been|have been) )?(?:now |already )?(?:{_OVER}{_TAIL}|replaced (?:on|by|since|in|with)\b)"
+            rf"|^{_THIS} (?:is|are) (?:only )?(?:history|the past|an archive|part of (?:the|our) archive)\b|^archive(?=[.:]\s*$)|^(?:it|this {_PAPER}) (?:does not|doesn't|no longer) (?:say|says|show|shows|tell|tells) what (?:applies|holds|is valid|is in force)\b"
+            rf"|^(?:{_THIS} (?:is |are )?)?kept (?:only )?(?:for|in) (?:the|our) (?:archives?|records|history)\b|^we keep (?:it|this {_PAPER}) (?:only )?for (?:the|our) (?:archives?|records|history)\b", "archived"),
+           (rf"^draft(?=\W*$|[,;]| for (?:the|our|a) |\s?[\u2013\u2014-] )|^{_THIS} (?:is|are) (?:only |still |just )?(?:an? )?(?:first |early |internal )?(?:drafts?|proposals?|suggestions?)\b|^not (?:yet )?(?:decided|approved|in force|adopted)\b"
+            rf"|^nobody has (?:yet )?(?:approved|decided|checked) (?:on )?this {_PAPER}\b|^{_THIS} (?:is|are|has|have) not (?:yet )?(?:been )?(?:decided|approved|in force|adopted)\b", "draft"))
+_STATUS = {"draft": "draft", "proposed": "draft", "proposal": "draft", "not approved": "draft", "not decided": "draft", "in preparation": "draft", "work in progress": "draft",
+           **dict.fromkeys(("archived", "archive", "deprecated", "superseded", "obsolete", "retired", "withdrawn", "replaced", "expired", "revoked", "repealed", "outdated", "out of date", "no longer valid", "no longer in force", "not in force", "history"), "archived")}
+
 EN = register(Language(
     tag="en", name="English", letters=r"[A-Za-z]",
     units={**{w: u for u, words in {
@@ -196,6 +208,7 @@ EN = register(Language(
     until=r"(?:until|till|through|ending on|ends on|up to)$", before=r"(?:before|prior to)$",
     declared=((r"(?:effective(?: date| from| as of| on)?|valid from|applies from|in force (?:from|since)|start date)", "since"),
               (r"(?:valid (?:until|through)|effective until|expires(?: on)?|expiry(?: date)?|expiration date|end date)", "until")),
+    status=_STATUS, standing=r"^(?:document |page )?(?:status|state)\s*[:\u2013-]\s*(?P<value>.+)$", speaks=_SPEAKS, entitled=rf"^(?P<value>draft|withdrawn|archived?|{_OVER})\s*[:\u2013\u2014-] |\((?P<other>draft|withdrawn|{_OVER})\)\W*$",
     document=r"^(?:this|the) (?:policy|document|agreement|page|version|edition|notice|price list|schedule|terms)\b.*\b(?:effective|takes? effect|appl(?:y|ies)|valid|in force|into force)\b",
     prohibition=r"^(?:please\s+)?(?:do not|don't|never)\s",
     narrative=r"^(?:welcome\b|hello\b|thank you\b|thanks\b|happy\b|enjoy\b|congratulations\b|(?:for|to) (?:more|further|details|learn)\b|for (?:help|questions)\b|see\b|learn (?:more|how)\b"

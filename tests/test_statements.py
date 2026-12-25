@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.domain.records import Claim
-from kazproof.evidence.stated import Glossary, read_page
+from kazproof.evidence.stated import Glossary, page_info, read_page
 from kazproof.extract.documents import read
 from kazproof.extract.languages import Language, language, register
 from kazproof.extract.quantities import facts
@@ -247,6 +247,40 @@ class PageTests(unittest.TestCase):
     def test_a_setting_cannot_hold_that_something_is_free(self):
         found = [x.predicate and (x.predicate.value, x.predicate.unit) for x in told("Orders above $50 ship for free.\n\nParking is free.\n\nDogs travel at half price.\n\nA ticket costs 5 dinars.\n")]
         self.assertEqual(found, [(50, "USD"), None, None, (5, "dinar")])
+
+    def state(self, text: str, tag: str = "en") -> tuple[str, str]:
+        info = page_info(read(text.encode("utf-8"), "text/markdown", "a.md"), tag)
+        return info.state, info.told
+
+    def test_a_document_that_says_what_it_is(self):
+        """Prices of a draft and of a replaced list were compared like valid ones, because only front matter was read."""
+        for tag, state, lines in (
+                ("en", "archived", ("**No longer valid. Replaced on 1 October 2026 by the current price list.**", "- Status: withdrawn", "Withdrawn.", "Archive. This page was published on 9 January 2012 and is kept as it was. It does not say what applies today.", "A few pages from our album. Everything here is history.",
+                                    "This page was replaced by the rules of 2026.", "**Kept for the archive only.**", "This document is no longer in force.", "Status: replaced since 1 May 2026")),
+                ("en", "draft", ("Status: draft for the meeting in January. Not decided, not for customers.", "- Status: draft", "Draft, not decided.", "**Draft**", "This is a draft.", "This page is only a proposal for the meeting.", "- Nobody has approved this page")),
+                ("en", "current", ("An old card is no longer valid.", "Drafts are deleted after 30 days.", "This page replaces the price list of 2025.", "Status: approved", "Valid from 1 October 2026. This list replaces the price list of 2025.", "Here you see how a draft is saved.", "Draft emails are kept.", "Withdrawn money is shown.", "- **Draft**: The order was not sent yet.",
+                                   "Replaced parts are kept for 30 days.", "Archive", "If this page is no longer valid, tell us.", "A withdrawn page is not deleted.", "Is this page a draft?", "Nobody has approved the order yet.", "This page is not a draft.")),
+                ("ar", "archived", ("**لم تعد سارية. حلت محلها قائمة الأسعار الحالية في 1 أكتوبر 2026.**", "- الحالة: ملغاة", "أرشيف. نُشرت هذه الصفحة في 9 يناير 2012، وهي لا تذكر ما يسري اليوم.", "صفحات من ألبومنا. كل ما هنا من الماضي، أما المعمول به اليوم فتجدونه في الصفحات الأخرى.", "هذه الوثيقة لم تعد صالحة.", "محفوظة للأرشيف فقط.")),
+                ("ar", "draft", ("- الحالة: مسودة", "مسودة، لم يُبت فيها.", "هذه الصفحة مسودة.")),
+                ("ar", "current", ("البطاقة القديمة لم تعد صالحة.", "تُحذف المسودات بعد 30 يومًا.", "تحل هذه الصفحة محل قائمة أسعار 2025.", "الحالة: معتمدة"))):
+            for line in lines:
+                with self.subTest(line):
+                    found, told = self.state(f"# Prices\n\n{line}\n\n## Plans\n\nStart costs $7.\n", tag)
+                    self.assertEqual((found, bool(told)), (state, state != "current"))
+                    self.assertTrue(told in line.replace("*", ""), told)
+        self.assertEqual(self.state("# Price list 2027 (draft)\n\nStart costs $7.\n")[0], "draft")
+        self.assertEqual(self.state("# Draft: Refunds from 2027\n\nStart costs $7.\n")[0], "draft")
+        self.assertEqual(self.state("# How to save a draft\n\nPress Save.\n")[0], "current")
+        self.assertEqual(self.state("# Prices\n\nStart costs $7.\n\n## Notes\n\nNo longer valid.\n")[0], "current")  # Behind the second heading it speaks of its part.
+        self.assertEqual(self.state("---\nstatus: withdrawn\n---\n\n# Prices\n"), ("archived", "status: withdrawn"))
+
+    def test_from_one_day_to_another(self):
+        for text, tag in (("In force from 1 January 2021 to 31 December 2025", "en"), ("Valid from 1 January 2021 until 31 December 2025.", "en"), ("سارية من 1 يناير 2021 إلى 31 ديسمبر 2025", "ar"), ("تسري من 1 يناير 2021 حتى 31 ديسمبر 2025.", "ar")):
+            with self.subTest(text):
+                scope = page_info(read(f"# Rules\n\n- {text}\n\nA fee is due.\n".encode(), "text/markdown", "a.md"), tag).scope
+                self.assertEqual((scope.effective_from, scope.effective_to), ("2021-01-01T00:00:00Z", "2026-01-01T00:00:00Z"))
+        scope = page_info(read(b"# Rules\n\nThe offer ran from 1 January 2021 to 31 December 2025.\n", "text/markdown", "a.md"), "en").scope
+        self.assertEqual((scope.effective_from, scope.effective_to), (None, None))
 
     def test_every_block_has_a_disposition(self):
         for name, tag in (("export.md", "en"), ("export.html", "en"), ("limits.ar.md", "ar"), ("broken.md", "en"), ("notes.txt", "en")):

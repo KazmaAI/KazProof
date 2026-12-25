@@ -19,13 +19,13 @@ from ..domain.scope import DIMENSIONS, Scope
 from ..domain.wire import canonical
 from ..extract.languages import GENERIC, folded, language
 from ..extract.quantities import PRICE, facts, label_unit, tidy
-from ..extract.regions import Document
+from ..extract.regions import PROSE, Document
 from ..extract.statements import VERSION as STATEMENTS
-from ..extract.statements import Reading, Statement, extract, window
+from ..extract.statements import Reading, Statement, extract, sentences, window
 from ..extract.text import squash
 from ..project import Term
 
-VERSION = f"2.{STATEMENTS}"
+VERSION = f"3.{STATEMENTS}"
 METHOD = "extracted"
 SIMILAR = 0.6
 _LATIN = re.compile("[A-Za-z\u00c0-\u024f]")
@@ -33,7 +33,7 @@ NEEDS_EVIDENCE = ("checkable", "procedure", "unclassified")
 _SINCE = ("effective", "effective_date", "effective_from", "valid_from", "applies_from")
 _UNTIL = ("effective_to", "effective_until", "valid_until", "valid_to", "expires", "expires_on", "expiry", "expiry_date")
 _NAMED = {"document_id": "document", "doc_id": "document", "policy_id": "document", "id": "id", "supersedes": "supersedes", "replaces": "supersedes"}
-_STATES = {"draft": "draft", "proposed": "draft", "archived": "archived", "deprecated": "archived", "superseded": "archived", "obsolete": "archived", "retired": "archived"}
+SHORT, OPENING = 160, 8  # characters of a sentence in which a document speaks of itself, and blocks at its beginning
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,7 @@ class PageInfo:
     edition: str | None = None
     document: str | None = None  # an ID that several editions of one document share
     supersedes: str | None = None
+    told: str = ""  # the words of the document that led to its state, if it is not current
 
 
 @dataclass(frozen=True)
@@ -123,6 +124,48 @@ def _after(day: str) -> str:
     return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
 
 
+def _status(value: str, tag: str) -> str | None:
+    """What the word behind `Status:` says, also with something behind it, as in `draft for the meeting`."""
+    for pack in dict.fromkeys((language(tag), language("en"))):
+        plain = folded(value)[0].strip(" .*_")
+        for word in sorted(pack.status, key=len, reverse=True):
+            if plain == word or plain.startswith(word) and re.match(r"[.,;(]| (?:for|on|since|by|from|as of|until|منذ|في|من|ل\w+)\b", plain[len(word):]):
+                return pack.status[word]
+    return None
+
+
+def standing(document: Document, tag: str) -> tuple[str, str] | None:
+    """What a document says about itself at its beginning, before its second heading, and in which words: `No longer valid`, `Status: draft`. What it says about something else, such as an old card, is none of it."""
+    headings, seen = 0, 0
+    packs = [*dict.fromkeys((language(tag), language("en")))]
+    for block in document.blocks:
+        if block.status != "parsed" or block.form not in PROSE or not block.text.strip() or block.attrs.get("area") in ("navigation", "footer"):
+            continue
+        if block.form in ("heading", "title"):
+            headings += block.form == "heading"
+            if headings > 1:
+                break
+            for pack in packs:
+                if (found := re.search(pack.entitled, folded(squash(block.text))[0])) and (state := pack.status.get(next(x for x in found.groups() if x))):
+                    return state, squash(block.text)
+            continue
+        if (seen := seen + 1) > OPENING or block.form == "cell":
+            break
+        pieces = sentences(block.text, packs[0], block.codes)
+        for start, end in pieces:
+            text = squash(block.text[start:end])
+            if len(text) > SHORT or text.endswith(("?", "\u061f")):
+                continue
+            plain = folded(text)[0].strip()
+            for pack in packs:
+                if (label := re.search(pack.standing, plain)) and (state := _status(label["value"], tag)):
+                    return state, text
+                for pattern, state in pack.speaks:
+                    if (found := re.search(pattern, plain)) and not (block.form == "list_item" and found.end() == len(plain.rstrip(" .:")) and len(plain.split()) == 1):
+                        return state, text
+    return None
+
+
 def page_info(document: Document, tag: str) -> PageInfo:
     """Settings and lines such as `Effective: 1 July 2027`. Contradictory intervals are not used."""
     pack, values = language(tag), {}
@@ -136,10 +179,10 @@ def page_info(document: Document, tag: str) -> PageInfo:
             values.setdefault("since", day)
         elif name in _UNTIL and (day := _date(value, tag)):
             values.setdefault("until", _after(day))
-        elif name in ("status", "state") and value.casefold() in _STATES:
-            values["state"] = _STATES[value.casefold()]
+        elif name in ("status", "state") and (state := _status(value, tag)):
+            values["state"], values["told"] = state, f"{name}: {value}"
         elif name == "draft" and value.casefold() == "true":
-            values["state"] = "draft"
+            values["state"], values["told"] = "draft", f"{name}: {value}"
         elif name in _NAMED and re.fullmatch(r"[\w./:#-]{2,100}", value):
             values.setdefault(_NAMED[name], value)
         elif name in DIMENSIONS and name != "language" and value and len(value) <= 100:
@@ -149,6 +192,12 @@ def page_info(document: Document, tag: str) -> PageInfo:
             continue
         text = squash(block.text)
         if not (day := _date(text, tag)):
+            days = [f for f in facts(text, tag) if f.kind == "date" and not f.ambiguous]
+            if len(days) == 2 and len(text[days[1].end:].split()) <= 4 and any(side == "since" and re.fullmatch(pattern, folded(text[:days[0].start])[0].strip(" :")) for pattern, side in pack.declared):  # `In force from 1 January 2021 to 31 December 2025`
+                since, until = window(text, tag)
+                if since and until:
+                    values.setdefault("since", since)
+                    values.setdefault("until", until)
             continue
         at = next(f.start for f in facts(text, tag) if f.kind == "date")
         label, rest = folded(text[:at])[0].strip(" :"), text[at:]
@@ -160,6 +209,8 @@ def page_info(document: Document, tag: str) -> PageInfo:
             if since or until or re.search(rf"\b(?:on|في|من)\s*$", folded(text[:at])[0]):
                 values.setdefault("since", since or (day if not until else None))
                 values.setdefault("until", until)
+    if "state" not in values and (said := standing(document, tag)):
+        values["state"], values["told"] = said
     since, until = values.get("since"), values.get("until")
     if since and until and since >= until:
         since = until = None
@@ -171,7 +222,7 @@ def page_info(document: Document, tag: str) -> PageInfo:
         scope = Scope(dims=dims, effective_from=_instant(since), effective_to=_instant(until))
     except InvalidInput:  # Such as a version range that nobody can read.
         scope = Scope(effective_from=_instant(since), effective_to=_instant(until))
-    return PageInfo(scope, values.get("state", "current"), edition, controlled, values.get("supersedes"))
+    return PageInfo(scope, values.get("state", "current"), edition, controlled, values.get("supersedes"), values.get("told", ""))
 
 
 def _heading_scope(heading: str, tag: str, glossary: Glossary) -> Scope:
