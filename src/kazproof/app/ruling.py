@@ -51,15 +51,20 @@ class Ruling:
         if not there:
             return None
         here = {i for a, b, i in there if now.at.start_byte is not None and a < now.at.end_byte and now.at.start_byte < b} if now.at else set()
-        apart = self._chosen(here, APART)
+        apart = [x for x in self._chosen(here, APART) if not self._equal(x)]
         if apart:
             return self._wire(AGAINST, now, apart)
         asked = [i for i in here if self.store.get(self.store.get(i).claim).disposition in NEEDS_EVIDENCE]
-        if asked and all(any(_values(self._text(i), self.store.get(i).language) <= _values(self._text(x.governing), self.store.get(x.governing).language) for x in self._chosen([i], comparing.AGREES)) for i in asked):  # Of a row or a sentence with several values each one has to be the same.
+        if asked and all(any(self._equal(x, True) for x in self._chosen([i], comparing.AGREES)) for i in asked):  # Of a row or a sentence with several values each one has to be the same.
             return self._wire(SAME, now, self._chosen(asked, comparing.AGREES))
         if now.became != present.STANDS and (value := present.values(said, item.language)):
             return self._wire(WORDS, now, [x for x in self._chosen([i for _, _, i in there if i not in here], (*APART, "unclear")) if any(d.aspect == "value" for d in x.differences) and present.shares(value, present.values(self._text(x.other), item.language))])
         return None
+
+    def _equal(self, pair: r.Comparison, bare: bool = False) -> bool:
+        """Whether the document that decides has every value of the page. A pair of two such sentences can still differ in a word, and that is for the person who looks at the pair. `bare` is the answer for a sentence without a value."""
+        page, governing = (_values(self._text(i), self.store.get(i).language) for i in (pair.other, pair.governing))
+        return page <= governing if page else bare
 
     def _text(self, ident: str) -> str:
         return self.store.get(self.store.get(ident).claim).text

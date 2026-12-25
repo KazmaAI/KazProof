@@ -109,6 +109,16 @@ class BecameTests(OldCase):
         self.assertTrue(self.seen("F-1")["earlier"]["judged"])
         self.assertEqual(self.seen("F-1")["earlier"]["number"], "F-1")
 
+    def test_a_list_shows_only_a_sentence_that_is_like_the_old_one(self):
+        """It has no room for the words that nothing there is like it."""
+        self.check()
+        found = self.result("review", "search", self.config, "--text", "F-5", code=None)["items"]
+        self.assertEqual([(x["number"], x["became"], x["today"]) for x in found], [("F-5", "changed", "")])
+        target = self.base / "rows"
+        self.cli("report", self.config, "--format", "csv", "--output", target, code=None)
+        told = {x["number"]: (x["became"], x["today"]) for x in csv.DictReader(io.StringIO((target / "findings.csv").read_text(encoding="utf-8").lstrip("\ufeff")))}
+        self.assertEqual((told["F-5"], told["F-2"]), (("changed", ""), ("changed", NOW["F-2"])))
+
     def test_an_edit_goes_both_ways(self):
         self.check()
         self.write("help/en/returns.md", PAGES["help/en/returns.md"].replace(SAID["F-1"][3], "You can return a chair within 21 days.").replace(NOW["F-2"], SAID["F-2"][3]))
@@ -575,6 +585,17 @@ class DecidingTests(OldCase):
         self.bring()
         found = self.earlier("--audit", "two")["findings"][0]["places"][0]
         self.assertEqual((found["became"], (found["decides"] or {}).get("says")), ("stands", None))
+
+    def test_a_pair_with_equal_values_is_no_contradiction_here(self):
+        """The comparison sets two sentences against each other because of one word. Nobody is told that the document says something else about the value."""
+        said = "A chair that you keep for 21 days cannot be returned."
+        self.write("help/en/returns.md", f"# Returns\n\n{said}\n")
+        claims, findings = rows()
+        self.archive = write(self.base / "equal", [{**claims[0], "id": "C-1", "line": 3, "claim": said}], findings[:1], name="equal")
+        self.check()
+        self.bring()
+        found = self.earlier("--audit", "equal")["findings"][0]["places"][0]
+        self.assertEqual((found["became"], (found["decides"] or {}).get("says") == "against"), ("stands", False))
 
     def test_the_old_mistake_in_other_words(self):
         """Two sentences of the page have the old value. The one that a document contradicts is named."""
