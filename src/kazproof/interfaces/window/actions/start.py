@@ -21,6 +21,7 @@ from . import IDENT, PROJECT, Action, Context, name, option, words
 
 SHOWN = 1000  # entries of one folder
 ENDINGS = {"folders": (), "projects": (".toml",), "archives": (".zip",)}  # files that the picker names besides folders
+AUDITS = ("archive.json", "claims.jsonl", "export.json")  # one of them tells that a folder can be imported
 GAPS, REASONS = 8, 3  # what could not be read, as examples, and why for each of them
 
 
@@ -137,7 +138,7 @@ def _places() -> list[dict[str, str]]:
 def _listed(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     """One folder with the folders in it, and with files only if they can be chosen here. What is in a file is never read."""
     endings, places = ENDINGS[given.get("show", "folders")], _places()
-    told: dict[str, Any] = {"path": "", "up": "", "name": "", "problem": "", "chosen": "", "entries": [], "hidden": 0, "more": 0, "places": places}
+    told: dict[str, Any] = {"path": "", "up": "", "name": "", "problem": "", "chosen": "", "entries": [], "hidden": 0, "more": 0, "places": places, "audit": False}
     path = Path(given["path"]) if given.get("path") else Path(places[0]["path"])
     if not path.is_absolute():
         return {**told, "problem": "relative"}
@@ -146,7 +147,7 @@ def _listed(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
         told["chosen"], found = str(path), starting.reached(path.parent)
     if isinstance(found, starting.Obstacle):
         return {**told, "path": str(path), "problem": found.kind}
-    told |= {"path": str(found), "name": found.name or str(found), "up": str(found.parent) if found.parent != found else ""}
+    told |= {"path": str(found), "name": found.name or str(found), "up": str(found.parent) if found.parent != found else "", "audit": ".zip" in endings and _is_audit(found)}
     entries: list[dict[str, Any]] = []
     try:
         with os.scandir(found) as listing:
@@ -163,6 +164,14 @@ def _listed(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     return {**told, "entries": entries[:SHOWN], "more": max(0, len(entries) - SHOWN)}
 
 
+def _is_audit(folder: Path) -> bool:
+    """Whether a folder holds an earlier audit or an export, by the names of its files."""
+    try:
+        return any((folder / x).is_file() for x in AUDITS)
+    except OSError:
+        return False
+
+
 def _entry(item: os.DirEntry[str], endings: tuple[str, ...]) -> dict[str, Any] | None:
     """A folder or a file that can be chosen. A name that no request could bring back counts as hidden."""
     try:
@@ -176,7 +185,7 @@ def _entry(item: os.DirEntry[str], endings: tuple[str, ...]) -> dict[str, Any] |
         return None
     hidden = item.name.startswith(".") or bool(marks & (stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM)) or any("\ud800" <= c <= "\udfff" for c in item.name)
     project = folder and not link and ".toml" in endings and (Path(item.path) / starting.FILE).is_file()
-    return {"name": item.name, "path": item.path, "kind": "folder" if folder else "file", "link": link, "project": project, "hidden": hidden}
+    return {"name": item.name, "path": item.path, "kind": "folder" if folder else "file", "link": link, "project": project, "hidden": hidden, "audit": folder and not link and ".zip" in endings and _is_audit(Path(item.path))}
 
 
 def _look(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -277,11 +286,14 @@ def _import(context: Context, given: Mapping[str, Any], *more: str) -> Outcome:
     if not archive.is_absolute() or archive.drive.startswith("\\"):
         raise InvalidInput("choose the earlier audit with its whole path on a drive of this computer")
     maps = [option("--map", f"{space}={given[space]}") for space in ("documents", "evidence") if given.get(space)]
+    maps += [option("--map", f"{x['name']}={x['source']}") for x in given.get("maps", ())]
     return context.run("import", PROJECT, name(str(archive)), *maps, *([option("--name", given["name"])] if given.get("name") else []), *(["--keep-local"] if given.get("keep") else []), option("--actor", context.actor), *more)
 
 
 EARLIER = {**IDENT, "archive": words("whole path of the folder or ZIP file of the earlier audit"), "documents": words("source of this project that holds the documents of the earlier audit"),
-           "evidence": words("source of this project that holds its evidence"), "name": words("name for an audit that does not name itself"), "keep": {"type": "boolean", "description": "leave out what was reviewed here since the last time"}}
+           "evidence": words("source of this project that holds its evidence"),
+           "maps": {"type": "array", "description": "where the paths lie that begin with a folder of the earlier audit, or that have a prefix", "items": {
+               "type": "object", "properties": {"name": words("the beginning, such as Help/"), "source": words("source of this project, or a folder in it such as guide/old/")}, "additionalProperties": False, "required": ["name", "source"]}}, "name": words("name for an audit that does not name itself"), "keep": {"type": "boolean", "description": "leave out what was reviewed here since the last time"}}
 ACTIONS = (
     Action("projects.list", "Projects that were opened before, and the settings of this person", {}, _projects),
     Action("projects.find", "Which project file lies at a path, or why there is none", {"path": words("whole path of a project file or its folder")}, _find, ("path",)),

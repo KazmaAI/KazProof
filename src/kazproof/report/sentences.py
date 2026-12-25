@@ -279,7 +279,7 @@ REASONS = {
     "The next edition says the same": "تقول النسخة التالية الشيء نفسه", "Followed the corrected words": "تُتبّعت الكلمات المصحَّحة", "These pages have to follow the corrected words": "يجب أن تتبع هذه الصفحات الكلمات المصحَّحة",
     "Tried a correction": "جُرّب تصحيح", "Put a former state back": "أُعيدت بيانات سابقة", "Compared public names with the documents": "قورنت الأسماء العامة بالمستندات", "Froze the audit state": "جُمّدت الحالة",
     "Approved a baseline as clean": "اعتُمدت حالة ولا شيء مفتوح فيها", "Approved a baseline as exceptions": "اعتُمدت حالة مع استثناءات", "Approved a baseline as provisional": "اعتُمدت حالة مؤقتًا",
-    "Recorded {name}": "سُجّلت محتويات «{0}»", "Imported {name}": "استُورد «{0}»", "Executed {name}": "شُغّل المثال «{0}»", "Created by {x}": "أنشأه {0}", "The state of {name}": "حالة {0}",
+    "Recorded {name}": "سُجّلت محتويات «{0}»", "Imported {name}": "استُورد «{0}»", "Imported {name} again with other sources": "استُورد «{0}» من جديد بمصادر أخرى", "Executed {name}": "شُغّل المثال «{0}»", "Created by {x}": "أنشأه {0}", "The state of {name}": "حالة {0}",
     "Requests that were interrupted": "طلبات انقطعت", "Suggestions about a former state": "اقتراحات تخص نصًا سابقًا", "Asks {name}": "سُئل «{0}»", "Not shown to {name}": "لم يُعرض على «{0}»",
     "The evidence contradicts the statement again.": "عادت الأدلة تخالف العبارة.", "The newest evidence no longer contradicts the statement.": "لم تعد أحدث الأدلة تخالف العبارة.",
     "It was {state} until {day}. {said}": "كانت حالتها حتى {1}: {0}. {2}", "All findings are settled: {counts}.": "حُسمت جميع الملاحظات.", "Split. {said}": "قُسّم السبب المشترك. {0}", "Merged into {id}. {said}": "دُمج في سبب مشترك آخر. {1}",

@@ -249,33 +249,74 @@ async function earlier(root, app, id) {
   const usable = app.projects.filter((x) => !x.problem);
   if (!usable.length) { put(root, state("warn", app.t("start.import.none")), foot(button(app.t("start.cancel"), () => app.go("/")), button(app.t("start.open"), () => app.go("/open")), primary(app.t("start.new.go"), () => { draft = fresh(); app.go("/new"); }))); return; }
   const into = select(usable.map((x) => [x.id, plain(x.folder)]), usable.some((x) => x.id === id) ? id : usable[0].id), alert = said(), told = el("div", { "aria-live": "polite" });
-  const spaces = el("div"), name = input("", { dir: "auto", maxlength: "100" }), keep = el("input", { type: "checkbox" });
-  let maps = {};
+  const spaces = el("div"), more = el("details"), name = input("", { dir: "auto", maxlength: "100" }), keep = el("input", { type: "checkbox" });
+  let maps = {}, sources = [];
+  const divided = new Map(), parts = el("div"); // Which source holds the paths that begin with a folder of the earlier audit.
   let ready = true; // Only a project that was checked once can take it in.
   const again = () => { told.replaceChildren(); alert.replaceChildren(...(ready ? [] : [state("warn", app.t("start.import.fresh"))])); buttons.replaceChildren(cancel, ready ? look : primary(app.t("start.done.overview"), () => app.go(`/project/${into.value}`))); };
   const archive = chooser(app, app.t("start.import.where"), "", { show: "archives", titled: app.t("start.pick.archives"), hint: app.t("start.import.hint"), changed: () => again() });
   const draw = async () => {
     const { folders: rows, made } = await app.ask("projects.state", { project: into.value });
-    maps = Object.fromEntries(["documents", "evidence"].map((space) => [space, select([["", app.t("start.import.nowhere")], ...rows.map((x) => [x.source, `${x.source} (${app.t(x.decides ? "start.decides.yes" : "start.decides.no")})`])], "", { on: { change: again } })]));
+    sources = rows.map((x) => [x.source, `${x.source} (${app.t(x.decides ? "start.decides.yes" : "start.decides.no")})`]);
+    divided.clear();
+    parts.replaceChildren();
+    maps = Object.fromEntries(["documents", "evidence"].map((space) => [space, select([["", app.t("start.import.nowhere")], ...sources], "", { on: { change: again } })]));
     spaces.replaceChildren(field(app.t("start.import.documents"), maps.documents), field(app.t("start.import.evidence"), maps.evidence));
     ready = made;
     again();
   };
-  const given = () => ({ project: into.value, archive: archive.value(), ...Object.fromEntries(Object.entries(maps).filter(([, x]) => x.value).map(([k, x]) => [k, x.value])), ...(name.value.trim() ? { name: name.value.trim() } : {}), ...(keep.checked ? { keep: true } : {}) });
+  // One line for each folder with which paths of the earlier audit begin. A source can hold them under a folder of its own.
+  const divide = (names) => {
+    parts.replaceChildren(...(names.length ? [muted(app.t("start.import.divided"))] : []), ...names.map((name) => {
+      const now = divided.get(name) ?? "", node = select([["", app.t("start.import.above")], ...sources, ...(now && !sources.some(([x]) => x === now) ? [[now, now]] : [])], now, { on: { change: () => { if (node.value) divided.set(name, node.value); else divided.delete(name); again(); } } });
+      return field(app.t("start.import.begins", { folder: `\u2068${plain(name)}\u2069` }), node);
+    }));
+  };
+  const given = () => ({ project: into.value, archive: archive.value(), ...(divided.size ? { maps: [...divided].map(([name, source]) => ({ name, source })) } : {}), ...Object.fromEntries(Object.entries(maps).filter(([, x]) => x.value).map(([k, x]) => [k, x.value])), ...(name.value.trim() ? { name: name.value.trim() } : {}), ...(keep.checked ? { keep: true } : {}) });
   const show = (r, known) => [el("dl", { class: "numbers" }, ["claims", "findings", "withdrawn", "documents", "groups"].filter((k) => k in r.unique).map((k) => el("div", {}, el("dt", {}, app.t(`start.import.${k === "documents" ? "pages" : k}`)), el("dd", {}, app.number(r.unique[k]))))),
     muted(app.t("start.import.trust")), Object.keys(r.not_repeated ?? {}).length ? state("warn", app.t("start.import.gaps")) : null, r.notes?.length ? el("div", {}, muted(app.t("start.import.notes")), el("ul", {}, r.notes.slice(0, 20).map((x) => el("li", {}, known(x) || el("bdi", { lang: "en" }, plain(x)))))) : null];
+  // Whether the audit belongs to the chosen sources. A preview in which most of it was not found is no success.
+  const fits = (r) => {
+    const { fit } = r, t = app.t;
+    if (!fit) return [];
+    if (!fit.captured) return [state("warn", t("start.fit.never")), text(t("start.fit.never.about"))];
+    const { found, evidence, statements, warning, proposal, examples } = fit, places = Object.values(evidence).reduce((x, y) => x + y, 0), first = warning && examples[warning]?.[0];
+    const share = (part, whole) => t("start.fit.share", { part: app.number(part), whole: app.number(whole) });
+    const names = [...new Set([...fit.folders.map((x) => x.folder), ...Object.keys(proposal?.all ?? {}).filter((x) => x.endsWith("/")), ...divided.keys()])].sort();
+    divide(names.length > 1 || divided.size ? names : []);
+    if (warning) more.open = true;
+    const use = () => {
+      divided.clear();
+      for (const [name, source] of Object.entries(proposal.all)) if (!maps[name]) divided.set(name, source); else maps[name].value = source;
+      for (const [name, node] of Object.entries(maps)) if (!(name in proposal.all)) node.value = "";
+      divide(names);
+      again();
+      look.click();
+    };
+    return [state(warning ? "warn" : "ok", t(warning ? "start.fit.few" : "start.fit.most")), el("dl", { class: "facts" }, [["found", statements], ...["changed", "absent", "unmapped", "unread"].filter((k) => found[k]).map((k) => [k, 0])].map(([k, whole]) => el("div", {}, el("dt", {}, t(`start.fit.${k}`)), el("dd", {}, whole ? share(found[k], whole) : app.number(found[k])))),
+      places ? el("div", {}, el("dt", {}, t("start.fit.evidence")), el("dd", {}, share(evidence.found, places))) : null),
+    warning && !proposal ? text(t(`start.fit.why.${warning}`)) : null, first ? el("p", { class: "muted" }, t("start.fit.example"), " ", where(first.path)) : null,
+    proposal ? el("div", { class: "card start-better" }, head(t("start.fit.better")), el("ul", {}, Object.entries(proposal.all).map(([name, source]) => el("li", {}, name === "documents" || name === "evidence" ? t(`start.import.${name}`) : el("bdi", { dir: "ltr" }, plain(name)), ": ", el("strong", {}, el("bdi", {}, source))))), text(t("start.fit.then", { share: share(proposal.found.found, statements) })), row(primary(t("start.fit.use"), use))) : null];
+  };
   const attempt = (action, act) => app.attempt(async () => {
     if (!archive.value()) { alert.replaceChildren(state("error", app.t("start.import.missing"))); return; }
     alert.replaceChildren(); told.replaceChildren();
-    try { const r = (await app.start(action, given(), { title: app.t(action === "import.try" ? "start.import.trying" : "start.import.running") })).outcome.result; const known = await app.known(r.notes ?? []).catch(() => () => ""); act(show(r, known).filter(Boolean), r); } catch (problem) { alert.replaceChildren(state("error", app.t(action === "import.try" ? "start.import.refused" : "start.import.failed")), reason(problem.message)); }
+    try { const r = (await app.start(action, given(), { title: app.t(action === "import.try" ? "start.import.trying" : "start.import.running") })).outcome.result; const known = await app.known(r.notes ?? []).catch(() => () => ""); act([...(r.moved ? [state("off", app.t("start.import.moved", { count: app.number(r.moved) })), muted(app.t("start.import.moved.about"))] : []), ...fits(r), ...show(r, known)].filter(Boolean), r); } catch (problem) { alert.replaceChildren(state("error", app.t(action === "import.try" ? "start.import.refused" : "start.import.failed")), reason(problem.message)); }
   });
-  const run = primary(app.t("start.import.run"), attempt("import.run", (rows, r) => { told.replaceChildren(card(state("ok", app.t(r.already_imported ? "start.import.before" : "start.import.done")), ...rows)); buttons.replaceChildren(primary(app.t("start.done.overview"), () => app.go(`/project/${into.value}`))); }));
-  const look = primary(app.t("start.import.look"), attempt("import.try", (rows) => { told.replaceChildren(card(head(app.t("start.import.would")), muted(app.t("start.import.unwritten")), ...rows)); buttons.replaceChildren(cancel, look2, run); }));
+  const run = primary(app.t("start.import.run"), attempt("import.run", (rows, r) => { told.replaceChildren(card(state("ok", app.t(r.already_imported ? "start.import.before" : "start.import.done")), ...rows)); buttons.replaceChildren(button(app.t("earlier.show"), () => app.go(`/project/${into.value}/earlier`)), primary(app.t("start.done.overview"), () => app.go(`/project/${into.value}`))); }));
+  const look = primary(app.t("start.import.look"), attempt("import.try", (rows, r) => {
+    const doubt = r.fit?.captured && r.fit.warning && (r.fit.proposal || r.fit.warning !== "changed"); // If only the sentences changed, the sources can well be the right ones.
+    told.replaceChildren(card(head(app.t("start.import.would")), muted(app.t(doubt ? "start.import.doubt" : "start.import.unwritten")), ...rows));
+    if (r.fit?.warning) told.scrollIntoView({ block: "start" }); // The choices above it opened and moved it away.
+    buttons.replaceChildren(cancel, look2, doubt ? anyway : run); // Whoever goes on although most of it was not found does it knowingly.
+  }));
+  const anyway = button(app.t("start.import.anyway"), () => run.click());
   const look2 = button(app.t("start.import.look"), () => { again(); look.click(); }), cancel = button(app.t("start.cancel"), () => app.go("/")), buttons = foot(cancel, look);
   into.addEventListener("change", draw);
   for (const x of [name, keep]) x.addEventListener("input", again);
   await draw();
-  put(root, field(app.t("start.import.into"), into), archive.node, el("details", {}, el("summary", {}, app.t("start.import.more")), muted(app.t("start.import.map")), spaces, field(app.t("start.import.name"), name, app.t("start.import.named")), el("label", { class: "choice" }, keep, app.t("start.import.keep"))), alert, told, buttons);
+  more.append(el("summary", {}, app.t("start.import.more")), muted(app.t("start.import.map")), spaces, parts, field(app.t("start.import.name"), name, app.t("start.import.named")), el("label", { class: "choice" }, keep, app.t("start.import.keep")));
+  put(root, field(app.t("start.import.into"), into), archive.node, more, alert, told, buttons);
 }
 
 async function example(root, app) {

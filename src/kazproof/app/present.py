@@ -110,13 +110,9 @@ class Today:
 
     def _look(self, view: View, path: str, said: str, item: r.Occurrence) -> Now:
         line, text = item.locator.start_line, view.text(path)
-        if hits := quotes(view, path, said):
-            hit = min(hits, key=lambda h: abs(text.line_of(h.start) - (line or 0)))
-            return Now(STANDS, path=path, at=view.locate(path, hit.start, hit.end, heading=hit.chain))
+        if (at := self.holds(view, path, said, item.language, line or 0)) is not None:
+            return Now(STANDS, path=path, at=at)
         passages = self.passages(view, path, item.language)
-        plain = _bare(said)
-        if same := next((p for p in passages if _bare(p.text) == plain), None):  # Another quotation mark or a missing full stop is no correction.
-            return Now(STANDS, path=path, at=view.locate(path, same.start, same.end))
         found, near = _nearest(passages, said, lambda p: abs(text.line_of(p.start) - (line or 0))), True
         if found is None and line and view.transcript(path) is None:
             found, near = next((p for p in passages if text.line_of(p.start) <= line <= text.line_of(max(p.start, p.end - 1))), None), False
@@ -126,6 +122,16 @@ class Today:
         beside = lambda blocks: tuple(squash(whole[b].text)[:SHOWN] for b in blocks)  # noqa: E731
         return Now(CHANGED, squash(found.text)[:LONGEST], near, view.locate(path, found.start, found.end), path,
                    before=beside(sorted(b for b in whole if b < found.block)[-AROUND:]), after=beside(sorted(b for b in whole if b > found.block)[:AROUND]))
+
+    def holds(self, view: View, path: str, said: str, tag: str, line: int = 0) -> r.Locator | None:
+        """Where a page has these words, the place closest to the line. Another quotation mark or a missing full stop is no correction."""
+        text = view.text(path)
+        if hits := quotes(view, path, said):
+            hit = min(hits, key=lambda h: abs(text.line_of(h.start) - line))
+            return view.locate(path, hit.start, hit.end, heading=hit.chain)
+        plain = _bare(said)
+        same = next((p for p in self.passages(view, path, tag) if _bare(p.text) == plain), None)
+        return view.locate(path, same.start, same.end) if same else None
 
     def beside(self, item: r.Occurrence) -> dict[str, Any]:
         """What has to stand beside the recorded words of a statement if its page does not have them now, and nothing otherwise."""

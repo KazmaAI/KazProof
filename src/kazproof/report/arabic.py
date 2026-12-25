@@ -110,6 +110,7 @@ _PATTERNS: tuple[tuple[str, str, tuple[Callable[[str], str | None], ...]], ...] 
     (r"(\S.*?): “(.+)” differs in (.+?)", "{}: «{}». تختلف عنها هذه العبارة في {}", (_same, _same, _differs)),
     (r"([^\s:“”][^:“”]*): stated ([^:;]+?), observed ([^:;]+?)", "{}: تذكر العبارة {}، والموجود فعلًا {}", (_same, value, value)),
     (r"the governing statement says the same: “(.+)”", "تقول عبارة المستند المرجعي الشيء نفسه: «{}»", (_same,)),
+    (r"--map names (\S+), which this earlier audit does not use\.", "حُدّد مصدر للاسم {}، ولا يستخدمه هذا التدقيق السابق.", (_same,)),
     (r"(\S+) lists (\S+) in the groups (\S+) and (\S+)\. It is kept in (\S+)\.", "في الجزء {} من التدقيق، تنتمي الملاحظة {} إلى السببين المشتركين {} و{}. وتبقى لدى {}.", (_same,) * 5),
     (r"a person confirmed that “(.+)” says the same", "أكّد شخص أن العبارة «{}» تقول الشيء نفسه", (_same,)),
 )

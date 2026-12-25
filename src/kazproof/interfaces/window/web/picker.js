@@ -20,7 +20,7 @@ export function pick(app, { title = "", show = "folders", path = "" } = {}) {
     let here = { path: "", up: "" }, turn = 0;
 
     const entry = (x) => el("li", {}, el("button", { type: "button", tabindex: "-1", on: { click: () => (x.kind === "folder" && !x.project ? go(x.path) : end(x.path)) } },
-      el("span", { class: "sign", "aria-hidden": "true" }, x.kind === "folder" ? "▸" : "·"), el("bdi", {}, plain(x.name)), x.project ? tag(app.t("start.pick.project"), "good") : null, x.link ? tag(app.t("start.pick.link")) : null));
+      el("span", { class: "sign", "aria-hidden": "true" }, x.kind === "folder" ? "▸" : "·"), el("bdi", {}, plain(x.name)), x.project ? tag(app.t("start.pick.project"), "good") : null, x.audit ? tag(app.t("start.pick.audit"), "good") : null, x.link ? tag(app.t("start.pick.link")) : null));
 
     async function go(to) {
       const mine = ++turn, before = typed.value;
@@ -38,7 +38,8 @@ export function pick(app, { title = "", show = "folders", path = "" } = {}) {
       list.replaceChildren(...found.entries.map(entry));
       list.querySelector("button")?.setAttribute("tabindex", "0");
       list.scrollTop = 0;
-      said.replaceChildren(...[found.entries.length ? "" : app.t(show === "folders" ? "start.pick.empty" : "start.pick.nothing"), found.hidden ? app.t("start.pick.hidden", { count: app.number(found.hidden) }) : "", found.more ? app.t("start.pick.more", { count: app.number(found.more) }) : ""].filter(Boolean).map((x) => el("p", { class: "muted" }, x)));
+      const fits = show !== "archives" ? null : found.audit ? state("ok", app.t("start.pick.fits")) : found.entries.length ? el("p", { class: "muted" }, app.t("start.pick.unfit")) : null; // The folder itself can be what the person looks for.
+      said.replaceChildren(...(fits ? [fits] : []), ...[found.entries.length || found.audit ? "" : app.t(show === "folders" ? "start.pick.empty" : "start.pick.nothing"), found.hidden ? app.t("start.pick.hidden", { count: app.number(found.hidden) }) : "", found.more ? app.t("start.pick.more", { count: app.number(found.more) }) : ""].filter(Boolean).map((x) => el("p", { class: "muted" }, x)));
       return true;
     }
     list.addEventListener("keydown", (event) => {

@@ -12,10 +12,12 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app.present import BECAME
 from kazproof.interfaces.window.server import WEB
 from support.browser import CHROME, Browser
-from support.old import BESIDE, NOW, SAID, OldCase
+from support.old import BESIDE, NOW, SAID, OldCase, rows, write
 from support.window import WindowCase
 
 TEXTS = {x: {k: v for area in ("earlier", "review") for k, v in json.loads((WEB / f"texts/{area}.{x}.json").read_text(encoding="utf-8")).items()} for x in ("en", "ar")}
+
+START = {x: json.loads((WEB / f"texts/start.{x}.json").read_text(encoding="utf-8")) for x in ("en", "ar")}
 
 
 class OldWindowCase(WindowCase, OldCase):
@@ -145,6 +147,104 @@ class PageTests(OldWindowCase):
             self.page.size(400)
             self.open("earlier", language)
             self.assertLessEqual(self.page.js("document.documentElement.scrollWidth"), 400)
+
+
+class WholeWindowCase(OldWindowCase):
+    """An audit of a whole product, whose folders are three sources here."""
+
+    def shop(self) -> None:
+        super().shop()
+        self.archive = write(self.base / "audits/whole", *rows("Help/", "Rules/"), name="whole")
+
+    def outcome(self, action: str, **given) -> dict:
+        return self.job(action, project=self.project, archive=str(self.archive), **given)["outcome"]["result"]
+
+
+class ImportTests(WholeWindowCase):
+    def test_several_sources_as_on_the_console(self):
+        maps = [{"name": "Help/", "source": "help"}, {"name": "Rules/", "source": "policy"}]
+        words = [x for m in maps for x in ("--map", f"{m['name']}={m['source']}")]
+        self.assertEqual(self.outcome("import.try"), self.result("import", self.config, self.archive, "--dry-run"))
+        self.assertEqual(self.outcome("import.try", maps=maps), self.result("import", self.config, self.archive, *words, "--dry-run"))
+        self.assertEqual({k: v for k, v in self.outcome("import.run", maps=maps).items() if k == "unique"}["unique"]["findings"], 6)
+        self.assertTrue(self.result("import", self.config, self.archive, *words)["already_imported"])
+        self.assertIn("begins with it", self.job("import.try", state="failed", project=self.project, archive=str(self.archive), maps=[{"name": "Hlep/", "source": "help"}])["error"])
+
+    def test_the_dialog_knows_an_audit_by_the_names_of_its_files(self):
+        seen = self.ask("folders.list", path=str(self.base / "audits"), show="archives")
+        self.assertEqual((seen["audit"], [(x["name"], x["audit"]) for x in seen["entries"]]), (False, [("whole", True)]))
+        self.assertTrue(self.ask("folders.list", path=str(self.archive), show="archives")["audit"])
+        for show in ("folders", "projects"):  # Nobody chooses an audit there.
+            self.assertFalse(self.ask("folders.list", path=str(self.archive), show=show)["audit"])
+        self.write("flat/claims.jsonl", "")
+        self.write("moved/export.json", "no JSON")
+        self.write("none/archive.json/x.txt", "a folder with that name")
+        self.assertEqual([self.ask("folders.list", path=str(self.base / x), show="archives")["audit"] for x in ("flat", "moved", "none")], [True, True, False])
+
+
+@unittest.skipUnless(CHROME, "needs a browser")
+class ImportPageTests(WholeWindowCase):
+    def setUp(self):
+        super().setUp()
+        self.page = Browser(width=1000)
+        self.addCleanup(self.page.__exit__, None, None, None)
+
+    def tearDown(self):
+        self.assertEqual(self.page.errors, [])
+
+    def text(self, name: str, language: str, **values: object) -> str:
+        found = START[language].get(f"start.{name}") or TEXTS[language][name]
+        for key, value in values.items():
+            found = found.replace(f"{{{key}}}", str(value))
+        return found
+
+    def open(self, language: str) -> None:
+        self.home.set(language=language)
+        self.page.open("about:blank")
+        self.page.open(self.address(f"/import/{self.project}"))
+        self.page.wait("document.body.dataset.ready && !!document.querySelector('.foot button.primary')")
+
+    def says(self, text: str, where: str = "#page") -> None:
+        self.page.wait(f"!!document.querySelector({json.dumps(where)})?.innerText.includes({json.dumps(text)})")
+
+    def test_from_the_folder_to_the_old_findings(self):
+        """A person who chooses nothing sees that it does not fit, takes the proposed sources, imports and finds each old number."""
+        for number, language in enumerate(TEXTS):
+            with self.subTest(language):
+                self.archive = write(self.base / f"audits/{language}", *rows("Help/", "Rules/"), name=f"whole-{language}")
+                self.open(language)
+                self.page.click("#page button", self.text("choose", language))
+                self.page.wait("!!document.querySelector('dialog.picker ul button, dialog.picker [role=status] *')")
+                self.page.fill("dialog.picker input", str(self.archive))
+                self.page.click("dialog.picker button", self.text("pick.go", language))
+                self.says(self.text("pick.fits", language), "dialog.picker")  # An empty list, and still the right folder.
+                self.assertNotIn(self.text("pick.nothing", language), self.page.text("dialog.picker"))
+                self.page.click("dialog.picker button", self.text("pick.take", language))
+                self.page.click(".foot button", self.text("import.look", language))
+                self.says(self.text("fit.few", language))
+                told = self.page.text("#page")
+                self.assertIn(self.text("fit.share", language, part=0, whole=6), told)
+                self.assertIn(self.text("import.anyway", language), told)
+                self.assertNotIn(self.text("import.run", language), [x.strip() for x in self.page.js("[...document.querySelectorAll('.foot button')].map(x => x.innerText)")])
+                self.assertIn(self.text("fit.then", language, share=self.text("fit.share", language, part=2, whole=6)), told)
+                self.page.click(".start-better button", self.text("fit.use", language))
+                self.says(self.text("fit.share", language, part=2, whole=6), ".facts")
+                self.assertEqual(self.page.js("[...document.querySelectorAll('details select')].map(x => x.value)"), ["", "", "help", "policy"])
+                self.assertFalse(self.page.js("!!document.querySelector('.start-better')"))
+                self.assertEqual(self.result("status", self.config, code=None)["earlier"], 6 * number)  # Nothing was written until now.
+                self.assertIn(self.text("fit.why.changed", language), self.page.text("#page"))  # Most sentences were corrected since. That is told, and the way is open.
+                self.page.click(".foot button.primary", self.text("import.run", language))
+                self.page.click(".foot button", self.text("earlier.show", language))
+                self.page.wait(f"document.querySelectorAll('.earlier-number').length === {6 * (number + 1)}")
+
+    def test_a_folder_above_the_audit(self):
+        self.open("en")
+        self.page.click("#page button", self.text("choose", "en"))
+        self.page.wait("!!document.querySelector('dialog.picker ul button, dialog.picker [role=status] *')")
+        self.page.fill("dialog.picker input", str(self.archive.parent))
+        self.page.click("dialog.picker button", self.text("pick.go", "en"))
+        self.says(self.text("pick.audit", "en"), "dialog.picker li")
+        self.assertIn(self.text("pick.unfit", "en"), self.page.text("dialog.picker"))
 
 
 if __name__ == "__main__":

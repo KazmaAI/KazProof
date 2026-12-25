@@ -651,8 +651,8 @@ def register(commands) -> None:
                lambda a: importing.run_import(a.config, a.archive, mapping=_pairs(a.map, "--map"), name=a.name, dry_run=a.dry_run,
                                               keep_local=a.keep_local, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("archive", type=Path, help="directory or ZIP file, opened read-only")
-    cmd.add_argument("--map", action="append", default=[], metavar="NAMESPACE=SOURCE",
-                     help="bind documents, evidence or a citation prefix to a configured source")
+    cmd.add_argument("--map", action="append", default=[], metavar="NAME=SOURCE",
+                     help="which source holds the documents, the evidence or a citation prefix of the earlier audit, repeatable. Help/=guide says it for all paths that begin with Help/, which the source does not have in front. guide/old/ names a folder in the source")
     cmd.add_argument("--name", default="ledger", help="namespace for a flat ledger that does not name itself")
     cmd.add_argument("--dry-run", action="store_true", help="check and reconcile without writing")
     cmd.add_argument("--keep-local", action="store_true", help="skip records that were reviewed here since the last import")
