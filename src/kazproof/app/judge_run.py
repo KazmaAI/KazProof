@@ -100,7 +100,7 @@ class _Pages:
 
     def second(self, package: Package, names: Collection[str], files: Iterable[str]) -> Package | None:
         """The undecided sentences of a page once more, with the files that the model asked for."""
-        writer = judge_package.Writer(self.book, judge_queue.queue(self.store))
+        writer = judge_package.Writer(self.book.look(), judge_queue.queue(self.store))
         found = writer.write(package.sheet, package.part, sources=self.rule.sources, guarded=True, files=[tuple(x.split("/", 1)) for x in files], only=names)
         found.before, found.can_ask = package.look, False
         return found if found.asked and (found.whole or found.places) else None
@@ -113,13 +113,13 @@ class _Pages:
 
     def again(self, package: Package, refused: Mapping[str, str], first: Iterable[File]) -> Package | None:
         """The sentences for which nothing could be stored, each with the reason."""
-        found = judge_package.Writer(self.book, judge_queue.queue(self.store)).write(package.sheet, package.part, sources=self.rule.sources, guarded=True, refused=refused, ahead=first)
+        found = judge_package.Writer(self.book.look(), judge_queue.queue(self.store)).write(package.sheet, package.part, sources=self.rule.sources, guarded=True, refused=refused, ahead=first)
         found.before, found.can_ask = package.look, False
         return found if found.asked else None
 
     def _all_asked(self, found: Iterable[Wait]) -> bool:
         """Whether this run asked about everything that waits, so that only refused or unanswered questions are left."""
-        return self.kind is None and self.book is not None and all(w.id not in self.left_out | self.unsent and self.book.name(judge_queue.page_of(self.store.get(w.occurrence))) in self.names for w in found)
+        return self.kind is None and self.book is not None and all(w.id not in self.left_out | self.unsent and self.book.name(judge_queue.page_of(self.book.line.places[w.occurrence])) in self.names for w in found)
 
     def last(self) -> Together | None:
         """The question across all pages, when nothing else waits or every page was asked. Each statement is asked once in a run, whatever became of the answer."""
@@ -139,8 +139,8 @@ class _Pages:
         found = judge_queue.queue(self.store)
         names = judge_package.Writer(book, found).pages(w for w in found if self.kind in (None, w.kind))
         for name in names:
-            for part in range(len(book.sheet(name).parts)):
-                writer = judge_package.Writer(book, judge_queue.queue(self.store))  # Others can have judged it meanwhile.
+            for part in range(len(book.look().sheet(name).parts)):
+                writer = judge_package.Writer(book.look(), judge_queue.queue(self.store))  # Others can have judged it meanwhile.
                 if part not in writer.ready(name):
                     continue
                 everything = writer.write(book.sheet(name), part)
@@ -267,7 +267,7 @@ class _Pool:
             with self.store.together():
                 asked, wait = finish(self.store, self.rule, work.sent, reply, actor=self.actor, last=last)
                 if asked.status == "answered":
-                    told = judge_answers.keep(self.store, self.project, [_answer(asked.data, work.package)], f"{self.rule.name}: {self.rule.model}", package=work.package, joined=True)
+                    told = judge_answers.keep(self.store, self.project, [_answer(asked.data, work.package)], f"{self.rule.name}: {self.rule.model}", package=work.package, joined=True, book=self.pages.book)
         except (Conflict, InvalidInput) as error:  # What was judged is not what stands there now. The receipt is kept all the same.
             asked, wait = finish(self.store, self.rule, work.sent, reply, actor=self.actor, last=True)
             self.ended, self.stopped, told = True, str(error), []

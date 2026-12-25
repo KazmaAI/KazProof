@@ -378,8 +378,8 @@ def _names(row: Any, seen: Mapping[str, str]) -> list[tuple[str, str]]:
     return names
 
 
-def keep(store: Store, project: Project, rows: list[Any], agent: str, *, package: Package | judge_across.Together | None = None, joined: bool = False) -> list[dict[str, Any]]:
-    """Every answer with what became of it. Nothing is stored of an answer that does not stand. `package` is what the judge saw, if that was not all of a page. `joined` if the caller stores it together with something else."""
+def keep(store: Store, project: Project, rows: list[Any], agent: str, *, package: Package | judge_across.Together | None = None, joined: bool = False, book: Book | None = None) -> list[dict[str, Any]]:
+    """Every answer with what became of it. Nothing is stored of an answer that does not stand. `package` is what the judge saw, if that was not all of a page. `joined` if the caller stores it together with something else. `book` are the pages of a caller that comes again and again, so that nobody has to read them anew."""
     agent = " ".join(agent.split())
     if not person(agent) or len(agent) > NAMED:
         raise InvalidInput(f"--agent expects a name with at most {NAMED} characters")
@@ -390,7 +390,7 @@ def keep(store: Store, project: Project, rows: list[Any], agent: str, *, package
     run = store.start_run(OPERATION, digest([plain(rows), agent, store.last_event()[0]]), owner=agent)
     try:
         with nullcontext() if joined else store.together():
-            taker = _Taker(store, project, agent, moment, package)
+            taker = _Taker(store, project, agent, moment, package, book)
             told = taker.take(rows)
     except BaseException:
         run.finish("failed", {"agent": agent, "items": []})
@@ -402,10 +402,11 @@ def keep(store: Store, project: Project, rows: list[Any], agent: str, *, package
 class _Taker:
     """Takes the answers of one call one by one."""
 
-    def __init__(self, store: Store, project: Project, agent: str, moment: str, package: Package | judge_across.Together | None):
+    def __init__(self, store: Store, project: Project, agent: str, moment: str, package: Package | judge_across.Together | None, book: Book | None = None):
         self.store, self.project, self.agent, self.moment, self.package = store, project, agent, moment, package
         self.waits, self.every = {w.id: w for w in queue(store)}, {w.id: w for w in queue(store, judged_too=True)}
-        self.maker, self.files = Maker(store, project, assessor(store, project, moment)), Files(store, project, package.sources if package is not None else None)
+        self.kept = book.look() if book is not None else None
+        self.maker, self.files = self.kept.maker if self.kept is not None else Maker(store, project, assessor(store, project, moment)), Files(store, project, package.sources if package is not None else None)
         self.good: dict[str, Answer] = {}
         self.said: dict[str, str] = {}
         self.lost: set[str] = set()  # answers that were refused
@@ -473,7 +474,7 @@ class _Taker:
 
     def _page(self, row: Mapping[str, Any]) -> None:
         """An answer about a page. It is taken apart, and each piece is checked like an answer of its own."""
-        self.book = self.book or Book(self.store, self.project, self.maker)
+        self.book = self.book or self.kept or Book(self.store, self.project, self.maker)
         package, self.title = self.package, str(row["package"]).rpartition("@")[0]
         try:
             sheet, part = judge_reading.opened(self.book, row["package"])  # Also if the page was handed out by this process, because the files can have changed since.

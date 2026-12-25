@@ -5,6 +5,7 @@ from collections.abc import Callable, Container, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,11 @@ def _members(kind: str, manifest: bytes) -> set[str]:
     if kind == "baseline":
         return {m["blob"] for m in listed["members"].values()}
     return {e[k] for e in listed.get("entries", ()) for k in ("blob", "transcript") if e.get(k)}
+
+
+@lru_cache(maxsize=8)  # One page asks for the newest captures many times, and a large one takes a tenth of a second. The bytes themselves are read and proven each time.
+def _manifest(data: bytes) -> Manifest:
+    return Manifest.decode(data)
 
 
 def _event_digest(sequence: int, time: str, actor: str, operation: str, reason: str, subjects: int,
@@ -566,7 +572,7 @@ class Store:
 
     def manifest(self, snapshot: r.Snapshot) -> Manifest:
         """What a capture held, without documents that may not be read any more."""
-        manifest = Manifest.decode(self.blobs.get(snapshot.manifest))
+        manifest = _manifest(self.blobs.get(snapshot.manifest))
         return self.withheld.without(manifest, snapshot.source) if self._from_before(snapshot) else manifest
 
     def find(self, ref: str) -> r.Record | None:
@@ -646,9 +652,14 @@ class Store:
 
     def changed_since(self, event: int, kinds: Iterable[str], *, ignoring: Iterable[str] = ()) -> list[str]:
         return [row[0] for row in self.db.execute(
-            "SELECT DISTINCT v.id FROM event e JOIN revision v ON v.event=e.seq JOIN identity i ON i.id=v.id WHERE e.seq>?1"
+            "SELECT DISTINCT v.id FROM event e CROSS JOIN revision v ON v.event=e.seq CROSS JOIN identity i ON i.id=v.id WHERE e.seq>?1"  # Few events are new, and the kinds alone would lead through every record.
             " AND i.kind IN (SELECT value FROM json_each(?2)) AND e.operation NOT IN (SELECT value FROM json_each(?3)) ORDER BY v.id",
             (event, json.dumps(list(kinds)), json.dumps(list(ignoring))))]
+
+    def touched(self, event: int) -> tuple[set[str], set[str]]:
+        """Every record that was written after an event, and every one that these name."""
+        changed = {row[0] for row in self.db.execute("SELECT v.id FROM event e CROSS JOIN revision v ON v.event=e.seq WHERE e.seq>?", (event,))}
+        return changed, {row[0] for row in self.db.execute("SELECT f.target FROM event e CROSS JOIN revision v ON v.event=e.seq CROSS JOIN reference f ON f.id=v.id AND f.rev=v.rev WHERE e.seq>?", (event,))}
 
     def written(self, ref: str) -> tuple[str, str]:
         """Actor and time of the event that wrote a revision."""
@@ -880,6 +891,21 @@ class Store:
         rows = self.db.execute("SELECT id FROM run WHERE (?1 IS NULL OR operation=?1) AND number>?2 AND (?3 IS NULL OR number<(SELECT number FROM run WHERE id=?3)) ORDER BY number DESC, id DESC LIMIT ?4",
                                (operation, self.withheld.run if self.withheld else -1, before, limit)).fetchall()
         return [self.run(row[0]) for row in reversed(rows)]
+
+    def ended(self, *operations: str, limit: int) -> list[r.Run]:
+        """The newest ones of these runs that came to their end, the last one first. The others are not read, because the results of each can be large."""
+        rows = self.db.execute("SELECT id FROM run WHERE operation IN (SELECT value FROM json_each(?)) AND status='completed' AND number>? ORDER BY number DESC, id DESC LIMIT ?",
+                               (json.dumps(operations), self.withheld.run if self.withheld else -1, limit)).fetchall()
+        return [self.run(row[0]) for row in rows]
+
+    def latest(self, *operations: str) -> r.Run | None:
+        return next(iter(self.ended(*operations, limit=1)), None)
+
+    def unfinished(self, *, since: str | None = None) -> list[r.Run]:
+        """Runs that have not come to their end, oldest first. With `since` only those that began later than this one."""
+        rows = self.db.execute("SELECT id FROM run WHERE status IN ('running', 'staged') AND number>?1 AND (?2 IS NULL OR number>(SELECT number FROM run WHERE id=?2)) ORDER BY number, id",
+                               (self.withheld.run if self.withheld else -1, since)).fetchall()
+        return [self.run(row[0]) for row in rows]
 
     def ran(self, operation: str) -> bool:
         """Whether such a run was ever completed, also before documents were withdrawn. What it found is not told."""

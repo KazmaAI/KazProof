@@ -94,7 +94,7 @@ class Writer:
 
     def pages(self, waits: Iterable[Wait]) -> list[str]:
         """Pages on which one of these questions waits, the gravest first."""
-        return list(dict.fromkeys(self.book.name(page_of(self.book.store.get(w.occurrence))) for w in waits if w.id != ACROSS))
+        return list(dict.fromkeys(self.book.name(page_of(self.book.line.places[w.occurrence])) for w in waits if w.id != ACROSS))
 
     def ready(self, name: str) -> list[int]:
         """The parts of a page in which something waits."""

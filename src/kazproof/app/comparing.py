@@ -398,11 +398,16 @@ def work(store: Store) -> list[r.Comparison]:
     return list(store.heads("comparison", status="open", relation=WORK))
 
 
+def is_beside(item: r.Comparison) -> bool:
+    """Whether it shows a statement beside one that governs, and nobody said that they do not belong together."""
+    return bool(item.rule and item.governing and item.other) and item.relation in PAIRED and (item.status == "open" or item.status == "accepted" and item.relation in AGREES)
+
+
 def beside(store: Store) -> dict[str, r.Comparison]:
     """Statements that were compared with one that governs, with the pair that tells most. They are not without evidence: one side of the pair is it, and what is missing is a person who confirms that both speak of the same thing."""
     found: dict[str, r.Comparison] = {}
     for item in store.heads("comparison"):
-        if not item.rule or not item.governing or not item.other or item.relation not in PAIRED or not (item.status == "open" or item.status == "accepted" and item.relation in AGREES):
+        if not is_beside(item):
             continue
         known = found.get(item.other)
         if known is None or known.relation in AGREES and item.relation not in AGREES:  # One difference counts more than any agreement.

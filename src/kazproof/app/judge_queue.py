@@ -1,9 +1,11 @@
 """What waits for the judge, the gravest first, and packages of it by page and cause. Looking changes nothing."""
 from __future__ import annotations
 
+from bisect import insort
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from operator import itemgetter
 import re
 from typing import Any
 
@@ -13,7 +15,7 @@ from ..domain.errors import InvalidInput
 from ..domain.wire import digest, plain
 from ..evidence import judged
 from ..evidence.assess import Assessor
-from ..evidence.links import PAIRED, decisions, unclassified
+from ..evidence.links import PAIRED, WITHDRAWN
 from ..evidence.points import Point, key, points_of
 from ..evidence.view import View
 from ..project import Project
@@ -21,11 +23,13 @@ from ..storage.store import Store
 from . import comparing, judge_texts, nearby, suggesting
 from .auditing import evaluated, exemption, waiting
 from .findings import WRONG
+from .following import CHECKS
 
 KINDS = ("contradiction", "pair", "open", "unlinked", "agreement", "across")  # the order in which the judge gets them
 SHOWN, MOST = 15, 50
 ACROSS = "across"  # the ID of the question which undecided statements contradict each other, and in `extra` of a decision that this was asked
 OPEN, WORDS = ("insufficient", "no_claim"), 4  # verdicts that nothing decided. Advice can contradict advice, but a heading cannot, so it needs this many words
+KIND_OF = {r.prefix(k): k for k in r.KINDS}
 AROUND = 3  # lines before and after a sentence
 PASSAGES, CLOSEST, ALONE = 8, 3, 5  # of one item, the closest places beside those that rules chose, and if they chose none
 LONGEST = 1500  # characters of one passage
@@ -58,11 +62,6 @@ def _cause(item: r.Comparison) -> str:
     return digest([item.governing, item.relation, [(d.aspect, d.governing, d.other) for d in item.differences]])[:16]
 
 
-def _grade(store: Store, decision: str) -> int:
-    found = store.find(r.make_id("finding", decision))
-    return r.SEVERITIES.index(found.severity) if found is not None else 2
-
-
 def compared(store: Store, place: r.Occurrence) -> tuple[tuple[str, str], tuple[str, str]] | None:
     """The two pages of a statement about whole pages."""
     for binding in store.referrers(r.split_ref(place.claim)[0], kind="binding"):
@@ -81,117 +80,342 @@ def joined(pairs: Iterable[tuple[tuple[str, str], tuple[str, str]]]) -> dict[tup
     return groups
 
 
+class Line:
+    """What waits for the judge, kept as long as the store is open. A judge asks after every page, and to read tens of thousands of records each time takes most of the time.
+
+    After a change only the places that it touched are looked at again, whoever made it. The log of events tells which. If the documents, the last check or the history itself are others, everything is read again."""
+
+    BESIDE = ("evidence", "selector", "proposal", "usage", "remediation", "cause", "receipt")  # Kinds that decide nothing here.
+    KEPT = ("decision", "finding", "comparison", "packet", "binding")
+    MANY = 5_000  # changed records from which on it is as fast to read everything
+
+    def __init__(self, store: Store):
+        self.store = store
+        self.reads = 0  # how often everything was read
+        self.changes: list[set[str]] = []  # the records that changed since, one entry for each time that somebody asked
+        self.at: tuple[Any, ...] | None = None
+
+    @classmethod
+    def of(cls, store: Store) -> Line:
+        """The one of this store, as it stands now."""
+        if store.changing:  # What is written has no event yet, so nobody could tell what changed.
+            line = cls(store)
+            line._read()
+            return line
+        line = vars(store).get("judge_line")
+        if line is None:
+            line = vars(store)["judge_line"] = cls(store)
+        line.look()
+        return line
+
+    def _now(self) -> tuple[Any, ...]:
+        basis = self.store.latest(*CHECKS)
+        return self.store.last_event(), basis.id if basis else "", digest(self.store.mark)
+
+    def look(self) -> None:
+        now = self._now()
+        if now == self.at:
+            return
+        if self.at is None or now[1:] != self.at[1:] or self.store.event_digest(self.at[0][0]) != self.at[0][1] or not self._follow():
+            self._read()
+        self.at = now
+
+    # Reading ------------------------------------------------------------------------------------------------------
+
+    def _read(self) -> None:
+        store = self.store
+        self.reads, self.changes = self.reads + 1, []
+        self.places: dict[str, r.Occurrence] = {o.id: o for o in store.heads("occurrence") if o.state != "removed"}
+        self.decisions: dict[str, r.Decision] = {}
+        self.findings: dict[str, r.Finding] = {}
+        self.comparisons: dict[str, r.Comparison] = {}
+        self.packets: dict[str, r.Packet] = {}  # open ones
+        self._decided: dict[str, set[str]] = defaultdict(set)  # decisions by place
+        self._newer: dict[str, set[str]] = defaultdict(set)  # decisions that replace one
+        self._sides: dict[str, set[str]] = defaultdict(set)  # comparisons by place
+        self._named: dict[str, set[str]] = defaultdict(set)  # findings by the decisions that they name
+        self._shown: dict[str, set[str]] = defaultdict(set)  # differences by the place where they are asked
+        self._asked: dict[str, set[str]] = defaultdict(set)  # packets by decision
+        for kind in ("decision", "finding", "comparison"):
+            for record in store.heads(kind):
+                self._add(record)
+        for packet in (p for found in waiting(store).values() for p in found):
+            self._add(packet)
+        self._needless = exemption(store, (evaluated(store) or {}).get("moment"))
+        self._unknown = set(store.lookup("disposition", "unclassified", kind="claim"))
+        self._pages: dict[str, tuple[tuple[str, str], tuple[str, str]] | None] = {}
+        self._weights: dict[str, int] | None = None
+        self._lanes: dict[bool, _Lane] = {}
+        self._left: tuple[dict[str, r.Occurrence], set[str]] | None = None
+        self._versions: dict[tuple[str, str], set[tuple[str, str]]] | None = None
+
+    def _add(self, x: r.Record) -> None:
+        if x.kind == "decision":
+            self.decisions[x.id] = x
+            self._decided[r.split_ref(x.occurrence)[0]].add(x.id)
+            if x.supersedes:
+                self._newer[r.split_ref(x.supersedes)[0]].add(x.id)
+        elif x.kind == "finding":
+            self.findings[x.id] = x
+            for ref in x.decisions:
+                self._named[r.split_ref(ref)[0]].add(x.id)
+            if shown := self.shown(x):
+                self._shown[shown].add(x.id)
+        elif x.kind == "comparison":
+            self.comparisons[x.id] = x
+            for ident in (x.other, x.governing):
+                if ident:
+                    self._sides[ident].add(x.id)
+        elif x.purpose == "recheck" and x.status in ("open", "claimed"):
+            self.packets[x.id] = x
+            for ident in _about(x):
+                self._asked[ident].add(x.id)
+
+    def _drop(self, ident: str) -> None:
+        if (x := self.decisions.pop(ident, None)) is not None:
+            self._decided[r.split_ref(x.occurrence)[0]].discard(ident)
+            if x.supersedes:
+                self._newer[r.split_ref(x.supersedes)[0]].discard(ident)
+        elif (x := self.findings.pop(ident, None)) is not None:
+            for ref in x.decisions:
+                self._named[r.split_ref(ref)[0]].discard(ident)
+            if shown := self.shown(x):
+                self._shown[shown].discard(ident)
+        elif (x := self.comparisons.pop(ident, None)) is not None:
+            for place in (x.other, x.governing):
+                if place:
+                    self._sides[place].discard(ident)
+        elif (x := self.packets.pop(ident, None)) is not None:
+            for decision in _about(x):
+                self._asked[decision].discard(ident)
+
+    def shown(self, x: r.Finding) -> str:
+        """Where a difference between two languages is asked."""
+        members = (x.extra or {}).get("members")
+        shown = self.store.find(x.extra.get("shows") or next(iter(members))) if members and x.origin is None else None
+        return r.split_ref(shown.occurrence)[0] if shown is not None else ""
+
+    def naming(self, decision: str) -> set[str]:
+        """The findings that rest on a decision."""
+        return self._named.get(decision, set())
+
+    def _touching(self, ident: str) -> set[str]:
+        """The places for which this record says something."""
+        if (x := self.decisions.get(ident)) is not None:
+            older = self.decisions.get(r.split_ref(x.supersedes)[0]) if x.supersedes else None
+            return {r.split_ref(d.occurrence)[0] for d in (x, older) if d is not None} | {place for f in self._named[ident] if (place := self.shown(self.findings[f]))}
+        if (x := self.findings.get(ident)) is not None:
+            return {r.split_ref(self.store.get(d).occurrence)[0] for d in x.decisions} | ({place} if (place := self.shown(x)) else set())
+        if (x := self.comparisons.get(ident)) is not None:
+            return {i for i in (x.other, x.governing) if i}
+        if (x := self.packets.get(ident)) is not None:
+            return {r.split_ref(d.occurrence)[0] for i in _about(x) if (d := self.decisions.get(i)) is not None}
+        return set()
+
+    def _follow(self) -> bool:
+        """Read what changed since the last time. False if that is not enough."""
+        changed = self.store.touched(self.at[0][0])[0]
+        if len(changed) > self.MANY:
+            return False
+        fresh: dict[str, r.Record | None] = {}
+        for ident in changed:
+            kind = KIND_OF.get(ident.partition(":")[0], "")
+            if kind in self.BESIDE:
+                continue
+            record = self.store.find(ident)
+            if kind not in self.KEPT or kind == "binding" and (record is None or self.store.get(record.selector).form == "counterpart"):
+                return False
+            if kind != "binding":
+                fresh[ident] = record
+        if not fresh:  # Such as what a request costs.
+            return True
+        order = sorted(fresh, key=lambda i: (KIND_OF[i.partition(":")[0]] != "decision", i))  # The others name decisions.
+        touched = {place for i in order for place in self._touching(i)}
+        for ident in order:
+            self._drop(ident)
+        for ident in order:
+            if (record := fresh[ident]) is not None:
+                self._add(record)
+        touched |= {place for i in order for place in self._touching(i)}
+        beside = {i for place in touched for c in self._sides.get(place, ()) for i in (self.comparisons[c].other, self.comparisons[c].governing) if i}  # Whether a person has spoken about one side also counts for the other one.
+        for lane in self._lanes.values():
+            lane.again(touched | beside)
+        self._left = None
+        self.changes.append(changed)
+        return True
+
+    # What is asked ------------------------------------------------------------------------------------------------
+
+    def current(self, ident: str) -> list[r.Decision]:
+        """The answers about a place that count, as `links.decisions` tells them."""
+        return [self.decisions[i] for i in sorted(self._decided.get(ident, ())) if self.decisions[i].method != WITHDRAWN and not any(x != i and r.split_ref(self.decisions[x].occurrence)[0] in self.places for x in self._newer.get(i, ()))]
+
+    def _finding(self, decision: r.Decision) -> r.Finding | None:
+        return self.findings.get(r.make_id("finding", decision.id))
+
+    def settled(self, ident: str) -> bool:
+        """Whether a person has spoken about a statement: with a decision, or by confirming what a rule had found. After a correction, the judge looks at the new words."""
+        return any(d.basis == "reviewed" or d.basis != judged.BASIS and d.verdict in WRONG and (found := self._finding(d)) is not None and found.status not in ("open", "awaiting_verification", "closed", "withdrawn") for d in self.current(ident))
+
+    def _again(self, decision: str) -> str:
+        """Why it has to be looked at again."""
+        found = sorted((self.packets[i] for i in self._asked.get(decision, ())), key=lambda p: (p.status == "claimed", p.id))
+        return found[-1].reason if found else ""
+
+    def pages(self, ident: str) -> tuple[tuple[str, str], tuple[str, str]] | None:
+        """The two pages of a statement about whole pages."""
+        if ident not in self._pages:
+            self._pages[ident] = compared(self.store, self.places[ident])
+        return self._pages[ident]
+
+    def versions(self) -> dict[tuple[str, str], set[tuple[str, str]]]:
+        if self._versions is None:
+            self._versions = joined(x for i, o in self.places.items() if o.method in PAIRED and (x := self.pages(i)) is not None)
+        return self._versions
+
+    def _weigh(self, place: r.Occurrence) -> int:
+        """A sentence that states a number or a duty is more often wrong, and it matters more. This only orders the questions, so no claim is read as a whole for it."""
+        if self._weights is None:
+            self._weights = {i: 1 if value is not None or modality in ("must", "must_not") else 2 if polarity == "negative" or any(c.isdigit() for c in text) else 3
+                             for i, value, modality, polarity, text in self.store.values("claim", "predicate", "modality", "polarity", "text")}
+        return self._weights[r.split_ref(place.claim)[0]]
+
+    def asks(self, ident: str, judged_too: bool) -> list[Wait]:
+        """The questions that are asked at one place."""
+        place, result = self.places[ident], {}
+        current, settled = self.current(ident), self.settled(ident)
+        for d in current:
+            if settled or place.status != "resolved" and place.method not in PAIRED:
+                continue
+            again = self._again(d.id) if d.basis == judged.BASIS else ""
+            if d.basis == judged.BASIS and not again and not judged_too or d.verdict == "out_of_scope":
+                continue
+            if place.method in PAIRED:
+                if d.verdict in ("insufficient", "partial") or again or d.basis == judged.BASIS and "differences" not in (d.extra or {}):
+                    result[ident] = Wait(ident, "open", "page", ident, [d], again=again)
+                continue
+            kind = "open" if again or d.method == "unjudged" else "contradiction" if d.verdict in WRONG else "agreement" if d.verdict in ("supported", "partial") else "open"
+            one = result.setdefault(ident, Wait(ident, kind, "statement", ident, grade=r.SEVERITIES.index(found.severity) if (found := self._finding(d)) is not None else 2))
+            one.decisions.append(d)
+            one.again = one.again or again
+            if KINDS.index(kind) < KINDS.index(one.kind):
+                one.kind = kind
+            one.cause = one.cause or (digest([sorted(e.partition("@")[0] for e in d.evidence), d.verdict])[:16] if kind == "contradiction" and d.evidence else "")
+        beside = False
+        for c in (self.comparisons[i] for i in sorted(self._sides.get(ident, ()))):
+            beside = beside or c.other == ident and comparing.is_beside(c)
+            sides = [i for i in (c.other, c.governing) if i]
+            if sides[0] != ident or c.status != "open" and c.role != judged.ROLE or c.status == "closed" or c.role == judged.ROLE and not judged_too:
+                continue  # A person answered it, or the judge confirmed it already and it waits for a correction.
+            if any(i not in self.places or self.settled(i) for i in sides):
+                continue
+            if c.rule and c.governing and c.other and c.relation in comparing.PAIRED:
+                kind = SAYS.get(c.relation, "open")
+                if place.method in PAIRED:
+                    result.setdefault(ident, Wait(ident, "open", "page", ident)).comparisons.append(c)  # No rule can say anything about two whole pages.
+                    continue
+                one = result.setdefault(ident, Wait(ident, kind, "statement", ident))
+                one.comparisons.append(c)
+                if KINDS.index(kind) < KINDS.index(one.kind):
+                    one.kind = kind
+                if kind == "contradiction":
+                    one.cause = _cause(c)
+            elif c.relation in comparing.WORK:
+                result[c.id] = Wait(c.id, "pair" if c.relation == "disagreement" else "open", PAIRS.get(c.relation, "pair"), ident, comparisons=[c], cause=_cause(c) if c.relation == "disagreement" else "")
+        if ident not in result and not current and place.method not in PAIRED and place.status == "resolved":
+            if r.split_ref(place.claim)[0] in self._unknown:
+                result[ident] = Wait(ident, "open", "unclassified", ident)
+            elif not beside and not self._needless(place):
+                result[ident] = Wait(ident, "unlinked", "unlinked", ident, grade=self._weigh(place))
+        for f in (self.findings[i] for i in sorted(self._shown.get(ident, ()))):
+            mark = judged.MARKED in (f.extra or {})
+            if not settled and f.status in (("open", "withdrawn") if judged_too else ("open",)) and (judged_too if mark else f.status == "open"):
+                result[f.id] = Wait(f.id, "pair", "languages", ident, finding=f, grade=r.SEVERITIES.index(f.severity))
+        return list(result.values())
+
+    def queue(self, judged_too: bool) -> list[Wait]:
+        if judged_too not in self._lanes:
+            self._lanes[judged_too] = _Lane(self, judged_too)
+        found = self._lanes[judged_too].found()
+        if not judged_too and not found and (fresh := self.undecided()[1]):  # The last question of all, because a page alone cannot show that another one says something else.
+            return [Wait(ACROSS, "across", "across", min(fresh))]
+        return list(found)
+
+    def undecided(self) -> tuple[dict[str, r.Occurrence], set[str]]:
+        if self._left is None:
+            self._left = self._undecided()
+        return dict(self._left[0]), set(self._left[1])
+
+    def _undecided(self) -> tuple[dict[str, r.Occurrence], set[str]]:
+        found, fresh = {}, set()
+        for d in (d for i in sorted(self.decisions) for d in [self.decisions[i]] if d.basis == judged.BASIS):
+            done = (d.extra or {}).get(ACROSS)
+            place = self.places.get(r.split_ref(d.occurrence)[0])
+            if place is None or d.verdict not in OPEN and not (d.verdict == "conflict" and done) or self._asked.get(d.id) or all(d.id != x.id for x in self.current(place.id)) or self.settled(place.id):
+                continue
+            if d.verdict == "no_claim" and len(re.findall(r"\w+", self.store.get(place.claim).text)) < WORDS:
+                continue
+            if place.status != "resolved" or place.method in PAIRED:
+                continue
+            found[place.id] = place
+            if not done:
+                fresh.add(place.id)
+        if fresh:
+            groups = self.versions()
+            if len({min(groups.get(page_of(o), {page_of(o)})) for o in found.values()}) < 2:
+                return {}, set()
+        return found, fresh
+
+
+class _Lane:
+    """The questions in their order, with or without those that the judge answered."""
+
+    def __init__(self, line: Line, judged_too: bool):
+        self.line, self.judged_too = line, judged_too
+        self.busy: Counter[tuple[str, str]] = Counter()  # sentences and differences that wait, by page
+        self._found: list[Wait] | None = None
+        self.rows = sorted(self._asked(line.places), key=itemgetter(0))
+
+    def _asked(self, idents: Iterable[str]) -> Iterator[tuple[tuple[Any, ...], Wait]]:
+        for ident in idents:
+            if (place := self.line.places.get(ident)) is not None:
+                for w in self.line.asks(ident, self.judged_too):
+                    self.busy[page_of(place)] += w.asks != "page"
+                    yield w.order(place), w
+
+    def again(self, idents: set[str]) -> None:
+        kept = []
+        for row in self.rows:
+            if row[1].occurrence in idents:
+                self.busy[page_of(self.line.places[row[1].occurrence])] -= row[1].asks != "page"
+            else:
+                kept.append(row)
+        for row in self._asked(idents):
+            insort(kept, row, key=itemgetter(0))
+        self.rows, self._found = kept, None
+
+    def found(self) -> list[Wait]:
+        if self._found is None:  # Whether two pages say the same follows from the answers about their sentences, so nobody is asked before those are there.
+            self._found = [w for _, w in self.rows if w.asks != "page" or self.judged_too or not any(self.busy[p] > 0 for p in self.line.pages(w.occurrence) or ())]
+        return self._found
+
+
+def _about(packet: r.Packet) -> list[str]:
+    return [i.partition("@")[0] for i in packet.items if i.startswith("decision:")]
+
+
 def pages_with_versions(store: Store) -> dict[tuple[str, str], set[tuple[str, str]]]:
-    return joined(x for method in PAIRED for o in store.heads("occurrence", method=method) if o.state != "removed" and (x := compared(store, o)) is not None)
-
-
-def _settled(store: Store, current: Iterable[r.Decision]) -> set[str]:
-    """Statements about which a person has spoken: with a decision, or by confirming what a rule had found. After a correction, the judge looks at the new words."""
-    return {r.split_ref(d.occurrence)[0] for d in current if d.basis == "reviewed" or d.basis != judged.BASIS and d.verdict in WRONG and (found := store.find(r.make_id("finding", d.id))) is not None and found.status not in ("open", "awaiting_verification", "closed", "withdrawn")}
+    return Line.of(store).versions()
 
 
 def undecided(store: Store) -> tuple[dict[str, r.Occurrence], set[str]]:
     """Statements that nothing decides, also advice and those that contradict each other, and those of them that nobody has compared with the others yet. Both are empty if they all stand on one page."""
-    found, fresh, busy, current = {}, set(), {i.partition("@")[0] for x in waiting(store).values() for p in x for i in p.items}, decisions(store)
-    settled = _settled(store, current)
-    for d in current:
-        done = (d.extra or {}).get(ACROSS)
-        if d.basis != judged.BASIS or d.verdict not in OPEN and not (d.verdict == "conflict" and done) or d.id in busy:
-            continue
-        place = store.get(r.split_ref(d.occurrence)[0])
-        if place.id in settled or d.verdict == "no_claim" and len(re.findall(r"\w+", store.get(place.claim).text)) < WORDS:
-            continue
-        if place.state == "removed" or place.status != "resolved" or place.method in PAIRED:
-            continue
-        found[place.id] = place
-        if not done:
-            fresh.add(place.id)
-    if fresh:
-        groups = pages_with_versions(store)
-        if len({min(groups.get(page_of(o), {page_of(o)})) for o in found.values()}) < 2:
-            return {}, set()
-    return found, fresh
+    return Line.of(store).undecided()
 
 
 def queue(store: Store, *, judged_too: bool = False) -> list[Wait]:
     """Everything that nobody but a rule or an earlier audit has looked at. What a person decided is never handed out. `judged_too` adds what the judge answered already, so that it can correct itself."""
-    result: dict[str, Wait] = {}
-    places = {o.id: o for o in store.heads("occurrence") if o.state != "removed"}
-    known: dict[str, set[str]] = defaultdict(set)  # statements with an answer, by who gave it
-    packets = {i.partition("@")[0]: p.reason for found in waiting(store).values() for p in found for i in p.items if i.startswith("decision:")}
-    current = decisions(store)
-    settled = _settled(store, current)
-    for d in current:
-        ident = r.split_ref(d.occurrence)[0]
-        place = places.get(ident)
-        if place is None:
-            continue
-        known[ident].add(judged.who(d))
-        if ident in settled or place.status != "resolved" and place.method not in PAIRED:
-            continue
-        again = packets.get(d.id, "") if d.basis == judged.BASIS else ""
-        if d.basis == judged.BASIS and not again and not judged_too or d.verdict == "out_of_scope":
-            continue
-        if place.method in PAIRED:
-            if d.verdict in ("insufficient", "partial") or again or d.basis == judged.BASIS and "differences" not in (d.extra or {}):
-                result[ident] = Wait(ident, "open", "page", ident, [d], again=again)
-            continue
-        kind = "open" if again or d.method == "unjudged" else "contradiction" if d.verdict in WRONG else "agreement" if d.verdict in ("supported", "partial") else "open"
-        one = result.setdefault(ident, Wait(ident, kind, "statement", ident, grade=_grade(store, d.id)))
-        one.decisions.append(d)
-        one.again = one.again or again
-        if KINDS.index(kind) < KINDS.index(one.kind):
-            one.kind = kind
-        one.cause = one.cause or (digest([sorted(e.partition("@")[0] for e in d.evidence), d.verdict])[:16] if kind == "contradiction" and d.evidence else "")
-    for c in store.heads("comparison"):
-        if c.status != "open" and c.role != judged.ROLE or c.status == "closed" or c.role == judged.ROLE and not judged_too:
-            continue  # A person answered it, or the judge confirmed it already and it waits for a correction.
-        sides = [i for i in (c.other, c.governing) if i]
-        if any(i not in places or i in settled for i in sides):
-            continue
-        if c.rule and c.governing and c.other and c.relation in comparing.PAIRED:
-            kind = SAYS.get(c.relation, "open")
-            if places[c.other].method in PAIRED:
-                result.setdefault(c.other, Wait(c.other, "open", "page", c.other)).comparisons.append(c)  # No rule can say anything about two whole pages.
-                continue
-            one = result.setdefault(c.other, Wait(c.other, kind, "statement", c.other))
-            one.comparisons.append(c)
-            if KINDS.index(kind) < KINDS.index(one.kind):
-                one.kind = kind
-            if kind == "contradiction":
-                one.cause = _cause(c)
-        elif c.relation in comparing.WORK:
-            result[c.id] = Wait(c.id, "pair" if c.relation == "disagreement" else "open", PAIRS.get(c.relation, "pair"), sides[0], comparisons=[c], cause=_cause(c) if c.relation == "disagreement" else "")
-    needless = exemption(store, (evaluated(store) or {}).get("moment"))
-    open_ = {place for _, place in unclassified(store, known)}
-    beside = comparing.beside(store)
-    for ident, place in places.items():
-        if ident in result or ident in known or place.method in PAIRED or place.status != "resolved":
-            continue
-        if ident in open_:
-            result[ident] = Wait(ident, "open", "unclassified", ident)
-        elif not needless(place) and ident not in beside:
-            result[ident] = Wait(ident, "unlinked", "unlinked", ident, grade=_weight(store.get(place.claim)))
-    for f in store.heads("finding", status=("open", "withdrawn") if judged_too else "open"):
-        members, mark = (f.extra or {}).get("members"), judged.MARKED in (f.extra or {})
-        if f.origin is not None or not members or mark and not judged_too or not mark and f.status != "open":
-            continue
-        place = r.split_ref(store.get(f.extra.get("shows") or next(iter(members))).occurrence)[0]
-        if place in places and place not in settled:
-            result[f.id] = Wait(f.id, "pair", "languages", place, finding=f, grade=r.SEVERITIES.index(f.severity))
-    if not judged_too:  # Whether two pages say the same follows from the answers about their sentences, so nobody is asked before those are there.
-        busy = {page_of(places[w.occurrence]) for w in result.values() if w.asks != "page"}
-        for w in [w for w in result.values() if w.asks == "page"]:
-            if busy & {*(compared(store, places[w.occurrence]) or ())}:
-                del result[w.id]
-        if not result and (fresh := undecided(store)[1]):  # The last question of all, because a page alone cannot show that another one says something else.
-            return [Wait(ACROSS, "across", "across", min(fresh))]
-    return sorted(result.values(), key=lambda w: w.order(places[w.occurrence]))
-
-
-def _weight(claim: r.Claim) -> int:
-    """A sentence that states a number or a duty is more often wrong, and it matters more."""
-    return 1 if claim.predicate is not None or claim.modality in ("must", "must_not") else 2 if claim.polarity == "negative" or any(c.isdigit() for c in claim.text) else 3
+    return Line.of(store).queue(judged_too)
 
 
 def page_of(item: r.Occurrence) -> tuple[str, str]:
@@ -255,9 +479,9 @@ def _spoken(text: str) -> dict[str, Any]:
 class Maker:
     """Builds the items of a package. Files and the index are read once."""
 
-    def __init__(self, store: Store, project: Project, worker: Assessor):
+    def __init__(self, store: Store, project: Project, worker: Assessor, near: nearby.Nearby | None = None):
         self.store, self.project, self.worker = store, project, worker
-        self.near = nearby.Nearby(store, project)
+        self.near = near or nearby.Nearby(store, project)
         self.roles = {s.id: s.role for s in project.sources}
 
     def view(self, source: str) -> View | None:

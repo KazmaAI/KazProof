@@ -15,7 +15,8 @@ from ..extract.text import squash
 from ..project import Project
 from ..storage.store import Store
 from . import comparing, judge_texts
-from .judge_queue import Maker, Wait, compared, joined, page_of
+from .auditing import assessor
+from .judge_queue import KIND_OF, Line, Maker, Wait, joined, page_of
 
 TOGETHER = 40_000  # characters of all texts that decide, up to which each package shows them whole
 LONG, EACH = 50_000, 267  # characters of one part of a page, and for how many of them one sentence counts
@@ -135,20 +136,47 @@ class Book:
     """All pages of a project with the questions about them."""
 
     def __init__(self, store: Store, project: Project, maker: Maker):
-        self.store, self.project, self.maker = store, project, maker
+        self.store, self.project = store, project
+        self._begin(maker)
+
+    def _begin(self, maker: Maker) -> None:
+        store, project = self.store, self.project
+        self.maker, self.line = maker, Line.of(store)
+        self._seen = self.line.reads, len(self.line.changes)
         self.languages = {tag: n for n, tag in enumerate(project.languages)}
         pairs = []
         self.compared: dict[str, tuple[File, File]] = {}  # the two pages of a statement about whole pages
-        for method in PAIRED:
-            for item in store.heads("occurrence", method=method):
-                if item.state != "removed" and (found := compared(store, item)) is not None:
-                    self.compared[item.id] = found
-                    pairs.append(found)
+        for item in self.line.places.values():
+            if item.method in PAIRED and (found := self.line.pages(item.id)) is not None:
+                self.compared[item.id] = found
+                pairs.append(found)
         self.groups = joined(pairs)
         self._hung: dict[str, list[tuple[r.Record, Wait]]] | None = None
         self._sheets: dict[str, Sheet] = {}
         self._order: dict[str, int] | None = None
         self._decides: tuple[list[File], bool] | None = None
+
+    def look(self) -> Book:
+        """The same with everything that changed since. Only the pages that it is about are put together again."""
+        line = Line.of(self.store)
+        if line is not self.line or line.reads != self._seen[0]:
+            self._begin(Maker(self.store, self.project, assessor(self.store, self.project, self.maker.worker.moment)))
+            return self
+        changed = {i for x in line.changes[self._seen[1]:] for i in x}
+        self._seen = line.reads, len(line.changes)
+        if changed:
+            self.maker = Maker(self.store, self.project, assessor(self.store, self.project, self.maker.worker.moment), self.maker.near)  # What was read about a statement can be another now, but the words of the files are the same.
+        if self._hung is None:
+            return self
+        asked = {i for i in changed if KIND_OF.get(i.partition(":")[0]) in ("finding", "comparison")} | {f for i in changed for f in line.naming(i)}  # The words of a difference stand in the evidence of its decision.
+        for name, rows in [*self._hung.items()]:
+            if any(x.id in asked for x, _ in rows):
+                self._sheets.pop(name, None)
+                self._hung[name] = [x for x in rows if x[0].id not in asked]
+        for ident in sorted(asked):
+            self._ask(line.findings.get(ident) or line.comparisons.get(ident))
+        self._hung = defaultdict(list, {k: v for k, v in self._hung.items() if v})
+        return self
 
     # Pages -------------------------------------------------------------------------------------------------------
 
@@ -182,20 +210,27 @@ class Book:
         """Differences between two pages and between two sentences, by the page where they are asked. Also those that somebody answered, because the numbers must not depend on that."""
         if self._hung is None:
             self._hung = defaultdict(list)
-            places = {o.id: o for o in self.store.heads("occurrence") if o.state != "removed"}
-            for f in self.store.heads("finding"):
-                members = (f.extra or {}).get("members")
-                if f.origin is not None or not members or f.status in ("closed", "awaiting_verification"):
-                    continue
-                place = r.split_ref(self.store.get(f.extra.get("shows") or next(iter(members))).occurrence)[0]
-                if place in places:
-                    self._hung[self.name(page_of(places[place]))].append((f, Wait(f.id, "pair", "languages", place, finding=f)))
-            for c in self.store.heads("comparison"):
-                sides = [i for i in (c.other, c.governing) if i]
-                if c.status == "closed" or c.relation not in comparing.WORK or c.rule and c.governing and c.other and c.relation in comparing.PAIRED or any(i not in places for i in sides):
-                    continue
-                self._hung[self.name(page_of(places[sides[0]]))].append((c, Wait(c.id, "pair", "pair", sides[0], comparisons=[c])))
+            for x in (*self.line.findings.values(), *self.line.comparisons.values()):
+                self._ask(x)
         return self._hung
+
+    def _ask(self, x: r.Finding | r.Comparison | None) -> None:
+        """Put one of them to its page, if it is asked at all."""
+        if x is None or x.status == "closed":
+            return
+        places = self.line.places
+        if x.kind == "finding":
+            place = self.line.shown(x) if x.status != "awaiting_verification" else ""
+            wait = Wait(x.id, "pair", "languages", place, finding=x)
+        else:
+            sides = [i for i in (x.other, x.governing) if i]
+            if x.relation not in comparing.WORK or x.rule and x.governing and x.other and x.relation in comparing.PAIRED or any(i not in places for i in sides):
+                return
+            place, wait = sides[0], Wait(x.id, "pair", "pair", sides[0], comparisons=[x])
+        if place in places:
+            name = self.name(page_of(places[place]))
+            self._hung[name].append((x, wait))
+            self._sheets.pop(name, None)
 
     def sheet(self, name: str) -> Sheet:
         """Raises for a page that does not exist."""

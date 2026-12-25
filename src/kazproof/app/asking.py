@@ -114,6 +114,17 @@ class Sent:
     usage: r.Usage
 
 
+def receipts(store: Store) -> list[r.Usage]:
+    """The newest state of every request. A long run asks before each one, so what this store has read and proven already is not read again."""
+    known, now = vars(store).get("receipts", {}), {}
+    for ident, rev, checksum in store.digests("usage"):
+        ref = f"{ident}@{rev}"
+        found = known.get(ref)
+        now[ref] = found if found is not None and found[0] == checksum else (checksum, store.get(ref))
+    vars(store)["receipts"] = now
+    return [x for _, x in now.values()]
+
+
 def begin(store: Store, run: RunHandle, rule: Assistance, permission: str, question: Question, *, ordinal: int, actor: str) -> Sent | Asked:
     """Take what the request can use from the limits. What comes back instead of a request was not sent."""
     request, redactor, withheld = prepare(rule, question)
@@ -124,7 +135,7 @@ def begin(store: Store, run: RunHandle, rule: Assistance, permission: str, quest
     ident, attempt = _identity(store, run.id, ordinal)
     sent = store.blobs.put(canonical({**request.wire(), "model": rule.model, "kind": rule.kind, **({"effort": rule.effort} if rule.effort else {})}).encode("utf-8"))
     with store.change("assist", actor=actor, reason=f"Asks {rule.name}") as change:
-        short = shortage(rule, spent(rule.name, store.heads("usage")), need)  # In the same change, so that two runs cannot share what is left.
+        short = shortage(rule, spent(rule.name, receipts(store)), need)  # In the same change, so that two runs cannot share what is left.
         if not short:
             usage = change.save(r.Usage(id=ident, rev=1, project=store.project, run=run.id, ordinal=ordinal, attempt=attempt, provider=rule.name, model=rule.model, purpose=question.purpose, status="sent", request=sent, permission=permission, retention=rule.retention,
                                         started_at=utc_text(store.clock()), input_tokens=need.input_tokens, output_tokens=need.output_tokens, cost=written(need.cost), currency=rule.currency, simulated=rule.simulated, redacted=dict(sorted(redactor.counts.items())), items=question.items))
