@@ -34,7 +34,8 @@ def _environment(**more: str) -> dict[str, str]:
     return env
 
 
-_QUIET = {"url", "pushurl"}  # Only a fetch would ask these, and there is none here.
+_QUIET = {"url", "pushurl", "insteadof", "pushinsteadof", "remote"}  # Only a fetch would ask these, and there is none here.
+_ESCAPES = {"n": "\n", "t": "\t", "b": "\b"}
 _SEEN: set[str] = set()  # repositories in which every place was looked at
 
 
@@ -45,20 +46,57 @@ def _here(name: str, base: Path) -> Path:
     return local.settled(base / name)
 
 
+def _values(text: str) -> Iterator[tuple[str, str]]:
+    """Every key and value of these settings, as Git reads them. A value can go on in the next line, and marks around a part of it do not count, so a line alone does not tell where it leads."""
+    text, at = text.removeprefix("\ufeff").replace("\r\n", "\n") + "\n", 0
+    while at < len(text):
+        if text[at] in "#;":
+            at = text.index("\n", at)
+        elif text[at] == "[":
+            at = re.compile(r'(?:"(?:[^"\\]|\\.)*"|[^]"])*').match(text, at + 1).end() + 1
+        elif not (key := re.compile(r"[A-Za-z0-9-]+").match(text, at)):
+            at += 1
+        else:
+            at = re.compile(r"[ \t]*").match(text, key.end()).end()
+            if text[at] != "=":
+                continue
+            value, marked, at = "", False, at + 1
+            while text[at] != "\n":
+                sign, at = text[at], at + 1
+                if sign == '"':
+                    marked = not marked
+                elif sign == "\\":
+                    value += "" if text[at] == "\n" else _ESCAPES.get(text[at], text[at])
+                    at += 1
+                    if at >= len(text):
+                        break
+                elif sign in "#;" and not marked:
+                    at = text.index("\n", at - 1)
+                else:
+                    value += sign
+            yield key[0].lower(), value.strip()
+
+
 def _settings(path: Path, depth: int = 0) -> None:
     """Every value in these settings that names a place, also in further files that they include."""
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return
-    for row in lines:
-        name, _, value = (x.strip().strip('"') for x in row.partition("="))
-        if name.rpartition("]")[2].strip().lower() in _QUIET:
+    for name, value in _values(text):
+        if name in _QUIET:
             continue
-        value = value.replace("\\\\", "\\")
         place = _here(value, path.parent) if value.startswith(("/", "\\")) else None
-        if name.rpartition("]")[2].strip().lower() == "path" and value and depth < 10:
+        if name == "path" and value and depth < 10:
             _settings(place or _here(value, path.parent), depth + 1)
+
+
+def _bare(line: str) -> str:
+    """A line with a place. In marks, a sign can be written as its number."""
+    line = line.strip()
+    if not line.startswith('"'):
+        return line
+    return re.sub(r"\\([0-3][0-7]{2}|.)", lambda m: chr(int(m[1], 8)) if len(m[1]) == 3 else m[1], line[1:].rpartition('"')[0])
 
 
 def _within(folder: Path, depth: int = 0) -> None:
@@ -84,7 +122,7 @@ def _within(folder: Path, depth: int = 0) -> None:
         except OSError:
             continue
         for row in lines:
-            other = _here(row.strip().strip('"'), base) if row.strip() and not row.startswith("#") else None
+            other = _here(_bare(row), base) if row.strip() and not row.startswith("#") else None
             if other is not None and other.is_dir() and depth < 5:
                 _within(other.parent if name != "commondir" else other, depth + 1)
 

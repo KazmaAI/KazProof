@@ -49,6 +49,13 @@ class WayTests(ProjectCase):
             self.assertFalse(local.there(Path(given)))
 
 
+class SettingsTests(unittest.TestCase):
+    def test_the_settings_of_a_repository_are_read_as_git_reads_them(self):
+        for text, found in (("[a]\nPath = x\n", [("path", "x")]), ('[a "b=]"] path = x # y', [("path", "x")]), ("[a]\npath = \\\n//x/y\nurl", [("path", "//x/y")]), ('[a]\npath = "/""/x # y" ; z\n', [("path", "//x # y")]),
+                            ('[a]\npath = /"/x"\n', [("path", "//x")]), ("[a]\npath = \\\\\\\\x\\ty\n", [("path", "\\\\x\ty")]), ("\ufeff[a]\r\npath = x\r\n", [("path", "x")]), ("# path = x\n; path = y\n", []), ("[a", []), ("[a]\npath = \\", [("path", "")]), ('[a]\n"', [])):
+            self.assertEqual(list(git._values(text)), found, text)
+
+
 @unittest.skipUnless(WINDOWS and links(), "needs Windows and the right to make links")
 class AwayTests(WindowCase):
     """Every way in which a folder that somebody sent is opened, with a link in it."""
@@ -201,7 +208,8 @@ class AwayTests(WindowCase):
             (own / "config").write_text(f"{config}[include]\n\tpath = {self.away.address}\n", encoding="utf-8")
             subprocess.run([GIT, "-C", str(root), "rev-parse", "HEAD"], capture_output=True)
             self.assertGreater(self.away.asked(), 0)
-        for text in (f"[include]\n\tpath = {self.away.address}\n", f'[include] path = "{other}"\n', f"[core]\n\tattributesFile = {self.away.address}\n", "[include]\n\tpath = more\n"):
+        for text in (f"[include]\n\tpath = {self.away.address}\n", f'[include] path = "{other}"\n', f"[core]\n\tattributesFile = {self.away.address}\n", "[include]\n\tpath = more\n",
+                     f"[include]\n\tpath = \\\n{self.away.address}\n", f'[include]\n\tpath = "/""{self.away.address[1:]}"\n', f"[core]\n\tworktree = \\\n{self.away.address}\n"):
             (own / "config").write_text(config + text, encoding="utf-8")
             (own / "more").write_text(f"[include]\n\tpath = {self.away.address}\n", encoding="utf-8")
             refused(text)
@@ -209,9 +217,9 @@ class AwayTests(WindowCase):
         git._SEEN.clear()
         self.assertEqual(git.resolve(root / "docs", "HEAD"), good)  # Nothing is fetched, so this name is never asked.
         (own / "config").write_text(config, encoding="utf-8")
-        for name in ("commondir", "objects/info/alternates"):
-            self.write(f"repo/.git/{name}", f"{self.away.address}\n")
-            refused(name)
+        for name, text in (("commondir", self.away.address), ("objects/info/alternates", self.away.address), ("objects/info/alternates", f'"\\057\\057{self.away.address[2:]}"')):
+            self.write(f"repo/.git/{name}", f"{text}\n")
+            refused(text)
             (own / name).unlink()
         for name in ("objects/pack/pack-1.idx", "refs/heads/other", "packed-refs"):
             self.link(f"repo/.git/{name}")
