@@ -8,3 +8,4 @@
 .judge-cause > h3 { margin-block: 6px; font-size: 1.1rem; } .judge-cause > .row { margin-block-start: 0; }
 .judge-calm .row { margin: 0; } .judge-permit > li { margin-block-end: 14px; }
 .judge-guess { padding: 8px 12px; border-inline-start: 3px solid var(--decide-ink); background: var(--shell); border-radius: 6px; }
+.judge-next { margin-block: 10px 14px; padding: 10px 14px; border-inline-start: 4px solid var(--accent); background: var(--soft); border-radius: 6px; } .judge-next p { margin: 0; }

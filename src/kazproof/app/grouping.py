@@ -137,10 +137,15 @@ def _places(store: Store, members: Iterable[r.Finding]) -> list[str]:
     return list(dict.fromkeys(title(store, r.split_ref(store.get(d).occurrence)[0]) for f in members for d in f.decisions))
 
 
+def _who(store: Store, found: r.Finding) -> str:
+    """Who said last that this is wrong. Of several findings the least sure one counts."""
+    return judged.by(found, [store.get(d) for d in found.decisions])
+
+
 def _row(store: Store, ident: str, status: str, owner: str, name: str, mechanism: str, remedy: str, members: list[r.Finding], **more: Any) -> dict[str, Any]:
     ends = [str(f.extra["until"]) for f in members if f.status == "deferred" and f.extra and "until" in f.extra]
     return {"id": ident, "status": status, "owner": owner, "title": name, "mechanism": mechanism, "remedy": remedy, "findings": [f.id for f in members],
-            "statuses": dict(sorted(Counter(f.status for f in members).items())), "severity": min((f.severity for f in members), key=r.SEVERITIES.index), "places": _places(store, members), "until": min(ends, default=""), **more}
+            "statuses": dict(sorted(Counter(f.status for f in members).items())), "severity": min((f.severity for f in members), key=r.SEVERITIES.index), "places": _places(store, members), "judged": min((_who(store, f) for f in members), key=(judged.RULES, judged.EARLIER, judged.AI, judged.PERSON).index), "until": min(ends, default=""), **more}
 
 
 def _recorded(store: Store, item: r.Cause) -> dict[str, Any]:
@@ -191,7 +196,7 @@ def listing(config: Path, *, old: bool = False, state_dir: Path | None = None) -
 def _member(store: Store, today: present.Today, found: r.Finding) -> dict[str, Any]:
     """A finding with what is said at each of its places."""
     placed = [store.get(r.split_ref(store.get(d).occurrence)[0]) for d in found.decisions]
-    return {"id": found.id, "title": found.title, "type": found.type, "severity": found.severity, "status": found.status, "owner": found.owner, "actual": found.actual, "impact": found.impact, "reason": found.reason, "judged": judged.by(found, [store.get(d) for d in found.decisions]), "until": str((found.extra or {}).get("until", "")),
+    return {"id": found.id, "title": found.title, "type": found.type, "severity": found.severity, "status": found.status, "owner": found.owner, "actual": found.actual, "impact": found.impact, "reason": found.reason, "judged": _who(store, found), "until": str((found.extra or {}).get("until", "")),
             "places": [{"occurrence": o.id, "place": title(store, o.id), "language": o.language, "text": "" if o.method in PAIRED else store.get(o.claim).text, **today.beside(o)} for o in placed]}
 
 

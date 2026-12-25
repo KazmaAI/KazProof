@@ -11,6 +11,8 @@ const RANK = ["Critical", "High", "Medium", "Low"];
 const MANY = 12;
 const results = new Map(); // what the last look at a correction found, as long as this window is open
 const chosen = { step: "", owner: "", mine: false };
+let judging = false; // whether an AI judges in this project. Without it there is nothing to tell apart
+const said_by = (app, x) => (judging && ["rules", "ai", "person"].includes(x.judged) ? judged.by(app, x.judged) : null);
 
 // Where a cause stands and which sentence says what comes next.
 const corrected = (cause) => cause.statuses.awaiting_verification && Object.keys(cause.statuses).every((x) => x === "awaiting_verification" || SETTLED.includes(x));
@@ -130,7 +132,8 @@ function way(app, now, left = []) {
 }
 
 async function overview(root, app) {
-  const { causes, proposals, first } = await app.ask("correct.list", { project: app.project });
+  const { causes, proposals, first, judge } = await app.ask("correct.list", { project: app.project });
+  judging = judge;
   const all = [...proposals, ...causes].filter((x) => !["merged", "split"].includes(x.status));
   const part = (x) => (waits(x) && standing(x)[0] !== "done" ? "later" : standing(x)[0]);
   all.sort((a, b) => RANK.indexOf(a.severity) - RANK.indexOf(b.severity) || b.findings.length - a.findings.length);
@@ -168,7 +171,7 @@ const half = (app, cause) => (cause.statuses.awaiting_verification && !corrected
 function short(app, cause, known) {
   const [step, key] = standing(cause), open = () => app.go(at(app, "cause", cause.id));
   const fix = cause.fix && !["group", "words"].includes(step) && !["rejected", "failed", "reopened"].includes(cause.fix.status);
-  return el("div", { class: "card item" }, row(severity(app, cause.severity), el("span", { class: "muted" }, app.t("correct.counts", { findings: app.number(cause.findings.length), places: app.number(cause.places.length) })), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) }))),
+  return el("div", { class: "card item" }, row(severity(app, cause.severity), step === "group" ? said_by(app, cause) : null, el("span", { class: "muted" }, app.t("correct.counts", { findings: app.number(cause.findings.length), places: app.number(cause.places.length) })), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) }))),
     el("h3", {}, el("bdi", {}, known(cause.title) || cause.title)), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null,
     text(app.t(`correct.next.${key}`)), half(app, cause), ["approve", "check"].includes(step) && cause.fix.own ? state("off", app.t("correct.other")) : null,
     row(button(app.t(fix ? "correct.open.fix" : "correct.open.cause"), fix ? () => app.go(at(app, "fix", cause.fix.id)) : open), fix ? to(app.t("correct.open.cause"), at(app, "cause", cause.id)) : null));
@@ -180,7 +183,8 @@ const back = (app) => el("div", { class: "crumb k-back" }, to([icon("back", { tu
 const past = (app, rows, kind) => details(app.t("correct.history"), el("ol", { class: "past" }, [...rows].reverse().map((x) => el("li", {}, el("strong", {}, app.t(`correct.${kind}.${x.status}`)), " · ", el("bdi", {}, x.actor), " · ", tail(app, x.at), x.reason ? own(x.reason, { class: "muted" }) : null))));
 
 async function oneCause(root, app, id) {
-  const [{ cause }, { causes, proposals }] = await Promise.all([app.ask("correct.cause", { project: app.project, cause: id }), app.ask("correct.list", { project: app.project })]);
+  const [{ cause }, { causes, proposals, judge }] = await Promise.all([app.ask("correct.cause", { project: app.project, cause: id }), app.ask("correct.list", { project: app.project })]);
+  judging = judge;
   const [step, key] = standing(cause), here = at(app, "cause", cause.id), known = await app.known([cause.title, cause.mechanism, cause.remedy, ...cause.members.map((x) => x.actual)]);
   const next = card(head(app.t("correct.next")), text(app.t(`correct.next.${key}`)), half(app, cause)), active = ["proposed", "approved", "applied", "awaiting_verification"].includes(cause.fix?.status);
   root.append(back(app), ...named(app, known, cause.title), row(severity(app, cause.severity), ["known", "gone"].includes(key) ? null : tag(app.t(`correct.cause.${cause.status}`), "info"), el("span", { class: "muted" }, app.t("correct.acts", { owner: app.t(`correct.owner.${cause.owner}`) })), waits(cause) ? state("off", app.t("correct.until", { day: day(cause.until) })) : null),
@@ -202,7 +206,7 @@ async function oneCause(root, app, id) {
 }
 
 const seeing = (app, finding) => to(app.t("correct.problem.open"), `/project/${app.project}/review/finding/${finding}`);
-const problem = (app, found, known) => el("div", { class: "card item" }, row(severity(app, found.severity), el("span", { class: "muted" }, app.t(`correct.finding.${found.status}`)), ["ai", "person"].includes(found.judged) ? judged.by(app, found.judged) : null, found.until ? el("span", { class: "muted" }, app.t("correct.until", { day: day(found.until) })) : null),
+const problem = (app, found, known) => el("div", { class: "card item" }, row(severity(app, found.severity), el("span", { class: "muted" }, app.t(`correct.finding.${found.status}`)), said_by(app, found), found.until ? el("span", { class: "muted" }, app.t("correct.until", { day: day(found.until) })) : null),
   many(app, found.places, (p) => [spot(p.place), p.text ? quote(p.text) : null, present(app, p.today)], 5), found.places.every((p) => !p.text) && found.actual ? said(app, known, found.actual) : null, seeing(app, found.id));
 
 const joining = (app, cause, findings, path, label) => { const [box, asked] = why(app); return decision(app, { fields: [asked], needs: [box], label: app.t(label), act: async () => { await run(app, "join", { cause, findings, reason: box.value }, "correct.doing.save"); after(app, path, "correct.done.join"); } }); };

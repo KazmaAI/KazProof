@@ -83,7 +83,7 @@ async function main(root, app) {
   draw();
   if (now.on && now.checked && now.left) {
     let prepared;
-    try { prepared = await app.ask("judge.text", { ...given, language: app.language }); } catch (problem) { if (problem.kind) throw problem; prepared = { problem: problem.message }; }
+    try { prepared = (await app.ask("judge.text", { ...given, language: app.language })).result; } catch (problem) { if (problem.kind) throw problem; prepared = { problem: problem.message }; }
     ways.replaceChildren(el("div", { class: "cards judge-ways" }, own(app, prepared), model(app, now, act)));
   }
   const show = async () => below.replaceChildren(...(await found(app, now, anew)).flat(Infinity).filter(Boolean), ...(now.on && now.checked ? [neither(app, act)] : []), el("p", { class: "judge-texts" }, to(t("judge.texts"), "/agents"), " ", el("span", { class: "muted" }, t("judge.texts.about"))));

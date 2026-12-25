@@ -9,7 +9,7 @@ const marked = (one) => (one.pieces?.length ? one.pieces.map((x) => (x.marked ? 
 export const place = (app) => `/project/${app.project}/judge`;
 
 // Rules only, an AI or a person. The word says it, and the color only helps.
-export const by = (app, who) => tag(app.t(`judge.by.${who}`), { rules: "decide", ai: "info", person: "good" }[who]);
+export const by = (app, who) => tag(app.t(`judge.by.${who}`), { rules: "low", ai: "info", person: "good" }[who]);
 export const grave = (app, severity) => (severity ? tag(app.t(`judge.severity.${severity}`), GRADES[severity]) : null);
 export const answer = (app, verdict) => state(WRONG.includes(verdict) ? "warn" : verdict === "insufficient" ? "off" : "ok", app.t(`judge.verdict.${verdict}`));
 // What a rule found is a possibility as long as nobody judged it. `usual` are the words for something that was judged.

@@ -117,11 +117,12 @@ function answer(app, seen, act) {
   return card(
     el("h2", { class: "results-standing" }, state(tone, app.t(`results.now.${key}`))),
     last ? mix(app, "results.last", { time: app.time(last.finished), day: day(last.moment) }) : null,
+    step === "judge" ? el("div", { class: "judge-next" }, el("p", { class: "judge-count" }, app.t("judge.found", { count: app.number(seen.judge.waiting.total) })), text(app.t("judge.next"))) : null,
     text(app.t(`results.now.${about}`)),
     last && !busy && !halted && (!whole || seen.files.waiting) ? open(app, seen) : null,
     busy ? null : pairs(app, seen.languages),
     seen.outdated.includes("statements") && !changed ? muted(app.t("results.outdated.statements")) : null,
-    step === "judge" ? [text(app.t("judge.found", { count: app.number(seen.judge.waiting.total) })), muted(app.t("judge.next"))] : muted(app.t(`results.step.${step}`)),
+    step === "judge" ? null : muted(app.t(`results.step.${step}`)),
     ends(go[step](), step === "judge" ? to(app.t("judge.next.self"), place.review(app)) : null, ["check", "wait", "add"].includes(step) ? null : button(app.t("results.check"), act.check)),
     seen.as_of.slice(0, 10) !== seen.seen_at.slice(0, 10) && !["wait", "add"].includes(step) ? dated(app, seen) : null);
 }

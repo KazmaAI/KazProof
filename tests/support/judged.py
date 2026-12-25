@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from kazproof.app.outcome import Outcome
 from kazproof.interfaces.window.actions import Action
 from kazproof.interfaces.window.server import Window
 
@@ -49,7 +50,7 @@ def groups(which: str) -> dict[str, Any]:
 def stand_in(window: Window, state: str, **more: Any) -> dict[str, Any]:
     """The page then sees this state. The returned object can be changed while the page is open."""
     told = status(state, **more)
-    said: dict[str, Any] = {"judge.status": lambda g: told, "judge.text": lambda g: {"text": f"# Judge what KazProof found\n\n({g['language']})"}, "judge.answers": lambda g: groups(g["which"]), "judge.agreed": lambda g: {}, "judge.preview": lambda g: {"text": '{\n "statement": "Return a book within 30 days."\n}'},
+    said: dict[str, Any] = {"judge.status": lambda g: told, "judge.text": lambda g: Outcome("agent prompt", {"text": f"# Judge what KazProof found\n\n({g['language']})"}), "judge.answers": lambda g: groups(g["which"]), "judge.agreed": lambda g: {}, "judge.preview": lambda g: {"text": '{\n "statement": "Return a book within 30 days."\n}'},
                             "judge.models": lambda g: {"models": told["models"], "place": "C:/Users/kim/permissions/1.toml", "lines": '[[assistance]]\nname = "helper"'}}
     for name, call in said.items():
         old = window.actions[name]
@@ -57,5 +58,5 @@ def stand_in(window: Window, state: str, **more: Any) -> dict[str, Any]:
     return told
 
 
-def _plain(value: Mapping[str, Any]) -> Mapping[str, Any]:
-    return dict(value)
+def _plain(value: Mapping[str, Any] | Outcome) -> Mapping[str, Any] | Outcome:
+    return value if isinstance(value, Outcome) else dict(value)

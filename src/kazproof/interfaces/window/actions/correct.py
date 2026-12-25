@@ -67,7 +67,7 @@ def _list(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     found, fixes = context.run("group", "list", PROJECT, "--all").result, _fixes(context)
     known = context.run("status", PROJECT).result  # What has to happen before something can stand here.
     first = {"checked": known["check"] is not None, "decided": "statements" in known["outdated"], "differences": known["waiting"]["kinds"].get("comparison", 0)}
-    return {"person": context.home.person, "first": first, "open": found["open"], "proposals": found["proposals"],
+    return {"person": context.home.person, "first": first, "judge": known["judge"]["on"], "open": found["open"], "proposals": found["proposals"],
             "causes": [{**c, "partial": _partial(context, c), "fix": _current([f for f in fixes if f["cause"] == c["id"]])} for c in found["causes"]]}
 
 

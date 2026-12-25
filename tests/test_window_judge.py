@@ -258,6 +258,9 @@ class PageTests(JudgedCase):
             self.page.click("#page .foot button.primary", say("next.go", language))
             self.page.wait("location.hash.endsWith('/judge')")
             self.assertIn(say("now.ready", language), self.settled())
+            text = self.ask("judge.text", project=self.project, language=language)["result"]["text"]
+            self.assertEqual(self.page.js("document.querySelector('.judge-text').value"), text)  # What the button copies is what the page shows.
+            self.assertIn(say("own.copy", language), self.page.text("#page"))
         self.assertEqual(self.page.errors, [])
 
     def test_the_page_counts_by_itself_while_an_agent_works(self):
@@ -317,7 +320,7 @@ class PageTests(JudgedCase):
                 self.assertIn(say("counts.ai", language, count=2), self.show("/reports", language, "reports"))
                 for rest, name in (("/documents/statements/", "statements"), ("/correct", "correct"), ("/settings", "settings")):
                     said = self.show(rest, language, name)
-                    if name == "statements":
+                    if name in ("statements", "correct"):
                         self.assertIn(say("by.ai", language), said)
                 self.show("/judge", language, "judge")
                 self.page.size(400)
