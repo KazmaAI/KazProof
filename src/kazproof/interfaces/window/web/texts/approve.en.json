@@ -236,6 +236,8 @@
  "approve.backup.name.hint": "KazProof makes this folder. It never writes into one that is there already.",
  "approve.backup.busy": "Writing the backup and reading it again…",
  "approve.backup.done": "The backup is written and complete",
+ "approve.backup.unlooked": "KazProof did not check where the backup lies",
+ "approve.backup.unlooked.about": "The permission file of this project cannot be read, and only this file says where your documents lie. So look yourself whether the backup lies among them. If it does, move its folder to another place, or the next check reads it as a document.",
  "approve.backup.next": "KazProof read every file in it once more after writing. Try once in a while whether you can restore it. “Restore a backup” does that in a separate folder.",
  "approve.backup.which": "Folder of the backup",
  "approve.backup.which.hint": "Whole path of the folder that KazProof made for the backup",

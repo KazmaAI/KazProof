@@ -167,7 +167,7 @@ def back_up(config: Path, target: Path, *, state_dir: Path | None = None, permis
     target = outside(project, target)
     with open_store(project, clock=clock) as store:
         report = backup(store, target, stopped=stopped)
-    return Outcome("workspace backup", report, [f"Saved {count(report['events'], 'event')} and {count(report['blobs'], 'content file')}.", *([unknown] if unknown else [])],
+    return Outcome("workspace backup", {**report, "unlooked": unknown}, [f"Saved {count(report['events'], 'event')} and {count(report['blobs'], 'content file')}.", *([unknown] if unknown else [])],
                    artifacts=[target.name])
 
 

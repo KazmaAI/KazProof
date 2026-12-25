@@ -328,7 +328,7 @@ function backup(root, app, about) {
   const name = input(`${about.project}-${date(new Date())}`, { dir: "ltr", spellcheck: false, maxlength: 120 });
   const make = primary(app.t("approve.backup.do"), act(app, box, async () => {
     const done = await run(app, "care.backup", { folder: folder.value(), name: name.value }, "approve.backup.busy");
-    box.replaceChildren(card(state("ok", app.t("approve.backup.done")), el("p", {}, code(done.folder)), contents(app, done.looked), text(app.t("approve.backup.next"))));
+    box.replaceChildren(card(state("ok", app.t("approve.backup.done")), el("p", {}, code(done.folder)), contents(app, done.looked), done.saved.unlooked ? [state("warn", app.t("approve.backup.unlooked")), text(app.t("approve.backup.unlooked.about"))] : null, text(app.t("approve.backup.next"))));
     make.remove();
   }));
   put(root, title(app.t("approve.backup")), text(app.t("approve.backup.lead")));
