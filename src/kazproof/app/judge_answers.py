@@ -325,7 +325,7 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
     severity = _text(row, "severity")
     answer.severity = next((s for s in r.SEVERITIES if s.casefold() == severity.casefold()), "")
     if wrong and not answer.severity:
-        raise Refusal(f"something is wrong, so severity expects one of {', '.join(r.SEVERITIES)}, not {told(severity)}")
+        raise Refusal(f"something is wrong, so severity expects one of {', '.join(r.SEVERITIES)}" + (f", not {told(severity)}" if severity else ""))
     if not wrong:
         answer.severity = ""
     deciding = maker.near.deciding

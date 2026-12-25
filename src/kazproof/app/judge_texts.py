@@ -72,6 +72,7 @@ FURTHER = 'If they do not decide a sentence, look into the files yourself before
 LONELY = "You get nothing but this message, so you cannot open other files. Quote only from it. Names such as [EMAIL-1] stand for texts that were taken out. Copy them as they are."
 REASONS = {"supported": "The quoted text shows it.", "no_claim": "It says nothing that a document could decide.", "insufficient": "The judge looked at it, and no text that it read decides it.",
            "same": "The judge compared both texts and found no difference that matters.", "pages": "Every sentence of both pages was judged, and nothing in them differs that matters.", "differ": "Follows from what the judge said about the sentences of both pages.",
+           "both": "The judge found the same mistake on both sides, so they say the same.",
            "again": "The judge told this difference with another one of the same passage."}
 QUESTIONS = {
     "statement": "Is this sentence right? What shows it?",

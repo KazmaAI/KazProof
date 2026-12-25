@@ -14,6 +14,7 @@ UNCLEAR = "Medium"  # how grave a mistake is, if nobody said it
 WORDS = ("page", "other", "rule", "code", "none")
 _NOT = re.compile(r"(?i)\b(?:not|nor|except|without)\s+(?:the\s+)?(?:page\s+|file\s+)?(?!only\b)\w+")
 _LETTERS = re.compile(r"(?<!\w)(?:[A-Z]{1,26}|P\d{1,4})(?!\w)")
+_HEADED = re.compile(r"(?:-+ ?)?(?:[Pp]age )?[\[(]?([A-Za-z]|[Pp]\d{1,4})[\])]?(?: ?[:=|.–—-] ?| )\(?(.+?)\)?")  # A: guide/returns.md
 _ALL = re.compile(r"(?i)\b(?:both|all|each|every)\b")
 _MEANT = (("other", r"\bother\b"), ("page", r"\bpages?\b"), ("rule", r"\b(?:rules?|policy)\b"), ("code", r"\b(?:code|settings?|program)\b"), ("none", r"\b(?:none|nobody|nothing|unknown|unclear)\b"))
 
@@ -26,6 +27,18 @@ def told(value: Any) -> str:
         said = "a deep list"
     said = " ".join(said[:READ].split()).encode("utf-8", "replace").decode("utf-8")
     return f"'{said if len(said) <= SHOWN else said[:SHOWN - 1] + '…'}'"
+
+
+def page(name: str, letters: Mapping[str, File]) -> File | None:
+    """A page by its letter, by SOURCE/PATH, or as `A: SOURCE/PATH`, if this page has this letter."""
+    name = " ".join(name.replace("\\", "/").split())
+    if (found := letters.get(name.upper())) is not None:
+        return found
+    if (found := next((f for f in letters.values() if "/".join(f) == name), None)) is not None:
+        return found
+    both = _HEADED.fullmatch(name)
+    file = letters.get(both[1].upper()) if both else None
+    return file if file is not None and both[2].removeprefix("./") in ("/".join(file), file[1]) else None
 
 
 def pages(value: Any, letters: Mapping[str, File]) -> tuple[frozenset[File], str, bool]:
