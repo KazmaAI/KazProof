@@ -848,17 +848,27 @@ class PageTests(ResultCase):
 
     def test_stop_in_the_middle_and_continue(self):
         page = self.page
-        self.slowly()
+        begun, asked = threading.Event(), threading.Event()
+
+        def hold(reason: str) -> None:
+            """The first step after which something is unfinished takes until the button was heard. Otherwise the click can come just between the comparing and the auditing, and then nothing was interrupted."""
+            if not begun.is_set() and self.begun():
+                begun.set()
+                asked.wait(60)
+        stores.LISTENERS.insert(0, hold)
+        self.addCleanup(stores.LISTENERS.remove, hold)
         self.visit()
         page.click("button.primary", "Check now")
         self.standing("is running")
         self.assertEqual(self.primaries(), ["Look again"])  # No second check beside the first.
         self.assertIn("This is the first check.", page.text(PAGE))
-        until = time.monotonic() + 60
-        while not (self.base / ".kazproof").exists() or not self.begun():
-            self.assertLess(time.monotonic(), until)
-            time.sleep(0.05)
+        self.assertTrue(begun.wait(60))
         page.click("#work button", "Stop")
+        until = time.monotonic() + 60
+        while not self.window.jobs.current.stop.is_set():
+            self.assertLess(time.monotonic(), until)
+            time.sleep(0.02)
+        asked.set()
         self.standing("stopped before its end", 60)
         self.assertIn("You stopped the check", page.text("main"))
         self.assertIn("No document was changed", page.text("main"))

@@ -51,7 +51,7 @@ def _status(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     basis, left = told["evaluated"] is not None, told["waiting"]
     refused = [x["reason"] for x in told["refused"]]
     return {"on": told["on"], "checked": basis, "judged": told["judged"], "left": left["total"], "kinds": {k: n for k, n in left.items() if k != "total"}, "changed": seen["again"], "refused": {"count": len(refused), "reasons": list(dict.fromkeys(refused))[:REASONS]},
-            "agents": seen["agents"], "last": seen["last"], "at": utc_text(system_clock()), "answers": seen["counts"], "outdated": seen["outdated"], "models": _models(context) if told["on"] and basis else []}
+            "agents": seen["agents"], "last": seen["last"], "since": seen["checked"], "at": utc_text(system_clock()), "answers": seen["counts"], "outdated": seen["outdated"], "models": _models(context) if told["on"] and basis else []}
 
 
 def _text(context: Context, given: Mapping[str, Any]) -> Outcome:

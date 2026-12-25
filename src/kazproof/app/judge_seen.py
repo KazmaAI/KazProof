@@ -18,7 +18,7 @@ from ..extract.text import squash
 from ..project import load_project
 from ..storage.store import Clock, Store, system_clock
 from . import judge_queue, upcoming
-from .auditing import evaluated, waiting
+from .auditing import CHECKS, evaluated, waiting
 from .outcome import Outcome, count
 from .tracing import title
 from .workspace import made, open_store
@@ -166,13 +166,13 @@ def belongs(row: Mapping[str, Any], which: str) -> bool:
 
 
 def groups(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One cause with all of its places, the gravest first, and then the one with the most places. The wrong sentence itself stands before a difference that only follows from it."""
+    """One cause with all of its places, the gravest first, and then the one with the most places. What a person has settled comes last. The wrong sentence itself stands before a difference that only follows from it."""
     rank = lambda x: r.SEVERITIES.index(x["severity"]) if x["severity"] in r.SEVERITIES else len(r.SEVERITIES)  # noqa: E731
     found: dict[Any, list[dict[str, Any]]] = {}
     for row in rows:
         found.setdefault((squash(row["cause"]).casefold(), row["verdict"] in WRONG) if row["cause"] else row["id"], []).append(row)
-    result = [{"cause": x[0]["cause"], "severity": x[0]["severity"], "places": len(x), "shown": x[:PLACES]} for x in (sorted(x, key=lambda y: (rank(y), y["change"] not in ("page", "rule", "code"), not y["id"].startswith("decision:"), y["place"], y["id"])) for x in found.values())]
-    return sorted(result, key=lambda x: (rank(x), -x["places"], x["shown"][0]["place"], x["shown"][0]["id"]))
+    result = [{"cause": x[0]["cause"], "severity": x[0]["severity"], "places": len(x), "settled": sum(y["person"] is not None for y in x), "shown": x[:PLACES]} for x in (sorted(x, key=lambda y: (y["person"] is not None, rank(y), y["change"] not in ("page", "rule", "code"), not y["id"].startswith("decision:"), y["place"], y["id"])) for x in found.values())]
+    return sorted(result, key=lambda x: (x["settled"] == x["places"], rank(x), -x["places"], x["shown"][0]["place"], x["shown"][0]["id"]))
 
 
 def agents(store: Store) -> list[dict[str, Any]]:
@@ -191,19 +191,19 @@ def answers(config: Path, *, which: str = "wrong", skip: int = 0, limit: int = S
     if not 0 <= limit <= MOST or skip < 0:
         raise InvalidInput(f"--limit expects a number from 0 to {MOST}")
     project = load_project(config, state_dir=state_dir)
-    empty: dict[str, Any] = {"on": project.judge, "which": which, "counts": dict.fromkeys(KINDS, 0), "causes": 0, "places": 0, "groups": [], "agents": [], "last": None, "again": 0, "outdated": False}
+    empty: dict[str, Any] = {"on": project.judge, "which": which, "counts": dict.fromkeys(KINDS, 0), "causes": 0, "settled": 0, "places": 0, "groups": [], "agents": [], "last": None, "checked": None, "again": 0, "outdated": False}
     if not made(project):
         return Outcome("judge answers", empty, ["Nothing was checked yet"])
     with open_store(project, clock=clock) as store:
         basis = evaluated(store)
         rows = Reader(store).rows() if project.judge and basis else []
-        known = agents(store)
+        known, check = agents(store), store.latest(*CHECKS)
         again = sum(bool(w.again) for w in judge_queue.queue(store)) if project.judge and basis else 0
         changed = basis is not None and bool(set(upcoming.stale(store, project, basis)) - {"statements"})
     chosen = groups(x for x in rows if belongs(x, which))
     shown = chosen[skip:skip + limit]
     counts = {k: sum(belongs(x, k) for x in rows) for k in KINDS}
-    result = empty | {"counts": counts, "causes": len(chosen), "places": sum(x["places"] for x in chosen), "groups": shown, "agents": known, "last": known[0]["last"] if known else None, "again": again, "outdated": changed}
+    result = empty | {"counts": counts, "causes": len(chosen), "settled": sum(x["settled"] == x["places"] for x in chosen), "places": sum(x["places"] for x in chosen), "groups": shown, "agents": known, "last": known[0]["last"] if known else None, "checked": check.finished_at if check else None, "again": again, "outdated": changed}
     lines = [", ".join(f"{n} {k}" for k, n in counts.items() if n) or "The judge answered nothing yet", *(y for x in shown for y in _lines(x))]
     left = len(chosen) - skip - len(shown)
     return Outcome("judge answers", result, [*lines, *([f"{left} more, go on with --skip {skip + len(shown)}"] if shown and left > 0 else [])], suppressed=max(0, left) if shown else 0)

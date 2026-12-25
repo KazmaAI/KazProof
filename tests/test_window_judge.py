@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -17,10 +18,12 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import judge_queue, judge_run
 from kazproof.app.auditing import assessor, evaluated
 from kazproof.app.workspace import open_store
+from kazproof.domain.wire import utc_text
 from kazproof.interfaces import cli
 from kazproof.interfaces.window import server
 from kazproof.interfaces.window.actions import PROJECT
 from kazproof.project import load_project
+from kazproof.storage.store import system_clock
 from support import judged
 from support.browser import CHROME, Browser
 from support.desk import EN, KEPT, DeskCase
@@ -320,6 +323,41 @@ class PageTests(JudgedCase):
         self.page.wait(f"document.querySelector('.judge-cause .tag')?.textContent === {json.dumps(say('by.person'))}")
         self.assertEqual(self.answers()[0]["person"]["by"], "Rana")
 
+    def test_agree_with_all_places_of_a_cause(self):
+        """Two places with one cause are one click. What is settled then stands behind what still waits."""
+        self.wrong()
+        self.wrong(KEPT, proof=[{"file": "product/settings.toml", "line": 2, "quote": "days = 14"}], severity="Medium")
+        self.wrong("Our shelves", severity="Low", cause="another cause")
+        self.assertEqual([(x["places"], x["settled"]) for x in self.ask("judge.answers", project=self.project, which="wrong")["groups"]], [(2, 0), (1, 0)])
+        self.show()
+        self.page.click(".judge-cause button", say("agree.all", count=2))
+        self.page.wait(f"document.querySelector('#page').innerText.includes({json.dumps(say('settled', done=1, whole=2))})")
+        found = self.ask("judge.answers", project=self.project, which="wrong")
+        self.assertEqual([(x["cause"], x["places"], x["settled"]) for x in found["groups"]], [("another cause", 1, 0), ("former loan period", 2, 2)])
+        self.assertEqual((found["causes"], found["settled"]), (2, 1))
+        self.assertEqual({x["person"]["by"] for x in found["groups"][1]["shown"]}, {"Rana"})
+        self.assertEqual(self.page.js("[...document.querySelectorAll('.judge-cause h3')].map(x => x.textContent)"), ["another cause", "former loan period"])
+        self.assertEqual(self.page.errors, [])
+
+    def test_agree_with_one_of_two(self):
+        self.wrong()
+        self.wrong(KEPT, proof=[{"file": "product/settings.toml", "line": 2, "quote": "days = 14"}], severity="Medium")
+        self.show()
+        self.page.click(".judge-cause button", say("agree.one"))
+        self.page.wait("document.querySelectorAll('.judge-cause .judge-decide button').length === 2")
+        self.assertEqual([(x["places"], x["settled"], x["shown"][0]["text"]) for x in self.ask("judge.answers", project=self.project, which="wrong")["groups"]], [(2, 1, KEPT)])
+
+    def test_after_a_new_check_nobody_is_said_to_judge(self):
+        self.wrong()
+        self.assertIn(say("now.working"), self.show())
+        self.write("help/en/new.md", "# New\n\nA card costs 5 euros.\n")
+        time.sleep(1.1)  # The times are told in whole seconds.
+        self.cli("watch", self.config, code=None)
+        for language in TEXTS:
+            said = self.show(language=language)
+            self.assertIn(say("now.more", language), said)
+            self.assertNotIn(say("now.working", language), said)
+
     def test_overrule_with_a_reason(self):
         for language in TEXTS:
             with self.subTest(language=language):
@@ -462,7 +500,7 @@ class StateTests(WindowCase):
         for language in TEXTS:
             for state in judged.STATES:
                 with self.subTest(state, language=language):
-                    key = {"two": "working", "refused": "working", "changed": "halted"}.get(state, state)
+                    key = {"two": "working", "refused": "working", "changed": "more"}.get(state, state)
                     said = self.show(state, language)
                     self.assertIn(say(f"now.{key}", language), said)
                     self.assertIn(say(f"now.{key}.about", language), said)
@@ -470,6 +508,24 @@ class StateTests(WindowCase):
                     self.page.size(400)
                     self.assertLessEqual(self.page.js("document.documentElement.scrollWidth"), 400)
                     self.page.size(1280)
+        self.assertEqual(self.page.errors, [])
+
+    def test_answers_stand_first_while_an_agent_works(self):
+        first = "(document.querySelector('.judge-ways').compareDocumentPosition(document.querySelector('.judge-cause')) & Node.DOCUMENT_POSITION_PRECEDING ? 'answers' : 'ways')"
+        for state, wanted in (("working", "answers"), ("halted", "ways"), ("changed", "ways")):
+            self.show(state)
+            self.assertEqual(self.page.js(first), wanted, state)
+        self.told.update(judged.status("working"), judged=400)  # Now an agent goes on, and the page notices it by itself.
+        self.page.wait(f"{first} === 'answers'")
+        self.assertEqual(self.page.errors, [])
+
+    def test_a_run_that_has_ended_does_not_work_any_more(self):
+        self.show("ready", models=[judged.ALLOWED])
+        self.told.update(judged.status("working", models=[judged.ALLOWED], at=utc_text(system_clock()), last=utc_text(system_clock()), since=None))
+        self.page.click(".judge-installed button.primary", say("installed.go", program="Claude Code"))
+        self.page.wait(f"document.querySelector('.judge-head')?.innerText.includes({json.dumps(say('now.halted'))})")
+        self.told.update(at="2099-01-01T10:00:00Z", last="2099-01-01T09:59:30Z")  # Another agent goes on after that.
+        self.page.wait(f"document.querySelector('.judge-head')?.innerText.includes({json.dumps(say('now.working'))})")
         self.assertEqual(self.page.errors, [])
 
     def test_the_programs_of_this_computer(self):

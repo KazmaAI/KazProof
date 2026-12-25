@@ -10,22 +10,28 @@ const review = (app) => `/project/${app.project}/review`, over = (app) => `/proj
 const listed = (app, which) => `${place(app)}/answers/${which}`;
 const silent = (now) => !now.last || (Date.parse(now.at) - Date.parse(now.last)) / 1000 > SILENT;
 
+// When a model that this window asked came to its end or was stopped. Its last answer is new then, and still nobody works.
+const ended = new Map();
+const status = async (app) => ({ ...await app.ask("judge.status", { project: app.project }), ended: ended.get(app.project) });
+
 // What stands now, in one word. The page and its tests know no other states.
 export function standing(now) {
   if (!now.on) return "off";
   if (!now.checked) return "never";
   if (!now.left) return now.judged ? "done" : "nothing";
-  return !now.judged ? "ready" : silent(now) ? "halted" : "working";
+  if (!now.judged) return "ready";
+  if (now.since && now.last && Date.parse(now.last) < Date.parse(now.since)) return "more"; // Nobody has answered since the last check.
+  return silent(now) || now.ended && Date.parse(now.last) <= Date.parse(now.ended) ? "halted" : "working";
 }
 
 // The head of the page. It is drawn again while an agent works, and nothing below it moves.
 function head_(app, now, act) {
-  const t = app.t, key = standing(now), tone = { never: "off", off: "off", working: "busy", halted: "warn", done: "ok", nothing: "ok" }[key];
+  const t = app.t, key = standing(now), tone = { never: "off", off: "off", working: "busy", halted: "warn", more: "warn", done: "ok", nothing: "ok" }[key];
   const whole = now.judged + now.left, bar = el("progress", { max: whole, value: now.judged, "aria-label": t("judge.progress", { done: app.number(now.judged), whole: app.number(whole) }) });
   const now_ = now.agents.filter((x) => x.last && (Date.parse(now.at) - Date.parse(x.last)) / 1000 <= SILENT);
   return [el("h2", { class: "judge-now" }, key === "ready" ? t("judge.now.ready") : state(tone, t(`judge.now.${key}`))),
     ["ready"].includes(key) ? el("p", { class: "judge-count" }, t("judge.found", { count: app.number(now.left) })) : null,
-    ["working", "halted", "done"].includes(key) ? [bar, el("p", { class: "judge-count" }, t("judge.progress", { done: app.number(now.judged), whole: app.number(whole) }), now.last ? el("span", { class: "muted" }, " · ", app.t("judge.last", { time: "" }), app.time(now.last, "ago")) : null)] : null,
+    ["working", "halted", "more", "done"].includes(key) ? [bar, el("p", { class: "judge-count" }, t("judge.progress", { done: app.number(now.judged), whole: app.number(whole) }), now.last ? el("span", { class: "muted" }, " · ", app.t("judge.last", { time: "" }), app.time(now.last, "ago")) : null)] : null,
     text(t(`judge.now.${key}.about`)),
     now.agents.length ? el("p", { class: "muted" }, t("judge.agents"), ": ", now.agents.map((x, n) => [n ? " · " : "", el("bdi", {}, x.name || t("judge.unnamed")), " ", app.number(x.answers)])) : null,
     now_.length > 1 && now.left ? muted(t("judge.agents.two")) : null,
@@ -99,27 +105,30 @@ function cause(app, group, done) {
   const t = app.t, [first, ...rest] = group.shown, short = (x) => el("li", {}, row(at(app, x), open(app, x)), quote(x.text, x.language ? { lang: x.language } : {}));
   return el("article", { class: "card judge-cause" }, headed(app, first), group.cause ? el("h3", {}, el("bdi", {}, group.cause)) : null, group.places > 1 ? el("p", { class: "muted" }, t("judge.places", { count: app.number(group.places) })) : null, sides(app, first), told(app, first),
     rest.length ? details(t("judge.places.more", { count: app.number(group.places - 1) }), el("ul", { class: "rows" }, rest.map(short)), group.places > group.shown.length ? muted(t("judge.places.rest", { count: app.number(group.places - group.shown.length) })) : null) : null,
-    first.person ? row(open(app, first)) : deciding(app, first, done, open(app, first)));
+    first.person ? row(open(app, first)) : deciding(app, first, done, open(app, first), rest.filter((x) => x.agree && !x.person)));
 }
 async function found(app, now, done) {
   const t = app.t;
   if (!now.on || !now.judged) return [];
   const wrong = (await app.ask("judge.answers", { project: app.project, which: "wrong", limit: FEW })), count = now.answers;
   const lines = (name, some) => (some.some((x) => count[x]) ? [head(t(`judge.${name}`)), el("ul", { class: "rows judge-calm" }, some.filter((x) => count[x]).map((x) => el("li", {}, row(el("span", {}, `${t(`judge.which.${x}`)}: ${app.number(count[x])}`), el("span", { class: "gap" }), to(t("judge.show"), listed(app, x), { "aria-label": `${t("judge.show")}: ${t(`judge.which.${x}`)}` })))))] : null);
-  return [head(t("judge.answers")), wrong.groups.length ? [el("h3", {}, t("judge.which.wrong"), " · ", t("judge.causes", { causes: app.number(wrong.causes), places: app.number(wrong.places) })), muted(t("judge.which.wrong.about")), wrong.groups.map((x) => cause(app, x, done)), wrong.causes > wrong.groups.length ? row(to(t("judge.answers.all", { count: app.number(wrong.causes) }), listed(app, "wrong"))) : null] : text(t("judge.answers.none")),
+  return [head(t("judge.answers")), wrong.groups.length ? [el("h3", {}, t("judge.which.wrong"), " · ", t("judge.causes", { causes: app.number(wrong.causes), places: app.number(wrong.places) })), muted(t("judge.which.wrong.about")), wrong.settled ? el("p", {}, t("judge.settled", { done: app.number(wrong.settled), whole: app.number(wrong.causes) })) : null, wrong.groups.map((x) => cause(app, x, done)), wrong.causes > wrong.groups.length ? row(to(t("judge.answers.all", { count: app.number(wrong.causes) }), listed(app, "wrong"))) : null] : text(t("judge.answers.none")),
     lines("more", MORE), lines("calm", CALM), muted(t("judge.answers.scope"))];
 }
 
 async function main(root, app) {
   const t = app.t, given = { project: app.project };
-  let now = await app.ask("judge.status", given), turn = 0, looking = null;
-  const top = el("section", { class: "card judge-head" }), extra = el("div"), ways = el("div"), below = el("div");
+  let now = await status(app), turn = 0, looking = null;
+  const top = el("section", { class: "card judge-head" }), extra = el("div"), ways = el("div"), below = el("div"), rest = el("div");
   const again = () => app.go(place(app));
   const turned = (on) => app.attempt(() => flip(app, on, () => { if (root.isConnected) again(); }));
   const act = { on: turned(true), off: turned(false), model: (x) => app.attempt(() => run(app, x)),
     forbid: (x) => app.attempt(async () => { await app.start("judge.forbid", { project: app.project, program: x.program }, { title: t("judge.saving"), quiet: true }); app.say(t("judge.installed.forbidden", { program: x.title })); if (root.isConnected) again(); }) };
   const draw = () => { top.replaceChildren(...head_(app, now, act).flat(Infinity).filter(Boolean)); extra.replaceChildren(...notes(app, now).filter(Boolean)); };
-  root.append(title(t("judge.title")), text(t("judge.lead")), top, extra, ways, below);
+  root.append(title(t("judge.title")), text(t("judge.lead")), top, extra, ways, below, rest);
+  // While an agent works, there is nothing to choose, so its answers stand first. Only they are moved, and whoever uses the choice stays in it.
+  const order = () => (standing(now) === "working" ? ways.before(below) : ways.after(below));
+  order();
   draw();
   if (now.on && now.checked && now.left) {
     let prepared;
@@ -128,8 +137,9 @@ async function main(root, app) {
     ways.replaceChildren(el("div", { class: "cards judge-ways" }, here.node, own(app, prepared), usable(now).length ? model(app, now, act) : null));
     looking = here.begin();
   }
-  const show = async () => below.replaceChildren(...(await found(app, now, anew)).flat(Infinity).filter(Boolean), ...(now.on && now.checked ? [neither(app, act)] : []), el("p", { class: "judge-texts" }, to(t("judge.texts"), "/agents"), " ", el("span", { class: "muted" }, t("judge.texts.about"))));
-  const anew = async () => { now = await app.ask("judge.status", given); draw(); await show(); }; // A person decided, so the numbers are others.
+  const show = async () => below.replaceChildren(...(await found(app, now, anew)).flat(Infinity).filter(Boolean));
+  rest.append(...(now.on && now.checked ? [neither(app, act)] : []), el("p", { class: "judge-texts" }, to(t("judge.texts"), "/agents"), " ", el("span", { class: "muted" }, t("judge.texts.about"))));
+  const anew = async () => { now = await status(app); draw(); await show(); }; // A person decided, so the numbers are others.
   await Promise.all([show(), looking]);
   // Counts by itself. Answers that a person reads below stay where they are, and one line offers the new ones.
   async function count() {
@@ -137,10 +147,10 @@ async function main(root, app) {
     const began = Date.now();
     if (!document.hidden) try {
       const before = now;
-      now = await app.ask("judge.status", given);
+      now = await status(app);
       if (!root.isConnected) return;
       if (standing(now) !== standing(before) && !now.left) { again(); return; } // Everything was judged, so the page becomes the one with the answers.
-      if (now.judged !== before.judged || standing(now) !== standing(before) || now.refused.count !== before.refused.count) { draw(); if (!below.contains(document.activeElement) && !below.querySelector("details[open]")) await show(); }
+      if (now.judged !== before.judged || standing(now) !== standing(before) || now.refused.count !== before.refused.count) { if (standing(now) !== standing(before)) order(); draw(); if (!below.contains(document.activeElement) && !below.querySelector("details[open]")) await show(); }
     } catch (problem) { console.warn(problem); if (!problem.kind) extra.replaceChildren(muted(t("judge.unread"))); }
     later(began);
   }
@@ -161,7 +171,7 @@ async function answers(root, app, which) {
 
 // The model that KazProof asks itself ---------------------------------------------------------------------------------------
 async function run(app, one) {
-  const t = app.t;
+  const t = app.t, project = app.project;
   try {
     const done = await app.start("judge.run", { project: app.project, model: one.name }, { title: t("judge.model.running") }), told = done.outcome.result, used = told.usage;
     const spent = !used ? "" : used.currency ? t("judge.model.used", { calls: app.number(used.calls), cost: `${used.cost} ${used.currency}` }) : t("judge.model.used.free", { calls: app.number(used.calls) });
@@ -169,7 +179,7 @@ async function run(app, one) {
   } catch (problem) {
     if (problem.kind === "gone" || problem.kind === "earlier") throw problem;
     app.say(problem.code === 130 ? t("judge.model.stopped") : `${t("judge.model.unfinished")} ${app.parts.sentence(problem.message)}`, "warn");
-  }
+  } finally { ended.set(project, new Date().toISOString()); }
   app.go(place(app));
 }
 async function terms(root, app) {

@@ -25,14 +25,14 @@ STATES: dict[str, dict[str, Any]] = {
     "two": {"judged": 20, "left": 370, "last": AGENT["last"], "agents": [AGENT, {"name": "Codex", "answers": 8, "last": "2099-01-01T09:58:00Z"}]},
     "halted": {"judged": 12, "left": 378, "last": EARLIER, "agents": [{**AGENT, "last": EARLIER}]},
     "refused": {"judged": 12, "left": 378, "last": AGENT["last"], "agents": [AGENT], "refused": {"count": 2, "reasons": ["the quoted words do not stand at help/en/loans.md:5"]}},
-    "changed": {"judged": 380, "left": 10, "last": EARLIER, "agents": [{**AGENT, "answers": 390, "last": EARLIER}], "changed": 10},
+    "changed": {"judged": 380, "left": 10, "last": EARLIER, "since": "2099-01-01T09:30:00Z", "agents": [{**AGENT, "answers": 390, "last": EARLIER}], "changed": 10},
     "done": {"judged": 390, "left": 0, "last": EARLIER, "agents": [{**AGENT, "answers": 390, "last": EARLIER}]},
     "nothing": {"left": 0},
 }
 
 
 def status(name: str, **more: Any) -> dict[str, Any]:
-    told = {"on": True, "checked": True, "outdated": False, "judged": 0, "left": 390, "changed": 0, "refused": {"count": 0, "reasons": []}, "last": None, "at": NOW, "agents": [], "models": [], "answers": {}} | STATES[name]
+    told = {"on": True, "checked": True, "outdated": False, "judged": 0, "left": 390, "changed": 0, "refused": {"count": 0, "reasons": []}, "last": None, "since": "2099-01-01T08:00:00Z", "at": NOW, "agents": [], "models": [], "answers": {}} | STATES[name]
     if told["judged"]:
         told["answers"] = {"wrong": 9, "true": 210, "unrelated": 40, "noclaim": 12, "nothing": 30, "partial": 4, "disagree": 18, "overruled": 2}
     return told | more
@@ -48,15 +48,16 @@ def answer(**more: Any) -> dict[str, Any]:
 def groups(which: str) -> dict[str, Any]:
     if which != "wrong":
         one = answer(verdict={"true": "supported", "unrelated": "unrelated", "noclaim": "no_claim", "nothing": "insufficient"}.get(which, "supported"), severity="", change="none", cause="", person={"by": "Rana", "verdict": "supported", "reason": "Two editions"} if which == "overruled" else None, looked=["help/en", "policy"] if which == "nothing" else [])
-        return {"which": which, "causes": 1, "places": 1, "groups": [{"cause": "", "severity": "", "places": 1, "shown": [one]}]}
+        return {"which": which, "causes": 1, "settled": 0, "places": 1, "groups": [{"cause": "", "severity": "", "places": 1, "settled": 0, "shown": [one]}]}
     arabic = answer(id="decision:2", piece="decision/2", place="help/ar/loans.md:3", file="help/ar/loans.md", line=3, language="ar", text="أعد الكتاب خلال 30 يومًا.", pieces=[], verdict="different", severity="Medium", correct="help/ar/loans.md", cause="", reason="The Arabic page names another number.", rules={"says": "supported", "why": "", "by": "rules"})
-    return {"which": which, "causes": 2, "places": 9, "groups": [{"cause": answer()["cause"], "severity": "High", "places": 8, "shown": [answer(), answer(id="decision:3", piece="decision/3", place="help/en/faq.md:9", line=9)]}, {"cause": "", "severity": "Medium", "places": 1, "shown": [arabic]}]}
+    return {"which": which, "causes": 3, "settled": 1, "places": 10, "groups": [{"cause": answer()["cause"], "severity": "High", "places": 8, "settled": 0, "shown": [answer(), answer(id="decision:3", piece="decision/3", place="help/en/faq.md:9", line=9)]}, {"cause": "", "severity": "Medium", "places": 1, "settled": 0, "shown": [arabic]}, {"cause": "wrong fee", "severity": "Critical", "places": 1, "settled": 1, "shown": [answer(id="decision:4", piece="decision/4", severity="Critical", cause="wrong fee", person={"by": "Rana", "verdict": "", "reason": "I agree with the AI."}, agree="")]}]}
 
 
 def stand_in(window: Window, state: str, programs: Mapping[str, Any] = PROGRAMS, **more: Any) -> dict[str, Any]:
     """The page then sees this state. The returned object can be changed while the page is open."""
     told = status(state, **more)
     said: dict[str, Any] = {"judge.status": lambda g: told, "judge.text": lambda g: Outcome("agent prompt", {"text": f"# Judge what KazProof found\n\n({g['language']})"}), "judge.answers": lambda g: groups(g["which"]), "judge.agreed": lambda g: {}, "judge.programs": lambda g: programs, "judge.first": lambda g: {"text": f"{g['program']} {g['model']}"}, "judge.preview": lambda g: {"text": '{\n "statement": "Return a book within 30 days."\n}'},
+                            "judge.run": lambda g: Outcome("judge run", {"stored": 12, "stopped": "the limit of requests is reached", "left": {"total": told["left"]}, "usage": None, "kept_back": []}),
                             "judge.models": lambda g: {"models": told["models"], "place": "C:/Users/kim/permissions/1.toml", "lines": '[[assistance]]\nname = "helper"'}}
     for name, call in said.items():
         old = window.actions[name]

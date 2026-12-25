@@ -63,17 +63,20 @@ function others(one) {
   if (one.id.startsWith("comparison:")) return [WRONG.includes(one.verdict) ? "dismiss" : "accept"];
   return VERDICTS.filter((x) => x !== one.verdict && !(x === "conflict" && one.id.startsWith("finding:")));
 }
-// One click to agree, and one to overrule. Whoever overrules says what is right and why.
-export function deciding(app, one, done, more = null) {
+// One click to agree, and one to overrule. Whoever overrules says what is right and why. `others_` are more places with the same cause, to which one click can agree as well.
+export function deciding(app, one, done, more = null, others_ = []) {
   const t = app.t, told = el("div", { role: "alert" });
-  const save = async (name, given) => {
+  const save = async (name, given, all = [one]) => {
     told.replaceChildren();
-    try { await app.start(name, { project: app.project, id: given.how === "confirm" ? one.piece : one.id, seen: one.seen, ...given }, { title: t("judge.saving"), quiet: true }); }
-    catch (problem) { console.warn(problem); if (problem.kind) throw problem; told.replaceChildren(state("error", t("judge.unsaved")), app.parts.program(problem.message)); return; }
+    let saved = 0;
+    try { for (const x of all) { await app.start(name, { project: app.project, id: (given.how ?? x.agree) === "confirm" ? x.piece : x.id, seen: x.seen, how: x.agree, ...given }, { title: t("judge.saving"), quiet: true }); saved++; } }
+    catch (problem) { console.warn(problem); if (problem.kind) throw problem; told.replaceChildren(state("error", saved ? t("judge.unsaved.some", { done: app.number(saved), whole: app.number(all.length) }) : t("judge.unsaved")), app.parts.program(problem.message)); return; }
     app.say(t("judge.agreed"));
     await done?.();
   };
-  const agree = one.agree ? button(t("judge.agree"), app.attempt(async () => { if (await named(app)) await save("judge.agree", { how: one.agree }); }), { title: t("judge.agree.about") }) : null, ways = others(one);
+  const ways = others(one), whole = [one, ...others_];
+  const agreeing = (words, all) => button(words, app.attempt(async () => { if (await named(app)) await save("judge.agree", {}, all); }), { title: t("judge.agree.about") });
+  const agree = one.agree ? [others_.length ? agreeing(t("judge.agree.all", { count: app.number(whole.length) }), whole) : null, agreeing(t(others_.length ? "judge.agree.one" : "judge.agree"), [one])] : null;
   const other = button(t("judge.overrule"), app.attempt(async () => {
     if (!await named(app)) return;
     const given = await prompt(t("judge.overrule.ask"), [t("judge.overrule.about")], [{ name: "how", label: t("judge.overrule.answer"), needed: true, choices: ways.map((x) => [x, t(`judge.how.${x}`)]) }, { name: "reason", label: t("judge.overrule.reason"), hint: t("judge.overrule.reason.about"), needed: true, area: true }], t("judge.overrule.do"), t("judge.cancel"));
