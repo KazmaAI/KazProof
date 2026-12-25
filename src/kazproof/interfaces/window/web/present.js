@@ -9,5 +9,5 @@ export function standing(app, now, given = {}) {
   if (!now || now.became === "stands") return null;
   return el("div", { class: "k-today" }, text(about(app, now)), now.text ? quote(now.text.replaceAll("\uFFFC", "[…]"), given) : null);
 }
-// The same for a list, where the sentence of today only needs one line.
+// Other documents that have the old sentence, for example the same page under a new name.
 export const also = (app, places) => (places?.length ? el("p", { class: "muted" }, app.t("earlier.also"), " ", places.map((x, n) => [n ? " · " : "", spot(x)])) : null);

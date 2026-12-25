@@ -45,8 +45,8 @@ class BecameTests(OldCase):
         part = self.earlier("--skip", "2", "--limit", "2")
         self.assertEqual(([x["number"] for x in part["findings"]], part["total"], part["left"]), (["F-3", "F-4"], 6, 2))
         self.assertEqual(self.earlier("--audit", "october")["total"], 6)
-        self.cli("review", "earlier", self.config, "--audit", "winter", code=2)
-        self.assertIn("only of october", self.stderr)
+        self.assertEqual(self.earlier("--audit", "winter")["total"], 0)
+        self.assertIn("No earlier audit here is called winter, only october", self.cli("review", "earlier", self.config, "--audit", "winter", code=None))
 
     def test_the_console_says_that_it_judges_nothing(self):
         told = self.cli("review", "earlier", self.config, code=None)

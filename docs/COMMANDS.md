@@ -1535,7 +1535,7 @@ kazproof import CONFIG ARCHIVE [--state-dir PATH] [--json] [--map NAME=SOURCE…
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
 | `ARCHIVE` | Directory or ZIP file, opened read-only | required |
-| `--map` | Which source holds the documents, the evidence or a citation prefix of the earlier audit, repeatable. Help/=guide says it for all paths that begin with Help/, which the source does not have in front. guide/old/ names a folder in the source | none |
+| `--map` | Which source holds the documents, the evidence or a citation prefix of the earlier audit, repeatable. Use Help/=guide for all paths that begin with Help/, if the source holds them without it, and Help/=guide/old/ if they lie in a folder of the source | none |
 | `--name` | Namespace for a flat ledger that does not name itself | `ledger` |
 | `--dry-run` | Check and reconcile without writing | off |
 | `--keep-local` | Skip records that were reviewed here since the last import | off |

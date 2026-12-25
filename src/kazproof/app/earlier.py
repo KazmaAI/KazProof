@@ -62,8 +62,6 @@ def listing(config: Path, *, audit: str | None = None, became: Iterable[str] = (
         basis = evaluated(store)
         changed = upcoming.outdated(store, project, basis) if basis else []
     audits = Counter(x["audit"] for x in every)
-    if audit is not None and audit not in audits:
-        raise InvalidInput(f"no finding of an earlier audit called {audit} is known here" + (f", only of {', '.join(audits)}" if audits else ""))
     unmapped = sum(any(p["today"]["unmapped"] for p in x["places"]) for x in every)
     fitting = [x for x in every if audit in (None, x["audit"]) and all(w in _words(x) for w in words)]
     counts = Counter(x["became"] for x in fitting)
@@ -72,6 +70,8 @@ def listing(config: Path, *, audit: str | None = None, became: Iterable[str] = (
     left = max(0, len(rows) - skip - len(shown))
     result = {"findings": shown, "total": len(rows), "skip": skip, "left": left, "counts": {k: counts[k] for k in present.BECAME if counts[k]}, "audits": dict(audits), "unmapped": unmapped, "evaluated": basis["moment"] if basis else None}
     lines = [count(len(rows), "finding") + " of an earlier audit", *(f"  {x}" for x in table((WORDS[k], n) for k, n in result["counts"].items()))] if every else ["No earlier audit was imported into this project"]
+    if audit is not None and audit not in audits and audits:
+        lines.append(f"No earlier audit here is called {audit}, only {', '.join(audits)}")
     for row in shown:
         lines += ["", f"{row['number']}  {row['severity']}  {row['status']}  {TOLD[row['became']]}", f"  {row['title'][:160]}"]
         for place in row["places"][:upcoming.PLACES]:
