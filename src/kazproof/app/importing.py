@@ -18,6 +18,7 @@ from ..evidence.assess import decision_id
 from ..project import Project, load_project
 from ..sources import audit as a
 from ..sources.archive import Archive
+from ..sources.local import settled
 from ..storage.blobs import write_atomic
 from ..storage.store import Clock, Store, system_clock
 from . import fitting
@@ -461,7 +462,8 @@ def run_import(config: Path, source: Path, *, mapping: Mapping[str, str] | None 
                keep_local: bool = False, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     mapping = dict(mapping or {})
-    if source.is_file() and source.suffix.casefold() in TABLES:
+    settled(source)
+    if source.suffix.casefold() in TABLES and source.is_file():
         raise InvalidInput(NOTHING)
     with Archive(source) as archive, open_store(project, readonly=dry_run, clock=clock) as store:
         if archive.has("export.json"):
