@@ -143,7 +143,7 @@ class Export:
         known = item.type in VALUES["type"] or item.type.partition("/")[0] in ("translation", "publication")
         title = item.title if any(t.startswith(item.title) for t in texts) else told(item.title, True) or texts[0][:300]
         remarks, ids = "remarks" in self.show, "ids" in self.show
-        return only(item, "status severity questions since", id=self.number(item.id), title=title, detail=told(item.detail), impact=told(item.impact, item.impact not in RULED), fix=told(item.fix, True), reason=told(item.reason, item.person),
+        return only(item, "status severity questions since judged", id=self.number(item.id), title=title, detail=told(item.detail), impact=told(item.impact, item.impact not in RULED), fix=told(item.fix, True), reason=told(item.reason, item.person),
                     type=item.type if known or remarks and self.words.covers(item.rests_on) else "imported", owner=item.owner if "owners" in self.show else "unassigned", person=item.person and remarks,
                     cause=self.number(item.cause) if item.cause else None, answers=tuple(map(self.number, item.answers)), places=tuple(map(self.number, item.places)), rests_on=self.rests(item.rests_on),
                     differences=tuple(self.difference(d, places[d.place]) for d in item.differences), history=self.steps(item.history, item.rests_on), supersedes=item.supersedes if ids else None,
@@ -179,7 +179,7 @@ class Export:
         places = {p.id: p for p in rows.places}
         shared = Shared(audience=self.rule.audience, hidden=tuple(x for x in DETAILS if x not in self.show))
         return verify(counted(only(
-            rows, "engine release moment complete waiting selection left_out", project=self.rule.title, baseline=self.state(rows.baseline), since=self.state(rows.since), findings=tuple(self.finding(f, places) for f in rows.findings),
+            rows, "engine release moment complete waiting judge selection left_out", project=self.rule.title, baseline=self.state(rows.baseline), since=self.state(rows.since), findings=tuple(self.finding(f, places) for f in rows.findings),
             places=tuple(self.place(p, places) for p in rows.places), answers=tuple(map(self.answer, rows.answers)), proofs=tuple(map(self.proof, rows.proofs)), open=tuple(map(self.open, rows.open)), causes=tuple(map(self.cause, rows.causes)),
             sources=tuple(map(self.source, rows.sources)), shared=shared, shown_to=(), name="", totals=())))  # The names of groups inside are nothing for others, and `title` of the permission names the project.
 

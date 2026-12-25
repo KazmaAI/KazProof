@@ -26,6 +26,7 @@ SHOWN, MOST = 10, 50
 AROUND = 3  # lines before and after a sentence
 PASSAGES, CLOSEST, ALONE = 8, 3, 5  # of one item, the closest places beside those that rules chose, and if they chose none
 LONGEST = 1500  # characters of one passage
+TOLD = {"contradiction": "said to be wrong by rules", "pair": "two texts that differ", "open": "not decided", "unlinked": "without evidence", "agreement": "said to be right by rules"}
 SAYS = {**dict.fromkeys(("conflict", "outdated"), "contradiction"), **dict.fromkeys(comparing.AGREES, "agreement")}  # what rules think of two statements
 PAIRS = {"disagreement": "pair", "missing": "missing", "extra": "missing", "order": "missing", "basis": "figure", "stale": "figure"}  # the question about a comparison without a document that governs
 
@@ -139,6 +140,24 @@ def page_of(item: r.Occurrence) -> tuple[str, str]:
 def counted(found: Iterable[Wait]) -> dict[str, int]:
     kinds = Counter(w.kind for w in found)
     return {"total": sum(kinds.values()), **{k: kinds[k] for k in KINDS}}
+
+
+def counts_line(left: Mapping[str, int]) -> str:
+    return ", ".join(f"{left[k]} {TOLD[k]}" for k in KINDS if left[k])
+
+
+def told(store: Store, project: Project) -> dict[str, Any]:
+    """For everybody who asks how a check stands: whether the judge is on, and what waits for it."""
+    return {"on": project.judge, "waiting": counted(queue(store) if project.judge else ())}
+
+
+def next_lines(state: Mapping[str, Any]) -> list[str]:
+    """What comes after a check."""
+    left = state["waiting"]["total"]
+    if not state["on"] or not left:
+        return []
+    return [f"The judge is next: {left} {'question waits' if left == 1 else 'questions wait'} for an AI agent. Until then the results are only what rules found",
+            "  Paste the text of kazproof agent prompt work into your agent, or let a permitted model answer with kazproof judge run"]
 
 
 def package(store: Store, found: list[Wait], kind: str | None, limit: int) -> tuple[list[Wait], int]:

@@ -11,6 +11,7 @@ from ..domain import records as r
 from ..domain.errors import Cancelled, InvalidInput
 from ..domain.wire import digest, plain, utc_text
 from ..evidence.assess import ENGINE, Assessment, Assessor, decision_id
+from ..evidence import judged
 from ..evidence.comparisons import method
 from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs, unclassified
 from ..evidence.view import View
@@ -250,7 +251,7 @@ def unfound(store: Store, today: present.Today | None = None) -> set[str]:
 
 def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collection[str] | None = None) -> dict[str, Any]:
     """Totals of the current state, computed from the records alone. A frozen state has no runs, so its `basis` is given. `lost` is what `unfound` says, if somebody asked it already."""
-    judged = basis or evaluated(store) or {}
+    known = basis or evaluated(store) or {}
     verdicts: Counter[str] = Counter()
     rests: Counter[str] = Counter()
     whole: dict[str, Counter[str]] = {name: Counter() for name in WHOLE}
@@ -264,7 +265,7 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collect
         current.append(decision)
         verdicts[decision.verdict] += 1
         rests[decision.basis] += 1
-    needless = exemption(store, judged.get("moment"))
+    needless = exemption(store, known.get("moment"))
     beside = comparing.beside(store)
     places: Counter[str] = Counter()
     linked: Counter[str] = Counter()
@@ -285,12 +286,14 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collect
     undecided = sum(d.method == "unjudged" for d in current)
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
+    on = bool(known.get("judge", basis is None))  # A state that was frozen before there was a judge has none.
+    doubted = sum(judged.doubted(f, [store.get(d) for d in f.decisions], on) for f in found)
     shown = surface.recorded(store)
     return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(rests), "occurrences": sort(places), "unfound": len(unfound(store) if lost is None else lost), "unlinked": linked["unlinked"], "agreeing": linked["agrees"], "differing": linked["differs"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
             "undecided": undecided, "unclassified": len(unclassified(store, decided)), "duties": duties,
             "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown),
-            **{name: len(store.ids("coverage", method=extracting.METHOD_COVERAGE, status=status)) for name, status in (("unread_pages", "inaccessible"), ("partial_pages", "partial"))}, "waiting_pages": sum(1 for _ in unopened(store, judged.get("pairs", ())))}
+            **{name: len(store.ids("coverage", method=extracting.METHOD_COVERAGE, status=status)) for name, status in (("unread_pages", "inaccessible"), ("partial_pages", "partial"))}, "waiting_pages": sum(1 for _ in unopened(store, known.get("pairs", ()))), "judge": on, "unjudged": rests["verified"] - undecided if on else 0, "doubted": doubted}
 
 
 def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]:
@@ -363,8 +366,8 @@ READING = {"unread_pages": "that could not be read", "partial_pages": "read in p
 def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
     carried = state["basis"].get("imported", 0)
-    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + ([f"{carried} of these said by the earlier audit only"] if carried else []) + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else []) + ([f"{state['agreeing']} agreeing with a document that decides"] if state["agreeing"] else [])
-    return ", ".join([*parts, f"{count(state['review'] + state['undecided'], 'statement')} waiting for a person", count(open_findings(state), "open finding") + (f" ({_owners(state)})" if open_findings(state) else ""),
+    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + ([f"{n} of these judged by AI"] if (n := state["basis"].get("judged", 0)) else []) + ([f"{state['unjudged']} of these found by rules, not judged yet"] if state.get("unjudged") else []) + ([f"{carried} of these said by the earlier audit only"] if carried else []) + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else []) + ([f"{state['agreeing']} agreeing with a document that decides"] if state["agreeing"] else [])
+    return ", ".join([*parts, f"{count(state['review'] + state['undecided'], 'statement')} waiting for a person", count(open_findings(state), "open finding") + (f" ({_owners(state)})" if open_findings(state) else "") + (f", {state['doubted']} of them not judged yet" if state.get("doubted") else ""),
                       *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
                       *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else []),
                       *([f"{count(state[k], 'page')} {told}" for k, told in READING.items() if state[k]])])
@@ -393,6 +396,7 @@ def reevaluate(store: Store, project: Project, moment: str, *, actor: str) -> tu
 
 def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state_dir: Path | None = None, actor: str = "operator",
           clock: Clock = system_clock, permissions: Path | None = None) -> Outcome:
+    from . import judge_queue  # It asks for what is defined here.
     project = load_project(config, state_dir=state_dir, permissions=permissions)
     moment = moment_of(project, as_of, clock)
     with open_store(project, readonly=False, clock=clock) as store:
@@ -402,10 +406,11 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         state, never = standing(store), never_read(store, [s.id for s in project.sources])
         silent = extracting.unread(store, read, extracting.extracted(store))
         views = {s.id: view for s in project.sources if (view := current_view(store, r.named_id("source", s.id))) is not None}
+        judge = judge_queue.told(store, project)
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + silent + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = reach(state, completeness(reports)) == "partial"
     opened, carried = open_findings(state), state["basis"].get("imported", 0)
-    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *([("said by the earlier audit only", carried)] if carried else []), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]), *([("agree, not confirmed", state["agreeing"])] if state["agreeing"] else []),
+    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *([("judged by AI", n)] if (n := state["basis"].get("judged", 0)) else []), *([("found by rules, not judged yet", state["unjudged"])] if state["unjudged"] else []), *([("said by the earlier audit only", carried)] if carried else []), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" + (f", {state['doubted']} of them found by rules and not judged yet" if state["doubted"] else "") if opened else 0), ("not linked", state["unlinked"]), *([("agree, not confirmed", state["agreeing"])] if state["agreeing"] else []),
                                                ("statements waiting for a person", state["review"] + state["undecided"]),
                                                *([("points to review in documents", f"{sum(state['comparisons'].values())}  ({', '.join(f'{k} {n}' for k, n in state['comparisons'].items())})")] if state["comparisons"] else []),
                                                *([("statements that were not found again", state["unfound"])] if state["unfound"] else []),
@@ -427,7 +432,8 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         lines.append(f"The pages in {' and '.join(apart)} are not compared with the same pages in {project.languages[0]}. kazproof settings pairs shows which ones belong together")
     if partial:
         lines.append("Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim." if examined(state) else "Incomplete.")
-    return dated(Outcome("audit", {"moment": moment, "state": state, "never_read": never, "gaps": gaps}, lines, "findings" if opened else "ok",
+    lines += judge_queue.next_lines(judge)
+    return dated(Outcome("audit", {"moment": moment, "state": state, "never_read": never, "gaps": gaps, "judge": judge}, lines, "findings" if opened else "ok",
                          completeness="partial" if partial else "complete", run=run,
                          revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=gaps), reports)
 
@@ -463,6 +469,12 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
                 if item.decision is None:
                     continue
                 lines.append(f"  {item.question}: {item.decision.verdict}{'' if item.state == 'fresh' else f' ({item.state})'}  {item.decision.reason}")
+                if item.decision.basis == judged.BASIS:
+                    said = judged.before(store, item.decision)
+                    lines.append(f"    judged by AI, {item.decision.actor}, {item.decision.decided_at[:10]}" + (f". Before that {'rules' if said['by'] == judged.RULES else 'the earlier audit'} said {said['says']}" if said["says"] else ""))
+                    lines += [f"      proof  {x[:300]}" for x in item.decision.citations]
+                elif item.decision.basis == "verified" and project.judge and item.decision.method != "unjudged":
+                    lines.append("    found by rules, not judged yet")
                 if item.decision.basis == "imported":
                     lines.append(f"    from the earlier audit{f', {item.decision.decided_at[:10]}' if item.decision.decided_at else ''}, not judged again here")
                 lines += [f"    changed: {x}" for x in item.reasons]

@@ -9,7 +9,7 @@ from dataclasses import replace
 
 from ..domain import records as r
 from ..storage.store import Store
-from .links import JUDGED, PAIRED
+from .links import JUDGED, PAIRED, decisions
 
 ROLE = "judge"
 METHOD = BASIS = JUDGED  # of a decision, and the method of evidence that a judge named
@@ -23,6 +23,37 @@ SILENT = "judge_off"  # in `extra` of a decision that a rule made because the ju
 
 def who(decision: r.Decision) -> str:
     return WHO[decision.basis]
+
+
+def by(item: r.Finding, answers: Iterable[r.Decision]) -> str:
+    """Who said last that this is wrong. Of several places the least sure one counts."""
+    if MARKED in (item.extra or {}):
+        return AI
+    found = {who(a) for a in answers if a.basis != BASIS or "members" not in (item.extra or {})} or {RULES}
+    if item.status in ("triaged", "proposed", "applied") and found <= {RULES, PERSON}:
+        return PERSON  # Somebody confirmed it, or wrote a correction.
+    return next(x for x in (RULES, EARLIER, AI, PERSON) if x in found)
+
+
+def doubted(item: r.Finding, answers: Iterable[r.Decision], on: bool) -> bool:
+    """Whether only rules found it, and the judge that has the last word has not looked."""
+    return on and item.status not in r.CLOSED and by(item, answers) == RULES
+
+
+def verdicts(store: Store) -> int:
+    """How many answers an AI gave that count now, also those about single differences of two pages and about two documents."""
+    whole = [d for d in decisions(store) if d.basis == BASIS]
+    told = {c for d in whole for c in (d.extra or {}).get("comparisons", ())}
+    return sum("differences" not in (d.extra or {}) for d in whole) + sum(MARKED in (f.extra or {}) for f in store.heads("finding")) + sum(c.role == ROLE and c.id not in told for c in store.heads("comparison"))
+
+
+def before(store: Store, decision: r.Decision) -> dict[str, str]:
+    """What rules or an earlier audit had said until the judge answered. The words are read from the history, so they are hidden with what they rest on."""
+    said = (decision.extra or {}).get("rules") or {}
+    for old in reversed(store.history(decision.id)):
+        if old.rev < decision.rev and old.basis in ("verified", "imported"):
+            return {"says": old.verdict if old.method != "unjudged" else "undecided", "why": old.reason, "by": who(old)}
+    return {"says": said.get("says", ""), "why": "", "by": said.get("by", RULES)}
 
 
 def last(store: Store, head: r.Decision | None) -> r.Decision | None:

@@ -161,7 +161,7 @@ class Answer(Structure):
     place: Text
     question: Question
     verdict: Verdict
-    basis: Literal["verified", "imported", "reviewed"]
+    basis: Literal["verified", "imported", "reviewed", "judged"]
     method: Text
     actor: str
     decided_at: Time | None
@@ -216,6 +216,7 @@ class Finding(Structure):
     history: tuple[Step, ...] = ()
     audit: Text | None = None  # the earlier audit that `origin` is a number of
     earlier: tuple[Earlier, ...] = ()  # one for each place of such a finding
+    judged: Literal["rules", "ai", "person", "earlier"] = "rules"  # who said last that this is wrong
 
     @property
     def became(self) -> str | None:
@@ -356,6 +357,7 @@ class Report(Structure):
     shown_to: tuple[Text, ...] = ()  # the people or groups whose rights decided what was evaluated, or nobody in particular
     name: str = ""  # what people read in place of `project`, if that ID says nothing to them
     waiting: bool = False  # whether there are documents that nobody has read yet, although every question has an answer
+    judge: bool = False  # whether an AI judges here what the rules find. Then nothing that only a rule said is a fact
 
     @property
     def title(self) -> str:
@@ -365,6 +367,14 @@ class Report(Structure):
     def whole(self) -> bool:
         """Whether anybody may call the audit complete. `complete` alone speaks of the questions that were asked."""
         return self.complete and not self.waiting
+
+    def doubted(self, item: Finding) -> bool:
+        """Whether only rules found it, and the judge that has the last word has not looked."""
+        return self.judge and item.judged == "rules" and item.outstanding
+
+    @property
+    def unjudged(self) -> int:
+        return sum(map(self.doubted, self.findings))
 
     def total(self, table: str, by: str) -> Tally:
         return next(t for t in self.totals if (t.table, t.by) == (table, by))
@@ -453,7 +463,7 @@ def _groups(report: Report) -> Iterator[tuple[str, list[Any], Mapping[str, Calla
     """Each table with its rows and the properties that they are counted by."""
     places = {p.id: p for p in report.places}
     found = {"status": lambda f: f.status, "severity": lambda f: f.severity, "owner": lambda f: f.owner, "type": lambda f: f.type, "cause": lambda f: f.cause or NONE,
-             "question": lambda f: ", ".join(f.questions)}
+             "question": lambda f: ", ".join(f.questions), "judged": lambda f: f.judged}
     yield "findings", list(report.findings), found
     yield "outstanding", [f for f in report.findings if f.outstanding], found
     yield "affected", list(affected(report)), {"severity": lambda x: x[0].severity, "owner": lambda x: x[0].owner, "cause": lambda x: x[0].cause or NONE, **_by_place(lambda x: x[1])}
@@ -522,7 +532,7 @@ def verify(report: Report) -> Report:
 
 
 def to_wire(report: Report) -> dict[str, Any]:
-    return {"format": FORMAT, "schema": SCHEMA, **{k: v for k, v in plain(report).items() if v or k not in ("shown_to", "name")}}
+    return {"format": FORMAT, "schema": SCHEMA, **{k: v for k, v in plain(report).items() if v or k not in ("shown_to", "name", "judge")}}
 
 
 def from_wire(data: Any) -> Report:

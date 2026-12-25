@@ -12,6 +12,7 @@ from ..domain.errors import Conflict, InvalidInput
 from ..domain.people import person, same_person
 from ..domain.wire import is_time, plain, utc_text
 from ..evidence.assess import Assessment, Assessor, decision_id
+from ..evidence import judged
 from ..evidence.links import DERIVED, PAIRED, decisions, linked, unclassified
 from ..evidence.resolve import Resolution, resolve
 from ..evidence.stated import Glossary, read_page
@@ -65,7 +66,7 @@ def waiting_rows(store: Store, worker: Callable[[], Assessor]) -> list[dict[str,
     seen = {(x["occurrence"], x["question"]) for x in rows}
     current = decisions(store)
     for decision in current:  # Never decided, because no rule applies to prose.
-        if decision.method != "unjudged" and (decision.verdict != "insufficient" or decision.method == "review"):
+        if decision.method != "unjudged" and (decision.verdict != "insufficient" or decision.method in judged.SPOKEN):
             continue
         occurrence = store.get(r.split_ref(decision.occurrence)[0])
         unsure = occurrence.method in PAIRED and decision.verdict == "insufficient"  # A version or page that no rule could compare completely.

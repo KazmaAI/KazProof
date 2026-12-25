@@ -18,19 +18,14 @@ from ..storage.store import Clock, Store, system_clock
 from . import judge_answers, judge_queue, judge_texts, settings, upcoming
 from .auditing import assessor, evaluate, evaluated
 from .following import last_evaluation
-from .judge_queue import KINDS, MOST, SHOWN
+from .judge_queue import KINDS, MOST, SHOWN, counts_line
 from .outcome import Outcome, count, quoted
 from .workspace import made, open_store
 
 LARGEST = 4_000_000  # bytes of one file with answers
 AGENT = "agent"  # the name if an agent says none
 OFF = "the judge is off in this project, so rules and people decide. kazproof judge on switches it on"
-TOLD = {"contradiction": "said to be wrong", "pair": "two texts that differ", "open": "not decided", "unlinked": "without evidence", "agreement": "said to be right"}
 FOUND = "Found by rules, not judged yet"
-
-
-def counts_line(left: Mapping[str, int]) -> str:
-    return ", ".join(f"{left[k]} {TOLD[k]}" for k in KINDS if left[k])
 
 
 # The next package -------------------------------------------------------------------------------------------------
@@ -207,7 +202,7 @@ def _row(store: Store, item: r.Decision) -> dict[str, Any]:
     from .tracing import title
     place = r.split_ref(item.occurrence)[0]
     before = next((x for x in reversed(store.history(item.id)) if x.basis == judged.BASIS), None)
-    return {"id": item.id, "occurrence": place, "place": title(store, place), "text": store.get(store.get(place).claim).text, "verdict": item.verdict, "by": item.actor, "reason": item.reason, "judge": {"verdict": before.verdict, "agent": before.actor, "reason": before.reason} if before else None, "rules": plain((item.extra or {}).get("rules"))}
+    return {"id": item.id, "occurrence": place, "place": title(store, place), "text": store.get(store.get(place).claim).text, "verdict": item.verdict, "by": item.actor, "reason": item.reason, "judge": {"verdict": before.verdict, "agent": before.actor, "reason": before.reason} if before else None, "rules": judged.before(store, item) if item.basis == judged.BASIS else judged.before(store, before) if before else None}
 
 
 def status(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:

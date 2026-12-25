@@ -12,6 +12,7 @@ from typing import Any, TypeVar
 from ..domain import records as r
 from ..domain.errors import Incomplete, InvalidInput, NotPermitted
 from ..domain.wire import digest, digest_bytes, plain, utc_text
+from ..evidence import judged
 from ..evidence.links import PAIRED, WITHDRAWN, linked, replaced
 from ..evidence.stated import NEEDS_EVIDENCE
 from ..evidence.view import View
@@ -398,4 +399,4 @@ def _statement(store: Store, today: present.Today, names: Mapping[str, str], occ
             "context": list(claim.context), "scope": plain(claim.scope), "predicate": plain(claim.predicate), "modality": claim.modality,
             "polarity": claim.polarity, "quantifier": claim.quantifier, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions),
             "parent": claim.parent, "order": claim.order, "status": occurrence.status, "state": occurrence.state, "method": occurrence.method,
-            "evidence": len(linked(store, claim.id)), "answers": answers, "open": open_, **today.beside(occurrence)}
+            "evidence": len(judged.here(linked(store, claim.id), occurrence.id)), "answers": answers, "open": open_, **today.beside(occurrence)}

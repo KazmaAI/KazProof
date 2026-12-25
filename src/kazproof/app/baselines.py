@@ -9,6 +9,7 @@ from typing import Any
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotFound
 from ..domain.wire import plain, utc_text
+from ..evidence import judged
 from ..evidence.assess import ENGINE, Assessor
 from ..evidence.links import decisions as current_decisions
 from ..evidence.links import proofs
@@ -137,7 +138,7 @@ def blockers(store: Store, basis: dict[str, Any], now: str, accepted: Iterable[r
 def describe(store: Store, item: r.Baseline) -> dict[str, Any]:
     rows = {**plain(item), "ref": item.ref, "standing": rank(store, item, utc_text(store.clock()))}
     if store.from_before(f"{item.id}@1"):  # They would tell how much rests on documents that may not be read any more.
-        return {**{k: v for k, v in rows.items() if k not in ("open_findings", "unknowns", "left_open")}, "withheld": True}
+        return {**{k: v for k, v in rows.items() if k not in ("open_findings", "unknowns", "left_open", "judged")}, "withheld": True}
     return rows
 
 
@@ -147,6 +148,7 @@ def told(store: Store, item: r.Baseline) -> str:
         return ""
     standing = rank(store, item, utc_text(store.clock()))
     ends = f", {'ended' if standing == 'expired' else 'until'} {item.expires_at}" if item.expires_at else ""
+    ends += f", with {count(item.judged, 'verdict')} of the AI judge in it" if item.judged else ""
     taken = f", taken back by {item.revoked_by} on {item.revoked_at[:10]}: {item.reason}" if item.revoked_at else ""
     return f"{item.label}, {standing}, approved by {item.approved_by} on {item.created_at[:10]}{ends}{taken}"
 
@@ -169,7 +171,8 @@ def keep(store: Store, project: Project, moment: str, *, reason: str = "", actor
                         snapshots=tuple(sorted(i for i in basis["snapshots"].values() if i)), policy=basis["policy"],
                         created_at=utc_text(store.clock()), parent=parent.id if parent else None, reason=reason,
                         open_findings=sum(n for k, n in state["findings"].items() if k not in r.CLOSED), frozen_by=actor,
-                        unknowns=state["verdicts"].get("insufficient", 0) + state["verdicts"].get("partial", 0) + state["unlinked"] + state["agreeing"])
+                        unknowns=state["verdicts"].get("insufficient", 0) + state["verdicts"].get("partial", 0) + state["unlinked"] + state["agreeing"],
+                        judged=judged.verdicts(store))
     with store.change("baseline", actor=actor, reason=reason or "Froze the audit state") as change:
         return change.save(record), basis, True
 
@@ -182,7 +185,7 @@ def freeze(config: Path, *, as_of: str | None = None, reason: str = "", state_di
         found, basis, created = keep(store, project, moment, reason=reason, actor=actor)
         open_items = blockers(store, basis, utc_text(store.clock()))
         members, shown = baseline.counts(store, baseline.open_manifest(store, found.manifest)), describe(store, found)
-    lines = [f"{'Froze' if created else 'Unchanged,'} {found.id}", *table([("label", found.label), ("manifest", found.manifest), *members.items()]),
+    lines = [f"{'Froze' if created else 'Unchanged,'} {found.id}", *table([("label", found.label), ("manifest", found.manifest), *members.items(), *([("judged by AI", found.judged)] if found.judged else [])]),
              f"{count(len(open_items), 'reason')} {'prevents' if len(open_items) == 1 else 'prevent'} a clean label. Run kazproof baseline verify to see them." if open_items else "Nothing prevents a clean label."]
     return Outcome("baseline freeze", {"baseline": shown, "created": created, "members": members, "blockers": open_items}, lines)
 
@@ -198,7 +201,7 @@ def replay(store: Store, frozen: baseline.Frozen) -> list[str]:
         worker = Assessor(past, (), rules, frozen.basis["moment"], older=lambda ident: view_of(past, past.get(ident)),
                           current=lambda source: view_of(past, past.get(names[source])) if names.get(source) else None,
                           looked={k: v for k, v in names.items() if v}, max_age=frozen.basis.get("max_age_days"),
-                          pairs=[spec_from(x) for x in frozen.basis.get("pairs", ())])
+                          pairs=[spec_from(x) for x in frozen.basis.get("pairs", ())], judge=frozen.basis.get("judge", True))
         for occurrence in past.heads("occurrence"):
             for item in worker.assess(occurrence.id):
                 if item.decision is None or past.withheld and past.find(item.decision.id) is None:
@@ -244,7 +247,7 @@ def listing(config: Path, *, state_dir: Path | None = None, clock: Clock = syste
         items = [store.get(ident) for ident in store.recorded("baseline")]
         lines = []
         for b in items:
-            figures = "numbers are not shown, because some documents may not be read any more" if store.from_before(f"{b.id}@1") else f"{b.open_findings} open  {b.unknowns} unknown" + (f"  {len(b.exceptions)} accepted" if b.exceptions else "")
+            figures = "numbers are not shown, because some documents may not be read any more" if store.from_before(f"{b.id}@1") else f"{b.open_findings} open  {b.unknowns} unknown" + (f"  {len(b.exceptions)} accepted" if b.exceptions else "") + (f"  {b.judged} judged by AI" if b.judged else "")
             lines.append(f"{b.created_at}  {b.label:11} {b.id}  {figures}")
             lines += [f"  {told(store, b)}"] if b.label != AUDIT else []
         rows = [describe(store, b) for b in items]
