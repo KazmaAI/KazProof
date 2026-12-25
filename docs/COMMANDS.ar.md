@@ -1706,7 +1706,7 @@ kazproof change comment FOLDER --comments FILE --author NAME --head COMMIT [--js
 
 ## kazproof import
 
-يأخذ تدقيقًا سابقًا أو ملف تصدير على مراحل، ويقارن مجاميعه، ثم يجعله ساريًا
+يستورد تدقيقًا سابقًا أو ملف تصدير على مراحل، ويقارن مجاميعه، ثم يجعله ساريًا
 
 ```sh
 kazproof import CONFIG ARCHIVE [--state-dir PATH] [--json] [--permissions FILE] [--map NAME=SOURCE…] [--name NAME] [--dry-run] [--keep-local] [--actor NAME]
@@ -1862,7 +1862,7 @@ kazproof agent prompt work [PROJECT] [--json] [--task VALUE] [--documents PATH�
 | القيمة أو الخيار | المعنى | الافتراضي |
 | --- | --- | --- |
 | `PROJECT` | ملف المشروع. لفحص جديد اتركه، واذكر المجلدات مع `--documents` | لا شيء |
-| `--task` | `first`: فحص أول. `explain`: ما وجده آخر فحص وما ينتظر إنسانًا. `earlier`: أخذ تدقيق سابق، تجربةً أولًا. القيم المسموح بها: `first`، `explain`، `earlier`، `judge` | `first` |
+| `--task` | `first`: فحص أول. `explain`: ما وجده آخر فحص وما ينتظر إنسانًا. `earlier`: استيراد تدقيق سابق، مع تجربة أولًا. القيم المسموح بها: `first`، `explain`، `earlier`، `judge` | `first` |
 | `--documents` | مجلد فيه مستندات تُفحص، ويمكن تكراره. اكتب `ar=PATH` إذا كان كل ما فيه بهذه اللغة ولا يدل اسمه على ذلك | لا شيء |
 | `--decided-by` | مجلد فيه مستندات مرجعية، ويمكن تكراره | لا شيء |
 | `--language` | لغة المستندات مثل `en` أو `ar`، واللغة الرئيسية أولًا، ويمكن تكراره | لا شيء |
@@ -1887,7 +1887,7 @@ kazproof access CONFIG [NAME…] [--state-dir PATH] [--json] [--clear]
 
 ## kazproof runs
 
-يعرض الأعمال التي استغرقت وقتًا، مثل عمليات الفحص وأخذ التدقيقات، مع بدايتها ونهايتها. ولتغييرات مفردة استخدم `kazproof history`
+يعرض الأعمال التي استغرقت وقتًا، مثل عمليات الفحص والاستيراد، مع بدايتها ونهايتها. ولتغييرات مفردة استخدم `kazproof history`
 
 ```sh
 kazproof runs CONFIG [ID] [--state-dir PATH] [--json] [--limit N] [--before ID]
@@ -1902,7 +1902,7 @@ kazproof runs CONFIG [ID] [--state-dir PATH] [--json] [--limit N] [--before ID]
 
 ## kazproof history
 
-يعرض كل تغيير محفوظ مع الشخص والوقت والسبب، والأحدث أولًا. ولعمليات فحص كاملة وأخذ التدقيقات استخدم `kazproof runs`
+يعرض كل تغيير محفوظ مع الشخص والوقت والسبب، والأحدث أولًا. ولعمليات فحص كاملة وعمليات الاستيراد استخدم `kazproof runs`
 
 ```sh
 kazproof history CONFIG [NUMBER] [--state-dir PATH] [--json] [--limit N] [--before NUMBER]

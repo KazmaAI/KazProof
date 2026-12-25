@@ -213,8 +213,13 @@ def guides(release: Path, about: dict) -> str:
     return f"{len(held)} files, {links} links lead to a place in them"
 
 
+def anchor(heading: str) -> str:
+    """The name that GitHub gives to a heading. Arabic vowel signs belong to it."""
+    return re.sub(r"[^\w\- \u064b-\u0652\u0670]", "", re.sub(r"[`*]", "", heading).lower()).replace(" ", "-")
+
+
 def anchors(page: str) -> set[str]:
-    return {re.sub(r"[^\w\- ]", "", re.sub(r"[`*]", "", h).lower()).replace(" ", "-") for h in re.findall(r"^#+ (.+)$", re.sub(r"^```.*?^```", "", page, flags=re.M | re.S), re.M)}
+    return {anchor(h) for h in re.findall(r"^#+ (.+)$", re.sub(r"^```.*?^```", "", page, flags=re.M | re.S), re.M)}
 
 
 def people() -> set[str]:

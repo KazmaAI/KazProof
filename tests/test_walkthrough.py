@@ -1,4 +1,4 @@
-"""Run the walkthrough pages. After a deliberate change of the output, `python tests/test_walkthrough.py --write` updates them."""
+"""Run the walkthrough pages. After a deliberate change of the output, `python tests/test_walkthrough.py --write` updates them in both languages."""
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -184,6 +184,15 @@ def rewrite(path: Path) -> None:
         os.chdir(here)
         case.doCleanups()
     path.write_text("".join(parts) + page[end:], encoding="utf-8", newline="\n")
+    carry(path, path.with_name(path.name.replace(".md", ".ar.md")))
+
+
+def carry(english: Path, arabic: Path) -> None:
+    """The Arabic page shows the same blocks. If their number differs, a person has to look, and `test_guide_pairs.py` says so."""
+    page, blocks = arabic.read_text(encoding="utf-8"), [m[0] for m in BLOCK.finditer(english.read_text(encoding="utf-8"))]
+    if len(BLOCK.findall(page)) == len(blocks):
+        left = iter(blocks)
+        arabic.write_text(BLOCK.sub(lambda _: next(left), page), encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

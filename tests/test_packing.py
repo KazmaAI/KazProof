@@ -198,10 +198,15 @@ class PlayTests(unittest.TestCase):
 
 class IndexTests(unittest.TestCase):
     def test_every_guide_is_listed(self):
-        page = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+        """In the list of its own language."""
+        pages = {name: (ROOT / "docs" / name).read_text(encoding="utf-8") for name in ("README.md", "README.ar.md")}
         for path in (ROOT / "docs").glob("*.md"):
-            if path.name not in (*release.FOR_BUILDERS, "README.md"):
-                self.assertIn(f"]({path.name})", page)
+            if path.name not in (*release.FOR_BUILDERS, *pages):
+                self.assertIn(f"]({path.name})", pages["README.ar.md" if path.name.endswith(".ar.md") else "README.md"])
+
+    def test_the_name_of_a_heading(self):
+        for heading, name in (("2. Save it, and bring it back", "2-save-it-and-bring-it-back"), ("The `[gate]` table", "the-gate-table"), ("قراءة الصفحات ببرنامجٍ، ثم ضوئيًا", "قراءة-الصفحات-ببرنامجٍ-ثم-ضوئيًا")):
+            self.assertEqual(release.anchors(f"# {heading}\n\n```sh\n# no heading\n```\n"), {name})
 
     def test_the_first_guide_can_be_played(self):
         """Only the release tool plays the block that copies the sample, so nothing else may stand in such a block."""
