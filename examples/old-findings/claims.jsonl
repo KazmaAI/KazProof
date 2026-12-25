@@ -1,0 +1,5 @@
+{"id": "C-1", "doc": "training/first-week.md", "lang": "en", "line": 5, "claim": "Answer support requests within 3 days.", "verdict": "FALSE", "evidence": ["policy/support.md:8"]}
+{"id": "C-2", "doc": "help/ar/returns.md", "lang": "ar", "claim": "تُدفع المبالغ المستردة خلال 10 أيام.", "verdict": "FALSE", "evidence_files": ["policy/returns-2026.md"]}
+{"id": "C-3", "doc": "help/support.md", "lang": "en", "claim": "Phone | Monday to Friday | 9 to 17", "verdict": "FALSE", "evidence_files": ["policy/support.md"]}
+{"id": "C-4", "doc": "help/returns.md", "lang": "en", "claim": "82% of customers keep their first order.", "verdict": "UNVERIFIED"}
+{"id": "C-5", "doc": "help/returns.md", "lang": "en", "line": 7, "claim": "You cannot return opened software.", "verdict": "TRUE", "evidence": ["policy/returns-2026.md:12"]}

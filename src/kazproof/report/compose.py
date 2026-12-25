@@ -466,7 +466,7 @@ class Composer:
         said = (self.named("became", now.became),)
         if not now.text:
             return said
-        where = self.words("in a longer one" if now.became == "unread" else "most similar" if now.near else "at its line", line=now.line or "–")
+        where = self.words("in a longer one" if now.became == "unread" else "their correction" if now.corrected else "most similar" if now.near else "same value" if now.valued else "at its line", line=now.line or "–")
         return (*said, ". ", *where, ": ", Quote(shorten(now.text, size), place.language))
 
     def earlier(self) -> list[Block]:

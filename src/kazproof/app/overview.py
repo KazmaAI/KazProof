@@ -22,7 +22,7 @@ from .outcome import Outcome, table
 from .workspace import made, open_store
 
 RUNS = 5
-TROUBLE = ("refused", "partly", "unknown")  # states of a file that somebody has to know about
+TROUBLE = ("refused", "partly", "unknown", *listing.UNSEEN)  # states of a file that somebody has to know about
 STEPS = {
     "add": "put documents into the folders of the project, there is none yet", "check": "check now, with kazproof audit", "continue": "go on where the check was stopped, with kazproof resume", "wait": "a check is under way, wait until it has ended",
     "judge": "let the AI judge look at what the rules found. kazproof agent prompt work prints the text for your agent, and kazproof judge run asks a permitted model",
@@ -96,7 +96,7 @@ def _next(result: Mapping[str, Any]) -> str:
         return "review" if result["waiting"]["decide"] else "correct"
     if result["outdated"]:  # Somebody decided something, and only the next check tells what follows from it.
         return "check"
-    return "documents" if result["unread"] or files.get("waiting") or result["never_read"] or any(x["gaps"] for x in result["sources"]) else "report"
+    return "documents" if any(files.get(k) for k in TROUBLE if k not in listing.UNSEEN) or files.get("waiting") or result["never_read"] or any(x["gaps"] for x in result["sources"]) else "report"
 
 
 def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
@@ -176,7 +176,7 @@ def _lines(result: Mapping[str, Any]) -> list[str]:
         lines.append(f"{row['source']}  {row['role']}  {counts_line(row['files']) or ('no file' if row['captured'] or now else 'not captured yet')}")
         lines += [f"  {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in row["gaps"]]
     lines += comparing.aside_lines(result["aside"])
-    lines += [f"  {x['source']}/{x['path']}  {TOLD[x['state']]}" + (f", {x['why'][0]['detail'] or x['why'][0]['reason']}" if x["why"] else "") for x in result["listed"]]
+    lines += [f"  {x['source']}/{x['path']}  {TOLD[x['state']]}" + (f", {listing.LEADS.get(x['why'][0]['reason'], '')} {x['why'][0]['detail'] or x['why'][0]['reason']}".replace(",  ", ", ") if x["why"] else "") + (f". {said}" if (said := listing.unheard(x)) else "") for x in result["listed"]]
     if result["unread"] > len(result["listed"]):
         lines.append(f"  {result['unread'] - len(result['listed'])} more, see kazproof documents {' '.join(f'--state {x}' for x in TROUBLE)}")
     if check and result["reach"] != "complete":

@@ -1,6 +1,6 @@
 // The findings of an earlier audit by their old numbers, with what became of each. The program compares the words, and nobody judges anything here.
 import { el, empty, input, muted, paged, primary, quote, row, select, spot, state, tag, text, title, to } from "../parts.js";
-import { also, became, standing } from "../present.js";
+import { also, became, decides, standing } from "../present.js";
 
 const KINDS = ["stands", "unread", "changed", "gone"], SIZE = 25;
 const GRADES = { Critical: "critical", High: "high", Medium: "medium", Low: "low" };
@@ -41,7 +41,7 @@ async function show(root, app, rest) {
 
 // One old finding. Its number and its title come from the earlier audit, so they are only text.
 function line(app, x) {
-  const t = app.t, place = (p) => el("div", { class: "earlier-place" }, el("p", {}, spot(p.place), x.places.length > 1 ? [" ", became(app, p.became)] : null), el("p", { class: "muted" }, t("earlier.read")), quote(p.said, { lang: p.language }), standing(app, p.today, { lang: p.language }), also(app, p.also));
+  const t = app.t, place = (p) => el("div", { class: "earlier-place" }, el("p", {}, spot(p.place), x.places.length > 1 ? [" ", became(app, p.became)] : null), el("p", { class: "muted" }, t("earlier.read")), quote(p.said, { lang: p.language }), standing(app, p.today, { lang: p.language }), decides(app, p.decides), also(app, p.also));
   return el("div", { class: "earlier-line" }, row(el("strong", { class: "earlier-number" }, el("bdi", {}, x.number)), became(app, x.became), tag(t(`review.severity.${x.severity}`), GRADES[x.severity]), tag(t(`review.status.${x.status}`), x.state === "waiting" ? "decide" : "good")),
     el("h2", {}, el("a", { class: "link", href: `#/project/${app.project}/review/finding/${x.id}` }, el("bdi", {}, x.title))), x.found ? el("p", {}, el("span", { class: "muted" }, t("earlier.said")), " ", el("bdi", {}, x.found)) : null, x.places.slice(0, 5).map(place), x.places.length > 5 ? muted(t("earlier.more", { count: app.number(x.places.length - 5) })) : null);
 }

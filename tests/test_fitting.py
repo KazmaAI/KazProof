@@ -54,6 +54,32 @@ class PreviewTests(FitCase):
                 self.assertEqual(self.fit(*self.maps(found))["proposal"], None)
         self.assertEqual(self.result("workspace", "check", self.config)["records"].get("finding", 0), 0)  # It only looked.
 
+    def test_sources_that_were_taken_are_not_proposed_again(self):
+        """A mapping that finds nothing more is no better one, also if it needs a key less."""
+        claims, findings = rows("Docs/", "Rules/")
+        self.archive = write(self.base / "folders", claims, findings, name="folders")
+        taken = ("--map", "Docs/=help", "--map", "Rules/=policy")
+        for more in ((), ("--map", "documents=policy"), ("--map", "documents=help", "--map", "evidence=policy")):
+            with self.subTest(more):
+                found = self.fit(*taken, *more)
+                self.assertEqual((found["found"]["found"], found["evidence"]["found"], found["proposal"]), (2, 3, None))
+        proposed = self.fit("--map", "documents=policy")["proposal"]
+        self.assertEqual((proposed["found"]["found"], proposed["evidence"]["found"]), (2, 3))
+        again = self.fit(*self.maps({"proposal": proposed}))
+        self.assertIsNone(again["proposal"])
+
+    def test_more_places_of_evidence_are_a_reason_too(self):
+        """All sentences are found already, and only the place of the rules is missing."""
+        found = self.fit("--map", "documents=help")
+        self.assertEqual((found["proposal"]["all"], found["proposal"]["found"]["found"], found["proposal"]["evidence"]["found"]), ({"documents": "help", "evidence": "policy"}, found["found"]["found"], 3))
+
+    def test_a_warning_says_what_to_do(self):
+        """The pages are there and were corrected since. Nobody can do anything about that, so it is told and is no warning."""
+        told = self.cli("import", self.config, self.archive, "--dry-run", *self.MAP)
+        self.assertNotIn("Warning", told)
+        self.assertIn("Most of the old sentences are not on their pages now, although the pages are there. They were corrected since, or this is another version of the documents", told)
+        self.assertIn("Warning: most of the old sentences were not found.", self.cli("import", self.config, self.archive, "--dry-run", "--map", "documents=policy"))
+
     def test_two_sources_that_fit_alike(self):
         shutil.copytree(self.base / "help", self.base / "copy")
         self.configure(source_toml("policy", role="obligation"), source_toml("help"), source_toml("copy"))

@@ -111,7 +111,7 @@ def _chain(document: Document, position: int) -> tuple[str, ...]:
 
 
 def quotes(view: View, path: str, quote: str) -> list[Hit]:
-    """A quote as a reader sees it. Markup inside the sentence does not hide it, comments do not count."""
+    """A quote as a reader sees it. Markup inside the sentence does not hide it, comments do not count. A whole row of a table is a quote as well."""
     text = view.text(path)
     content, wanted = text_digest(quote), squash(quote)
     if not view.is_document(path):
@@ -132,6 +132,8 @@ def quotes(view: View, path: str, quote: str) -> list[Hit]:
             if not any(s <= a and b <= e for s, e in left_out):
                 chain = _chain(document, a)
                 hits.append(Hit(a, b, squash(text.text[a:b]), content, chain, {"heading": digest(list(chain))}))
+    if not hits:
+        hits = [Hit(x.start, x.end, x.text, content, x.heading, {"heading": digest(list(x.heading))}) for x in view.rows(path) if x.is_said(wanted)]
     return [h for h in hits if not any(o is not h and o.start <= h.start and h.end <= o.end and (o.start, o.end) != (h.start, h.end) for o in hits)]
 
 
@@ -152,6 +154,8 @@ def wording(view: View, where: Locator, recorded: str | None) -> str:
                 shown = squash(block.shown(start, start + len(raw)))
                 if shown and (recorded == text_digest(shown) or recorded != text_digest(raw)):
                     return shown
+        if recorded != text_digest(raw) and (row := next((x for x in view.rows(where.path) if (x.start, x.end) == (start, start + len(raw))), None)) is not None:
+            return spaced if recorded == text_digest(spaced := " ".join(row.cells)) else row.text
     return raw
 
 

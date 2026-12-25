@@ -167,6 +167,12 @@ class WindowTests(WindowCase, CauseCase):
                 if not whole.changes_wrong(only, seen, found, harmless | more, {}):
                     quiet.append(action.name)
         self.assertEqual(sorted(quiet), sorted(SLOW), "only what takes long and changes nothing can be hidden from the check. Name it in SLOW, or give `fill` something for it to do")
+        for action in [a for a in self.window.actions.values() if a.long and a.name not in COMPUTER]:
+            reached = {run.command for x in everything for run in x.runs if not run.trial}
+            if {run.command for run in seen[action.name].runs if not run.trial} - reached - UNTRIED.keys():  # It was left alone as soon as it was seen at work, and another choice in it runs another command. Which one came first is luck.
+                only = {action.name: replace(action, long=False)}
+                with patch.dict(self.window.actions, only):
+                    everything += whole.asked(self.window, self.base, project, tries=32, actions=only, asker=asker, seen=seen)[0].values()
         problems = whole.guessed(seen, everything, UNTRIED)
         self.assertEqual(problems, [], told(problems))
 

@@ -21,14 +21,14 @@ NONE = "none"  # stands in totals for a value that is absent
 
 Kind = Literal["statement", "page", "version"]
 Standing = Literal["decided", "agrees", "differs", "unlinked", "unclassified", "set aside", "governs", "asserts nothing", "removed"]
-OpenKind = Literal["recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty"]
+OpenKind = Literal["recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "unseen", "duty"]
 Since = Literal["new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed"]
 SINCE = ("new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed")
-OPEN_KINDS = ("recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty")
+OPEN_KINDS = ("recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "unseen", "duty")
 DECISIONS = ("dispute", "approve", "verify", "triage")
 PARTS = ("editor", "approved_by", "verifier")  # who takes part in a correction
 LIVE = ("candidate", "confirmed", "disputed", "resolved")  # causes that were not replaced by others or given up
-HARMLESS = ("duty",)  # what is told, although an audit is complete with it
+HARMLESS = ("unseen", "duty")  # what is told, although an audit is complete with it
 WHOLE = {"statements": "statement", "pages": "page", "versions": "version"}  # tables of answers by what they are about
 
 
@@ -89,12 +89,14 @@ BECAME = ("stands", "unread", "changed", "gone")
 
 @dataclass(frozen=True)
 class Today(Structure):
-    """What a page says now in place of a recorded sentence. `text` is empty if nothing there resembles it, and `near` tells that it is the most similar sentence and not only what stands at the same line."""
+    """What a page says now in place of a recorded sentence. `text` is empty if nothing there resembles it, and `near` tells that it is the most similar sentence and not only what stands at the old line. `corrected` tells that the earlier audit itself recorded it there later, and `valued` that nothing is like the old sentence and only this one has the same value."""
 
     became: Became
     text: str = ""
     near: bool = False
     line: Positive | None = None
+    corrected: bool = False
+    valued: bool = False
 
 
 @dataclass(frozen=True)

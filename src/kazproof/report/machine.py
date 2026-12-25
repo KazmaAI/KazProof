@@ -11,7 +11,7 @@ from typing import Any
 
 from ..domain.wire import plain
 from .document import visible
-from .view import FORMAT, SCHEMA, TABLES, Answer, Finding, Place, Report, Value, affected, scope_text, to_wire
+from .view import FORMAT, SCHEMA, TABLES, Answer, Finding, Place, Report, Today, Value, affected, scope_text, to_wire
 
 ROWS = {"sources": "source", "findings": "finding", "places": "place", "answers": "answer", "proofs": "proof", "open": "open", "causes": "cause"}
 # Spreadsheet programs run a cell that starts like this. Some skip spaces first, and some accept the wide forms.
@@ -52,13 +52,18 @@ def _place(item: Place) -> tuple[str | int | None, ...]:
 
 def _today(item: Place) -> tuple[str, str]:
     """What the page says now, only if it does not have the statement any more."""
-    return (item.today.became, item.today.text) if item.today else ("", "")
+    return (item.today.became, _alike(item.today)) if item.today else ("", "")
+
+
+def _alike(now: Today) -> str:
+    """A cell cannot say that a sentence is not like the old one, so it holds only one that is."""
+    return now.text if now.near else ""
 
 
 def _earlier(item: Finding, place: Place) -> tuple[str, str, str]:
     """The sentence that an earlier audit had read, what became of it, and what stands there now."""
     found = next((x for x in item.earlier if x.place == place.id), None)
-    return (found.said, found.now.became, found.now.text) if found else ("", *_today(place))
+    return (found.said, found.now.became, _alike(found.now)) if found else ("", *_today(place))
 
 
 PLACE = ("source", "path", "line", "position", "language", "edition", "state", "scope")

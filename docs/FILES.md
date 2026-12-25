@@ -177,7 +177,7 @@ Recognized text is never as certain as written text:
 - Words that were hardly recognized, and regions that the program took for a photo, are told with their place.
 - Even a word with a high value can be wrong. In our measurement with invented pages about 3 of 100 numbers above that limit were. Look at the picture before you act on a number.
 
-A picture that lies as a file of its own is read in the same way if the source names it with `scans = ["scans/**"]`. All other pictures only illustrate something.
+A picture that lies as a file of its own is read in the same way if the source names it with `scans = ["scans/**"]`. All other pictures stand by name among the files that nobody read, with the page that shows them, because a picture can hold prices or rules. Logos and signs in the frame of a page or in a style sheet are left out. A picture that says nothing can be left out with `exclude`.
 
 ## 4. Correct a file without lines
 

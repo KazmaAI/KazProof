@@ -636,6 +636,21 @@ Applies to S05-02 to S05-04 and S13. Changes D052 where it speaks of numbers and
 
 Applies to S05-04, S05-06 and S13. Adds to D052 and D058, and changes D057 on one answer for all.
 
+## D063 · An old finding is told with what stands there today, and a file that nobody read has a name · initial design
+
+25 December 2026. Three invented cases with 455 old findings and their answers were played. 50 old sentences stood beside a sentence of today that had nothing to do with them, 12 corrections of the old audit itself were told as mistakes that are still there, and three rows of tables that still stood on their page were told as gone, with the advice to confirm their removal.
+
+- **A row of a table is a sentence.** The cells side by side are one passage more, whatever stands between them in the page and in the old audit. Each cell stays a passage of its own.
+- **The most similar sentence has the same subject.** Most words in common are not enough, because small words and verbs fit everything. If no sentence is like the old one, the only sentence with the same value is shown as an open question. In the cases it was right every time, and it says that it is no successor. What stands at the old line is only shown while the line is the same part of the page: another old sentence below it still stands at its line, or the subject is the same.
+- **A line is not needed.** Many audits name none. KazProof makes none up and looks for the words alone. A table or a report is not read as it is, because nobody can tell what its columns mean. The message says what to write instead.
+- **What the audit corrected itself is no mistake that is still there.** The finding is about the sentence that an earlier pass had called wrong. A pass that called it wrong again counts.
+- **A document that decides speaks beside the old audit.** The pairs of the comparison are shown at the same place. Agreement is only told if every value of the sentence is in both, because a pair can agree in one of two values. Nothing is judged and nothing is closed. D056 holds.
+- **An approval is for the words at the place.** The record of a cell also names its row and its column. Those have to stay as they were, and the approved words are compared with the cell alone.
+- **A preview only proposes sources that find more.** Fewer than half of the sentences stays a warning, as D056 says, only where another choice can help. Otherwise the same number is told without one.
+- **A file that nobody read stands by name.** Pictures, empty documents, and files that a page links to and that are not there are states of their own. No question of a check waits for them, so they do not make it incomplete, and a picture that says nothing blocks no approval. A document that decides and that nobody read is told as such, because no list can show what contradicts it. Links to the internet, to the root of a site, to a folder and out of the source are not looked at, a file whose name differs only in the size of its letters is there, and nobody has to look at pictures in the frame of a page, of a style sheet or with an empty description.
+
+Applies to S13. Adds to D014, D051 and D056.
+
 ## D070 · An AI agent judges, and a person can overrule it · owner-directed
 
 25 December 2026. The owner decided: "make the AI agent the judge inside KazProof and make it optional but ON by default." Fixed rules find and compare, but they do not understand. In realistic cases about two thirds of what they called a contradiction was none, and half of the real mistakes were missed.

@@ -452,7 +452,7 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | `reach` | How far the check came, decided in one place for every command, page and report: `complete`, `waiting` if every question has an answer but there are documents that nobody has read yet, `partial` if something is open, or empty before the first check |
 | `waiting` | What waits for a person, counted by kind of work, severity and relation. `decide` counts what nobody has decided yet, `correct` the findings that somebody confirmed and that wait for their correction, `corrected` those that the last check found no more and that nobody has verified |
 | `since` | Files and points that came, changed or went between the two checks |
-| `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason |
+| `files`, `unread`, `listed` | Files by state, how many nobody has read or only in part, with pictures, empty and missing files, and the first of them with the reason |
 | `never_read` | Sources from which no statement was taken |
 | `earlier` | How many findings came from an earlier audit, whatever their state is now |
 | `judge` | `on`, how many questions wait for the AI judge in `waiting`, by kind and in `total`, and how many answers in `judged` are its own. In `standing`, `unjudged` counts the answers that only a rule gave, and `doubted` the outstanding findings among them, both 0 without the judge |
@@ -461,7 +461,7 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | `now` | With `--now`: files that differ from the last capture, and sources that were not asked |
 | `next` | The next step: `add`, `check`, `continue`, `wait`, `judge`, `review`, `correct`, `documents` or `report` |
 
-`kazproof documents CONFIG --json` has one row for each file with its `state`: `refused`, `partly`, `unknown` (no reader for this ending), `waiting` (not read by a check yet), `read`, `other` (no document) or `left-out` (by a rule of the project). `why` names every part that is missing. The field `change` is `new`, `changed`, `moved` or `gone` if the file differs from the last capture, and `unsure` if it cannot be read now. It is `null` if nobody looked at the files of today. `open` counts what waits for a person there.
+`kazproof documents CONFIG --json` has one row for each file with its `state`: `refused`, `partly`, `unknown` (no reader for this ending), `missing` (a page links to it and it is not in the source), `picture` (nobody read what is in it), `empty` (nothing stands in it), `waiting` (not read by a check yet), `read`, `other` (no document) or `left-out` (by a rule of the project). `why` names every part that is missing. For a picture it names the pages that show it (`shown`), and for a missing file those that link to it (`linked`). Only relative links inside of the source count. `decides` is true if a rule names its source as what decides. Then a file that was not read may hold a rule that no page was compared with. The field `change` is `new`, `changed`, `moved` or `gone` if the file differs from the last capture, and `unsure` if it cannot be read now. It is `null` if nobody looked at the files of today. `open` counts what waits for a person there.
 
 `kazproof runs CONFIG --json` lists work that took a while in `runs`. `kazproof runs CONFIG ID --json` returns one `run`, and in `changes` what was stored between its beginning and its end, also by others. `more` counts the changes that are not listed.
 
@@ -511,9 +511,38 @@ A directory or ZIP file with `archive.json` and JSON Lines or CSV members. The f
 | `namespaces` | Binds `documents`, `evidence` or a citation prefix to a source of the project. `--map` overrides it, and with `--map FOLDER/=SOURCE` or `SOURCE/FOLDER/` it can say for the beginning of a path where it lies. Anything else gets a placeholder source |
 | `verdicts`, `owners`, `fields` | Maps for the vocabulary and column names of the earlier tool |
 
-A claim row needs `id`, `doc`, `lang`, `line`, `claim`, `verdict` and `evidence`, with citations as `PATH:LINE`, `PATH:START-END` or `NAMESPACE:PATH:LINE`. `also_at` adds locations, `inherited_from` names an earlier pass. Findings, withdrawals, coverage and groups refer to those IDs. Fields without a counterpart are kept in `extra`, and the raw row stays reachable through its content digest and row number.
+Findings, withdrawals, coverage and groups refer to the IDs of the claims and findings. `inherited_from` in a claim names an earlier pass. Fields without a counterpart are kept in `extra`, and the raw row stays reachable through its content digest and row number.
 
-The result of `kazproof import` has `fit`, which compares the archive with the last captures and is about this moment only. `captured` is false if no source was read yet. Otherwise `found` counts the old sentences that are `found` in the chosen sources, `changed` (the page is there without them), `absent` (their page is not), `unread` and `unmapped` (no source was chosen), and `evidence` does the same for the places of evidence. `warning` names the largest of these reasons if fewer than half of the sentences were found. `proposal` is null, or a mapping in `all` with what would be `found` with it. A source is only proposed if it finds at least twice as many sentences as any other one for the same paths. `folders` lists the first folders in the paths of the archive. `moved` counts the statements that change their source, because the same archive was imported before with other ones.
+### The simple form of an earlier audit
+
+A table such as CSV or Excel, or a written report, is not imported as it is, because nobody can tell for sure what its columns mean. A person or an agent writes it into a new folder once, and the original stays as it is. Two files are enough: `claims.jsonl` with the sentences that were judged, and `findings.jsonl` with what was wrong about them. Each line is one JSON object. The folder `examples/old-findings` is a complete small example for the pages of `examples/policy-change`: `kazproof import project.toml ../old-findings --map help/=help --map training/=training --map policy/=policy --dry-run` shows there what would come in.
+
+| File and field | | What to write |
+| --- | --- | --- |
+| `claims.jsonl` `id` | needed | Any name that no other claim has, such as `C-1` |
+| `doc` | needed | Path of the page as the audit names it, with `/` between folders. `--map` says later which source holds it |
+| `lang` | needed | Language of the page, such as `en` or `ar` |
+| `claim` | needed | The sentence of the page word for word, and not a description of it. KazProof finds it again by these words. For a row of a table write its cells in their order with a bar between them: `Team \| 24 \| 8`. If the audit did not quote the page, write what it says it had read. The list then tells that these words are not on the page |
+| `verdict` | needed | `TRUE`, `FALSE`, `PARTIAL`, `UNVERIFIED`, `CONFLICT` or `OUT_OF_SCOPE` |
+| `line` | if known | Line of the sentence, counted from 1. Leave it out if the audit names none, and for a PDF or Office file. Never make one up: without a line KazProof looks for the words alone |
+| `also_at` | if known | List of further lines with the same sentence |
+| `evidence` | if known | List of places that prove it, as `PATH:LINE`, `PATH:START-END` or `NAMESPACE:PATH:LINE` |
+| `evidence_files` | if known | List of files that prove it, if the audit names no line. For a rule number such as “rule 5.1” write the file of the rules here and the number into `actual` of the finding |
+| `findings.jsonl` `id` | needed | The number that the audit gave it, such as `AF-07`. People find it again by this number |
+| `claim_id` | needed | `id` of its claim |
+| `severity` | needed | `Critical`, `High`, `Medium` or `Low` |
+| `topic` | if known | A short title |
+| `actual` | if known | What the audit found, in its own words |
+| `suggested_fix` | if known | What it wanted to write instead |
+| `fix_in` | if known | Who has to act: `docs`, `product`, `publication`, `translation` or `policy` |
+| `withdrawn.jsonl` `id`, `reason` | if any | A finding that the audit took back itself, with its reason. It stays in `findings.jsonl` too |
+| `coverage.csv` `doc`, `lang`, `status` | if known | Pages that were looked at: `CHECKED`, `PARTIAL`, `NOT_INSPECTED` or `INACCESSIBLE`. If this file is there, every page of a claim has a row |
+
+This form does not say when the audit was made, and it gives no totals. A note tells that. For an audit with several passes, dates or totals write `archive.json` beside these files as described above. The claims, findings and groups in it have the same fields.
+
+### What the import tells
+
+The result of `kazproof import` has `fit`, which compares the archive with the last captures and is about this moment only. `captured` is false if no source was read yet. Otherwise `found` counts the old sentences that are `found` in the chosen sources, `changed` (the page is there without them), `absent` (their page is not), `unread` and `unmapped` (no source was chosen), and `evidence` does the same for the places of evidence. `warning` names the largest of these reasons if fewer than half of the sentences were found. If it is `changed` and there is no `proposal`, the sources are probably right and there is nothing to choose. `proposal` is null, or a mapping in `all` that finds more sentences or more places of evidence, with what would be `found` with it. A source is only proposed if it finds at least twice as many sentences as any other one for the same paths. `folders` lists the first folders in the paths of the archive. `moved` counts the statements that change their source, because the same archive was imported before with other ones.
 
 What the import guarantees and what it does not:
 
@@ -525,7 +554,7 @@ What the import guarantees and what it does not:
 - Imported verdicts have `basis` set to `imported`. Nothing is verified until the evidence is resolved against a snapshot.
 - A group becomes a `cause`. A finding keeps the first group that names it, and `notes` lists the others. A group that a later pass does not repeat keeps the findings that no other group took. If none is left, it is `merged` and keeps its list.
 
-The flat ledger from the [preview](PREVIEW.md) is accepted too. It does not say when the audit was made, and it gives no totals. A note tells that.
+The flat ledger from the [preview](PREVIEW.md) is the simple form too. Its own command `kazproof verify` asks for more than the import does: all four files, and a line for each claim.
 
 ### What became of an old finding
 
@@ -533,14 +562,16 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It does not say 
 
 | `became` | Meaning |
 | --- | --- |
-| `stands` | The page has this sentence now. Signs of emphasis, quotation marks, capital letters and a missing full stop make no difference |
-| `changed` | The page is there and does not have the sentence. `today.text` is what it says now. If `today.near` is true, this is the sentence with most words in common, at least 60 percent. Otherwise it only stands at the same line and can be about something else. It is empty if there is neither |
+| `stands` | The page has this sentence now. Signs of emphasis, quotation marks, capital letters and a missing full stop make no difference. A row of a table is one sentence, whatever stands between its cells: `Team \| 24 \| 8` and `Team 24 8` are the same row. A cell with several paragraphs is one cell. If the old row has a bar for every column of the page, a cell that was empty has to be empty now as well |
+| `changed` | The page is there and does not have the sentence. `today.text` is what it says now. If `today.near` is true, this is the sentence with most words in common, at least 60 percent, and it speaks of the same subject. If `today.corrected` is true as well, a later pass of the same audit had recorded this sentence as the right one. If `today.valued` is true, KazProof found no sentence that is like the old one, and only this one has the same value, such as “two weeks” for “14 days”. It can be the old one in other words. Otherwise it only stands at the old line, and nothing is like the old one either. It is empty if there is none of these, if the audit named no line, or if other old sentences of the page show that its lines have moved |
 | `gone` | The page is not in the source |
 | `unread` | Nobody can tell. `today.why` says why. If `today.text` is not empty, the page has the old words only in this longer sentence. A “not” or a condition in it can make it another statement. Otherwise the page could not be read, and `today.unmapped` is true if the import did not say which source holds the page |
 
 A finding with several places has the state that needs somebody most, in the order `stands`, `unread`, `changed`, `gone`. All of this compares words with the last capture. None of it is a verdict: a sentence that is gone can be corrected, moved or put in another way.
 
-`today` also stands beside a recorded sentence wherever its page does not have it now, and is absent otherwise: in `sides` of `review show`, in the `statement` of `next`, in `members[].places` of `group show`, in `statements`, in `explain` and in `since.listed_points` of `status`. `review show` has `earlier` for each finding of an earlier audit, and `equal` at evidence that says word for word what the page says now. `review search` has `number`, `became`, `said` and `today` for each entry.
+`decides` in each place tells what the documents that decide say today about it, as `kazproof compare` found it, or null if none speaks of it. `says` is `same` if one of them says what stands at the place now, with every value, `against` if one says something else, and `words` if nothing there is like the old sentence and another sentence of the page has its value and differs from such a document. `old` is true if the old sentence itself still stands there. `pairs` holds up to three of them, each with the sentence of the `page`, the `governing` one and the ID of the `comparison`. `who` is `rules` if the project has an AI judge and nobody has judged such a pair yet, and otherwise null. An old finding that a document speaks against stays open until a person or the judge decides.
+
+`today` also stands beside a recorded sentence wherever its page does not have it now, and is absent otherwise: in `sides` of `review show`, in the `statement` of `next`, in `members[].places` of `group show`, in `statements`, in `explain` and in `since.listed_points` of `status`. `review show` has `earlier` for each finding of an earlier audit, and `equal` at evidence that says word for word what the page says now. `review search` has `number`, `became`, `said` and `today` for each entry. There and in tables, `today` holds only a sentence that is like the old one.
 
 ## Portable export, schema 1
 
@@ -1051,7 +1082,7 @@ The workspace keeps the content of a correction as one file, `kazproof-fix` sche
 | `baseline`, `since` | The frozen state that is shown, and the one that it is compared with. Null for the newest evaluation and for no comparison. `created_at` is the time when it was frozen. `approval` has `at`, `until`, `by`, `reason`, `revoked_at` and `standing`, which is `current`, `superseded` or `revoked`. It does not say `expired`, so that the same state always gives the same report |
 | `selection`, `left_out` | What the reader asked for, and how many rows of each table are missing because of it |
 | `sources` | Role, approval, scope, revision, capture time and completeness of each source |
-| `findings` | Status, severity, `owner`, texts, `answers`, `places`, `differences` between two pages, `since` and earlier states in `history`. A finding of an earlier audit has its old number in `origin`, the name in `audit`, and in `earlier` for each `place` the sentence `said` by the audit with `now`, which has `became`, `text`, `near` and `line` as [above](#what-became-of-an-old-finding) |
+| `findings` | Status, severity, `owner`, texts, `answers`, `places`, `differences` between two pages, `since` and earlier states in `history`. A finding of an earlier audit has its old number in `origin`, the name in `audit`, and in `earlier` for each `place` the sentence `said` by the audit with `now`, which has `became`, `text`, `near`, `line`, `corrected` and `valued` as [above](#what-became-of-an-old-finding) |
 | `places` | Each statement where a reader meets it, and each page that is compared with another one. `kind` is `statement`, `page` (written and shown) or `version` (original and translation). `standing` tells whether it is `decided`, or why not. `today` is only there if the page does not have the words of `text` now |
 | `answers` | Verdict, basis, reason and evidence for one question at one place. `current` is false for an answer that only explains an old finding. `before` is the verdict in the earlier state |
 | `proofs` | The evidence: place, status, observed value, excerpt and capture |
@@ -1071,6 +1102,7 @@ The workspace keeps the content of a correction as one file, `kazproof-fix` sche
 | `place`, `evidence` | A statement or a piece of evidence cannot be located |
 | `undocumented`, `unread` | A public name without a statement, or a part of a source that could not be examined. With the `detail` `never_read` no statement of the whole source is known. This is only told if nothing was examined at all, because the report would be empty and incomplete without a reason |
 | `gap` | A source or file that was not captured, or a capture that is too old |
+| `unseen` | A picture, an empty document or a file that is linked and not there, or a document that decides and that nobody read. An audit is complete with it |
 | `duty` | An obligation that nobody compared with the product. An audit is complete with it |
 
 `report.jsonl` holds the same data, one object per line. `row` names the kind: first `report` with everything outside of the tables, then `source`, `finding`, `place`, `answer`, `proof`, `open` and `cause`, and last `end` with the number of lines before it. A file without its last line was cut.

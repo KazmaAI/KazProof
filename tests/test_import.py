@@ -134,6 +134,60 @@ class ReconciliationTests(ImportCase):
         self.assertTrue(sentence(note), "in Arabic as well")
         self.cli("import", self.config, ROOT / "examples/retention", "--map", "documents=absent", code=2)
 
+    def test_a_statement_without_a_line(self):
+        """Many audits name no line, and nobody makes one up for them: not the import, not the check and not the list."""
+        claims = [archive.claim("C-1", "guide.md", 2, archive.RETENTION_EN, "FALSE", []), archive.claim("C-2", "guide.ar.md", 2, "تُحفظ الملفات سنة كاملة.", "FALSE", [], "ar")]
+        claims = [{k: v for k, v in x.items() if k != "line"} for x in claims]
+        self.write("help/guide.md", f"# Guide\n{archive.RETENTION_EN}\n")
+        self.write("help/guide.ar.md", "# دليل\nنرحب بكم كل يوم.\n")
+        findings = [dict(id=f"F-{n}", claim_id=f"C-{n}", severity="High", topic="Retention", actual="Rule 2 says 14 days") for n in (1, 2)]
+        for line in ({}, {"line": None}):
+            name = f"plain{len(line)}"
+            folder = archive.write_folder(self.base / name, {"claims.jsonl": archive.jsonl([{**x, **line} for x in claims]), "findings.jsonl": archive.jsonl(findings)})
+            self.result("import", self.config, folder, "--map", "documents=help", "--name", name)
+            self.cli("audit", self.config, code=None)
+            store = self.store()
+            taken = [o for o in store.heads("occurrence") if o.origin and o.origin.namespace == name]
+            self.assertEqual({o.locator.start_line for o in store.history(taken[0].id)[:1] + store.history(taken[1].id)[:1]}, {None})
+            found = {x["number"]: x["places"][0] for x in self.result("review", "earlier", self.config, "--audit", name, code=None)["findings"]}
+            self.assertEqual({k: (x["became"], x["place"]) for k, x in found.items()}, {"F-1": ("stands", "help/guide.md:2"), "F-2": ("changed", "help/guide.ar.md")})
+            self.assertEqual((found["F-2"]["today"]["text"], found["F-2"]["today"]["line"]), ("", None))
+        for bad in (0, -1, "two", 2.5, True):
+            folder = archive.write_folder(self.base / "bad", {"claims.jsonl": archive.jsonl([{**claims[0], "line": bad}]), "findings.jsonl": archive.jsonl(findings[:1])})
+            self.cli("import", self.config, folder, "--map", "documents=help", "--name", "bad", code=2)
+            self.assertIn("needs positive line numbers", self.stderr)
+
+    def test_a_table_or_a_report_gets_a_way_on(self):
+        """Nothing is guessed from the columns of a table. The message names the forms, what to write and an example."""
+        folder = archive.write_folder(self.base / "sheet", {"findings.csv": "Finding;Page;Text\nD-1;guide.md;Retention is 30 days.\n".encode()})
+        for source in (folder, folder / "findings.csv", self.write("report.md", "# Findings\n")):
+            with self.subTest(source.name):
+                self.cli("import", self.config, source, code=2)
+                for part in ("archive.json, claims.jsonl or export.json", "CSV or Excel", "claims.jsonl with findings.jsonl beside it", "docs/FORMATS.md", "examples/old-findings"):
+                    self.assertIn(part, self.stderr)
+        told = str(sentence(self.stderr.strip().removeprefix("kazproof: ")))
+        self.assertTrue(all(x in told for x in ("claims.jsonl", "CSV", "docs/FORMATS.md", "examples/old-findings")), told)
+        folder = archive.write_folder(self.base / "half", {"claims.jsonl": archive.jsonl([archive.claim("C-1", "guide.md", 2, "x", "TRUE", [])])})
+        self.cli("import", self.config, folder, code=2)
+        self.assertIn("missing archive member findings.jsonl", self.stderr)
+        for name, text in (("archive.json", b"{broken"), ("archive.json", b"{}")):  # A damaged archive is still called damaged.
+            self.cli("import", self.config, archive.write_folder(self.base / "damaged", {name: text, "claims.jsonl": b""}), code=2)
+            self.assertIn("archive.json", self.stderr)
+            self.assertNotIn("simple form", self.stderr)
+
+    def test_the_example_for_old_audits(self):
+        """The folder that the message names fits the pages of another example, as the guide says."""
+        shutil.copytree(ROOT / "examples/policy-change", self.base / "shop")
+        config = self.base / "shop/project.toml"
+        self.cli("init", config)
+        self.cli("snapshot", config, code=None)
+        words = (ROOT / "examples/old-findings", "--map", "help/=help", "--map", "training/=training", "--map", "policy/=policy")
+        fit = self.result("import", config, *words, "--dry-run")["fit"]
+        self.assertEqual((fit["found"]["found"], fit["found"]["changed"], fit["found"]["unmapped"], fit["evidence"]["found"], fit["proposal"]), (4, 1, 0, 4, None))
+        self.cli("import", config, *words)
+        found = self.result("review", "earlier", config, code=None)["findings"]
+        self.assertEqual([(x["number"], x["status"], x["became"]) for x in found], [("OLD-1", "open", "stands"), ("OLD-2", "withdrawn", "stands"), ("OLD-3", "open", "changed"), ("OLD-4", "open", "stands")])
+
     def test_notes_have_arabic_words(self):
         told = sentence("pass-2 lists F-4 in the groups R-1 and R-2. It is kept in R-1.")
         self.assertTrue(told)

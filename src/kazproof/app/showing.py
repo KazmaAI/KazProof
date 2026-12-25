@@ -21,7 +21,7 @@ from ..extract.regions import PROSE
 from ..extract.text import squash
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, judge_seen, present, reviewing, searching, settling, suggesting, upcoming
+from . import comparing, judge_seen, present, reviewing, ruling, searching, settling, suggesting, upcoming
 from .auditing import assessor, evaluated
 from .capture import current_view, latest_snapshot, read_at
 from .findings import SILENT, WRONG
@@ -203,7 +203,7 @@ class Desk:
         found = self.today.of(place, said)
         words, there = marking.apart(said, found.text) if found.near else ([], [])
         return {"audit": told.actor.partition(":")[2], "number": item.origin.id, "at": told.decided_at, "said": said, "pieces": marking.pieces(said, words), "found": (item.extra or {}).get("actual") or "", "fix": (item.extra or {}).get("suggested_fix") or "", "places": list(told.citations), "verdict": told.verdict,
-                "judged": now.basis != "imported", "became": found.became, "today": {**found.wire(place.source.partition(":")[2]), "pieces": marking.pieces(found.text, there)}, "also": [title(self.store, o.id) for o in self.today.elsewhere(place, said)[:ALSO]] if found.became != present.STANDS else []}
+                "judged": now.basis != "imported", "became": found.became, "today": {**found.wire(place.source.partition(":")[2]), "pieces": marking.pieces(found.text, there)}, "decides": ruling.Ruling(self.store, self.project.judge).of(place, said, found), "also": [title(self.store, o.id) for o in self.today.elsewhere(place, said)[:ALSO]] if found.became != present.STANDS else []}
 
     def comparison(self, item: r.Comparison) -> Piece:
         state = {"open": "waiting", "closed": "closed"}.get(item.status, "answered")
@@ -438,7 +438,7 @@ def _lines(item: Mapping[str, Any], changed: list[dict[str, str]]) -> list[str]:
         lines += [f"judged by AI, {judge['by']}, {judge['at'][:10]}: {judge['verdict']}{'' if judge.get('counts', True) else ' (does not count any more)'}", f"  {short(judge['reason'])}", *(f"  proof  {x[:300]}" for x in judge["proof"]), *([f"  before that: {judge['before']['says']}"] if judge["before"]["says"] else [])]
     if before := item.get("earlier"):
         when = f", {before['at'][:10]}" if before["at"] else ""
-        lines += [f"Finding {before['number']} of the earlier audit {before['audit']}{when}{'' if before['judged'] else ', not judged again here'}", f"  It read: {short(before['said'])}", *([f"  It said: {short(before['found'])}"] if before["found"] else []), *(["  The sentence still stands there"] if before["became"] == present.STANDS else (f"  {x}" for x in present.told(before["today"]))),
+        lines += [f"Finding {before['number']} of the earlier audit {before['audit']}{when}{'' if before['judged'] else ', not judged again here'}", f"  It read: {short(before['said'])}", *([f"  It said: {short(before['found'])}"] if before["found"] else []), *(["  The sentence still stands there"] if before["became"] == present.STANDS else (f"  {x}" for x in present.told(before["today"]))), *(f"  {x}" for x in ruling.told(before["decides"])),
                   *([f"  The same sentence stands in {', '.join(before['also'])}"] if before["also"] else [])]
     for side in item["sides"]:
         lines += [f"{side['role']}  {side['place']}{'  approved' if side['strength']['approval'] == 'approved' else ''}", *([f"  {short(side['text'])}"] if side["text"] else []), *(f"  {x}" for x in present.told(side.get("today", STILL))), *(["  This says the same, word for word"] if side.get("equal") else []), *([f"  set aside: {side['set_aside']}"] if side.get("set_aside") else [])]

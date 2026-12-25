@@ -142,7 +142,7 @@ def _became(store: Any, today: present.Today, item: r.Finding, answers: Iterable
     found = [today.of(o, x) for o, x in zip(places, said)]
     now = present.whole(found)
     first = next(n for n, x in enumerate(found) if x.became == now)
-    return {"earlier": True, "number": item.origin.id, "became": now, "said": said[first], "today": found[first].text}
+    return {"earlier": True, "number": item.origin.id, "became": now, "said": said[first], "today": found[first].text if found[first].near else ""}  # A list has no room to say that a sentence is not like the old one.
 
 
 def _finding(store: Any, item: r.Finding, today: present.Today, judge: bool = True) -> dict[str, Any]:
@@ -159,7 +159,7 @@ def _now(store: Any, today: present.Today, place: str) -> dict[str, Any]:
     """What the page says in place of a recorded sentence that it does not have now."""
     item = store.get(place)
     found = today.beside(item)
-    return {"became": found["today"]["became"], "said": store.get(item.claim).text, "today": found["today"]["text"]} if found else {}
+    return {"became": found["today"]["became"], "said": store.get(item.claim).text, "today": found["today"]["text"] if found["today"]["near"] else ""} if found else {}
 
 
 def _question(store: Any, ident: str, row: Mapping[str, Any], today: present.Today) -> dict[str, Any]:

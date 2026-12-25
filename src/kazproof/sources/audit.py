@@ -230,13 +230,13 @@ def read_archive(source: Archive) -> Audit:
 
 
 def read_flat(source: Archive, name: str) -> Audit:
-    """Adapt the flat ledger. Its own invariants are checked by the preview reader as well."""
+    """Adapt the flat ledger. Its own invariants are checked by the preview reader as well. An audit that took nothing back and did not list its pages has only statements and findings."""
     problems = Problems()
-    content = {n: source.read(n) for n in ("claims.jsonl", "findings.jsonl", "withdrawn.jsonl", "coverage.csv")}
+    content = {n: source.read(n) for n in ("claims.jsonl", "findings.jsonl", "withdrawn.jsonl", "coverage.csv") if n in ("claims.jsonl", "findings.jsonl") or source.has(n)}
     item = Pass("ledger", None, "full", (), {}, None, {})
     for target, member in (("claims", "claims.jsonl"), ("findings", "findings.jsonl"), ("withdrawals", "withdrawn.jsonl"),
                            ("coverage", "coverage.csv")):
-        getattr(item, target).extend(rows(member, content[member], problems))
+        getattr(item, target).extend(rows(member, content[member], problems) if member in content else ())
     problems.stop()
     audit = Audit(name, "flat-ledger", {}, VERDICTS, {}, [item], content,
                   ["This earlier audit does not say when it was made. It gives no totals either, so KazProof cannot tell whether something is missing from it."])
@@ -316,7 +316,8 @@ def _claim(item: Row, audit: Audit, problems: Problems) -> None:
     if data["verdict"].upper() not in audit.verdicts:
         problems.add(item.where, f"uses the verdict {data['verdict']}, map it under verdicts in archive.json")
     others = data.get("also_at", [])
-    numbers = [data.get("line"), *(others if isinstance(others, list) else [None])]
+    first = data.get("line")  # An audit that did not count lines leaves it out. Nobody makes one up for it.
+    numbers = [*([] if first is None else [first]), *(others if isinstance(others, list) else [None])]
     if any(type(n) is not int and not (isinstance(n, str) and n.isdecimal() and len(n) < 10) or int(n) < 1 for n in numbers):
         problems.add(item.where, "needs positive line numbers")
     cited = data.get("evidence", [])

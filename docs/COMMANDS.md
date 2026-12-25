@@ -414,7 +414,7 @@ kazproof documents CONFIG [--state-dir PATH] [--json] [--state VALUE…] [--sour
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--state` | Only files with this state, repeatable. open: something waits for a person there. Default is every document. Allowed: `refused`, `partly`, `unknown`, `waiting`, `read`, `other`, `left-out`, `changed`, `open` |  |
+| `--state` | Only files with this state, repeatable. open: something waits for a person there. Default is every document. Allowed: `refused`, `partly`, `unknown`, `missing`, `picture`, `empty`, `waiting`, `read`, `other`, `left-out`, `changed`, `open` |  |
 | `--source` | Only this source | none |
 | `--path` | Only this file | none |
 | `--find` | Only files with these words in their path. Case, vowel marks and the forms of a letter do not matter | none |

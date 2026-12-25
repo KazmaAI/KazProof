@@ -60,12 +60,14 @@ def _found(text: str, tag: str, value: Decimal) -> list[re.Match[str]]:
     return [m for m in _DIGITS.finditer(text) if number(m[0], language(tag)) == (value, False)]
 
 
-def sentence(said: str, tag: str, old: Decimal, new: Decimal) -> tuple[int, int, str]:
-    """The part of the sentence that changes, and its new words."""
+def sentence(said: str, tag: str, old: Decimal, new: Decimal, named: tuple[str | None] | None = None) -> tuple[int, int, str]:
+    """The part of the sentence that changes, and its new words. `named` holds the unit of the old value if something told which value of the sentence is wrong. Then the sentence may state others as well."""
     places, stated = _found(said, tag, old), facts(said, tag)
     if len(places) != 1:
         raise Unwritable(f"the sentence has {tidy(old)} {len(places)} times in digits" if places else "the sentence writes the number in another way")
-    if len([f for f in stated if f.kind != "version"]) != 1:
+    if named is not None and [f.unit for f in stated if f.value == old and f.kind == "number"] != [*named]:
+        raise Unwritable("the sentence does not state the value that the comparison names")
+    if named is None and len([f for f in stated if f.kind != "version"]) != 1:
         raise Unwritable("the sentence states more than one value")
     start, end = places[0].span()
     written, same_form = like(places[0][0], new), form(tag, old) == form(tag, new) is not None
@@ -88,15 +90,15 @@ def sentence(said: str, tag: str, old: Decimal, new: Decimal) -> tuple[int, int,
     elif not same_form and _NOUN.match(said, end) and not _SYMBOL.match(said, end) and not said[:start].rstrip().endswith(tuple(CURRENCIES)):
         raise Unwritable("the noun behind the number may need another form")
     now = facts(after, tag)
-    same = lambda f: (f.kind, f.unit, f.operator, f.high, f.per)  # noqa: E731
-    if [same(f) for f in now] != [same(f) for f in stated] or len(_found(after, tag, new)) != 1:
+    same = lambda f: (f.kind, f.unit, f.operator, f.high, f.per, None if f.value in (old, new) else f.value)  # noqa: E731
+    if [same(f) for f in now] != [same(f) for f in stated] or len(_found(after, tag, new)) != 1 + (len(_found(said, tag, new)) if named is not None else 0):
         raise Unwritable("the new sentence would say something else")
     return start, end, written
 
 
-def swap(raw: str, start: int, end: int, said: str, tag: str, old: Decimal, new: Decimal) -> Swap:
+def swap(raw: str, start: int, end: int, said: str, tag: str, old: Decimal, new: Decimal, named: tuple[str | None] | None = None) -> Swap:
     """Find the number in the text of a file, between two positions that hold the sentence with its markup."""
-    first, last, written = sentence(said, tag, old, new)
+    first, last, written = sentence(said, tag, old, new, named)
     after, part, target = f"{said[:first]}{written}{said[last:]}", raw[start:end], said[first:last]
     if len(places := _found(part, tag, old)) == 1:
         at = places[0].start()
