@@ -53,6 +53,7 @@ class Assessment:
     read: str = ""  # for an answer by somebody who read the statement and its evidence. The version of kazproof is no part of it
     unchanged: Callable[[str | None], bool] = lambda key: False  # whether the decision with this key rested on the same words, rules and dates
     says: Callable[[str, str], bool] = lambda ident, content: False  # whether a piece of evidence that had this content still says the same
+    reread: Callable[[int], bool] = lambda event: False  # whether another version of kazproof looked at the event with this number, and nobody changed a file of the evidence since
 
 
 def doubtful(occurrence: r.Occurrence, records: Iterable[r.Evidence], decisive: Collection[str]) -> list[str]:
@@ -565,7 +566,7 @@ class Assessor:
         key, read = seen.ruled(ENGINE), seen.read()
         ruling = weigh(claim, occurrence, target, question, candidates, self.authority, self.moment, products)
         result = Assessment(occurrence, claim, question, prior, "fresh", records=list(records), ruling=ruling, key=key, read=read,
-                            unchanged=lambda known: self._unchanged_since(name, known, seen), says=lambda ident, content: self._says(claim, target, rows, ident, content))
+                            unchanged=lambda known: self._unchanged_since(name, known, seen), says=lambda ident, content: self._says(claim, target, rows, ident, content), reread=lambda event: self.held.reread(event, rows))
         if asked:
             return result
         off = prior is not None and prior.basis == judged.BASIS and not self.judge

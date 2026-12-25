@@ -277,7 +277,7 @@ def findings_for(store: Store, items: Iterable[Assessment]) -> list[r.Finding]:
             result[ident] = _joined(store, result.get(ident) or store.find(ident), item, name, members)
         for found in store.referrers(item.decision.id, kind="finding", role="decisions"):
             listed = result.get(found.id, found)
-            if found.id not in groups and _members(listed) is not None and item.decision.id in listed.decisions and not _blind(item, listed):
+            if found.id not in groups and _members(listed) is not None and item.decision.id in listed.decisions and not _blind(item, listed) and not _confirmed(store, listed, item):
                 result[found.id] = _left(store, listed, item)
     return [timed(f) for f in result.values()]
 
@@ -380,6 +380,19 @@ def _left(store: Store, found: r.Finding, item: Assessment) -> r.Finding:
         return found
     reason = item.decision.reason if item.decision.method == WITHDRAWN else "A person decided that the page is right." if item.decision.method == "review" else f"Judged by AI: the page is right. {item.decision.reason}" if item.decision.method == judged.METHOD else "The page no longer has this difference."
     return replace(found, status="awaiting_verification", reason=reason)
+
+
+def _confirmed(store: Store, found: r.Finding, item: Assessment) -> bool:
+    """Whether the judge or a person said that the difference is there, and only another version of kazproof does not see it."""
+    extra = found.extra or {}
+    if found.status in (*r.CLOSED, "awaiting_verification", "open") and not (found.status == "open" and judged.MARKED in extra) or item.decision.method == WITHDRAWN or item.decision.method in judged.SPOKEN and item.decision.verdict not in WRONG:
+        return False
+    first, mark = found, extra.get(judged.MARKED)
+    for before in reversed(store.history(found.id)):  # A later evaluation can have written it again.
+        if (before.status, (before.extra or {}).get(judged.MARKED)) != (found.status, mark):
+            break
+        first = before
+    return item.reread(store.order(first.ref))
 
 
 def _blind(item: Assessment, found: r.Finding) -> bool:

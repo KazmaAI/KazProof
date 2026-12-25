@@ -127,15 +127,22 @@ def _same_file(seen: Captures, then: r.Occurrence) -> bool:
     return before is not None and after is not None and before.blob == after.blob
 
 
-def _same_question(known: r.Comparison, new: r.Comparison, updated: bool) -> bool:
-    """Whether an answer about the relation of then answers the one of now. `updated` allows another word of kazproof for how two sentences agree or differ. The same version changes it only if a date or an edition did."""
+def _answer(known: r.Comparison, new: r.Comparison, updated: bool) -> str:
+    """What the answer about the relation of then says about the one of now, or nothing. `updated` allows another word of kazproof for how two sentences agree or differ. The same version changes it only if a date or an edition did.
+
+    The judge says whether the sentences agree. If kazproof held them for equal then and does not any more, the same answer accepts what it dismissed, and the other way round."""
     if updated and known.relation in PAIRED and new.relation in PAIRED and "upcoming" not in (known.relation, new.relation):
-        return (known.relation in AGREES) == (new.relation in AGREES)
-    return known.relation == new.relation and known.since == new.since and (known.relation not in FIGURES or known.differences == new.differences)
+        if (known.relation in AGREES) == (new.relation in AGREES):
+            return known.status
+        if known.role is None or known.status == "open":
+            return ""  # Whether a person meant that they agree, only that person knows.
+        return "accepted" if known.status == "dismissed" and known.reason.partition(": ")[0] in ("supported", "contradicted", "conflict") else "dismissed"
+    same = known.relation == new.relation and known.also == new.also and known.since == new.since and (known.relation not in FIGURES or known.differences == new.differences)
+    return known.status if same else ""
 
 
-def _record(project: Project, rule: Rule | None, relation: Relation, claims: dict[str, r.Claim], known: r.Comparison | None, same: Callable[[r.Comparison, r.Comparison], bool] = lambda known, new: False) -> r.Comparison:
-    """An answer holds until one of the statements says something else or the relation changes. An accepted pair is judged by the evaluation from then on. `same` tells whether only kazproof reads something else."""
+def _record(project: Project, rule: Rule | None, relation: Relation, claims: dict[str, r.Claim], known: r.Comparison | None, same: Callable[[r.Comparison, r.Comparison], str] = lambda known, new: "") -> r.Comparison:
+    """An answer holds until one of the statements says something else or the relation changes. An accepted pair is judged by the evaluation from then on. `same` gives the answer again if only kazproof reads something else."""
     governing, other, also = (p.id if p else None for p in (relation.governing, relation.other, relation.also))
     said = [_said(c) if (c := claims.get(i)) else None for i in (governing, other, also)]
     since = relation.since if relation.kind == "upcoming" else None
@@ -148,8 +155,8 @@ def _record(project: Project, rule: Rule | None, relation: Relation, claims: dic
         return new
     if known.status == "accepted" and known.role is None or known.key == new.key:
         return replace(new, status=known.status, actor=known.actor, reason=known.reason, role=known.role)
-    if (known.role is not None or known.status == "dismissed") and (known.governing, known.other, known.also) == (governing, other, also) and same(known, new):
-        return replace(new, status=known.status, actor=known.actor, reason=known.reason, role=known.role)
+    if (known.role is not None or known.status == "dismissed") and (known.governing, known.other) == (governing, other) and (status := same(known, new)):
+        return replace(new, status=status, actor=known.actor, reason=known.reason, role=known.role)
     if known.role is not None:  # The judge saw other words.
         return new
     if known.status == "dismissed":
@@ -294,7 +301,7 @@ def refresh(store: Store, project: Project, moment: str, *, actor: str) -> Compa
     for rule, found in (*((rule, found) for rule, found, _ in applied), (None, alone)):
         for relation in found:
             name = _name(rule, relation)
-            item = _record(project, rule, relation, pages.claims, known.get(name), lambda x, new: _same_question(x, new, _elsewhere(store, versions, x, str(basis["engine"]))) and _same_words(store, seen, x, pages.claims))
+            item = _record(project, rule, relation, pages.claims, known.get(name), lambda x, new: _answer(x, new, _elsewhere(store, versions, x, str(basis["engine"]))) if _same_words(store, seen, x, pages.claims) else "")
             if item.status == "open" and (before := answered.get((item.rule, item.other, item.key))):
                 item = replace(item, status=before.status, actor=before.actor, reason=before.reason)
                 carried += [item] if item.status == "accepted" else []

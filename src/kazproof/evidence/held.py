@@ -194,6 +194,11 @@ class Held:
         files |= {(row.selector.source, e.locator.path) for e in found if e.locator is not None and e.locator.path}
         return bool(files) and all(self.untouched(source, path, event) for source, path in files)
 
+    def reread(self, event: int, rows: Iterable[Row]) -> bool:
+        """Whether only kazproof is new since an event, and not one of the files that this evidence rests on."""
+        run = self.run_at(event)
+        return run is not None and run["engine"] != self.engine and all(self._unchanged_files(x, None, event) for x in rows)
+
     # Comparing --------------------------------------------------------------------------------
 
     def judge(self, decision: r.Decision, now: Seen) -> Verdict:
