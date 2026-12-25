@@ -4,7 +4,7 @@ import { at, deciding, flip, headed, place, sides, told } from "../judged.js";
 
 const SOON = 2500, LATE = 20000, SILENT = 10 * 60; // milliseconds until the page counts again, and seconds without an answer after which an agent counts as stopped
 const FEW = 5, SIZE = 20; // causes on the first page, and in one part of the list
-const MORE = ["disagree", "nothing", "overruled"], CALM = ["true", "unrelated", "noclaim"], KINDS = ["wrong", ...MORE, ...CALM];
+const MORE = ["disagree", "partial", "nothing", "overruled"], CALM = ["true", "unrelated", "noclaim"], KINDS = ["wrong", ...MORE, ...CALM];
 const review = (app) => `/project/${app.project}/review`, over = (app) => `/project/${app.project}`;
 const listed = (app, which) => `${place(app)}/answers/${which}`;
 const silent = (now) => !now.last || (Date.parse(now.at) - Date.parse(now.last)) / 1000 > SILENT;

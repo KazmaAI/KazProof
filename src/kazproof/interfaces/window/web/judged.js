@@ -1,7 +1,7 @@
 // Who judged a place, and what the AI said about it. Review, corrections and the page of the AI judge take it from here, so that all of them tell it in the same words.
 import { button, card, check, confirm, el, facts, head, known, muted, prompt, quote, row, spot, state, tag, text, to } from "./parts.js";
 
-export const WRONG = ["contradicted", "partial", "conflict", "different"], VERDICTS = ["supported", "contradicted", "insufficient", "conflict"];
+export const WRONG = ["contradicted", "conflict", "different"];
 const GRADES = { Critical: "critical", High: "high", Medium: "medium", Low: "low" };
 const MAYBE = { conflict: "conflict", disagreement: "disagreement", contradicted: "contradicted" };
 const words = (value) => el("bdi", {}, value);
@@ -13,8 +13,20 @@ export const by = (app, who) => tag(app.t(`judge.by.${who}`), { rules: "decide",
 export const grave = (app, severity) => (severity ? tag(app.t(`judge.severity.${severity}`), GRADES[severity]) : null);
 export const answer = (app, verdict) => state(WRONG.includes(verdict) ? "warn" : verdict === "insufficient" ? "off" : "ok", app.t(`judge.verdict.${verdict}`));
 // What a rule found is a possibility as long as nobody judged it. `usual` are the words for something that was judged.
-export const maybe = (app, unjudged, name, usual) => (unjudged && name in MAYBE ? app.t(`judge.maybe.${MAYBE[name]}`) : usual);
+export const maybe = (app, one, name, usual) => (one.who === "rules" && name in MAYBE ? app.t(`judge.maybe.${MAYBE[name]}`) : usual);
 const said = (app, rules) => app.t("judge.rules", { said: rules?.verdict ? app.t(`judge.verdict.${rules.verdict}`) : rules?.relation ? app.t(`review.relation.${rules.relation}`) : app.t("judge.rules.open") });
+
+// The filter of a list, in the order of the choices.
+export const CHOICES = ["waiting", "ai", "disagree", "nothing", "person"];
+// Above a list in which rules alone found something: what that means, and who can judge it.
+export const waiting = (app, seen) => (seen?.on && seen.left ? [card(state("warn", app.t("judge.found", { count: app.number(seen.left) })), text(app.t("judge.maybe.all")), row(button(app.t("judge.next.go"), () => app.go(place(app)))))] : []);
+// After a check the AI looks first. What nobody read and a wrong language come before it, because the AI cannot judge that.
+export const first = (seen, next) => Boolean(seen.judge?.on && seen.judge.left && ["review", "report", "correct"].includes(next));
+// How many answers came from whom. Without the AI there is nothing to tell apart.
+export const counts = (app, seen) => (seen?.on && seen.judged ? el("p", { class: "muted" }, ["rules", "ai", "person"].filter((x) => seen.who[x]).map((x, n) => [n ? " · " : "", app.t(`judge.counts.${x}`, { count: app.number(seen.who[x]) })])) : seen?.on && seen.left ? el("p", { class: "muted" }, app.t("judge.maybe.all")) : null);
+export const beside = (app, who) => (who === "ai" || who === "rules" ? ` · ${app.t(`judge.by.${who}`)}` : null);
+// The same for one place.
+export const guess = (app, one) => (one.who === "rules" ? el("p", { class: "judge-guess" }, app.t("judge.maybe.why"), " ", to(app.t("judge.maybe.go"), place(app))) : null);
 
 // The sentence and what the answer rests on, side by side. The words that decide are marked.
 export function sides(app, one) {

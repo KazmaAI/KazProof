@@ -1,4 +1,5 @@
 // Reports for people and programs. Whatever is made comes from the same command as in the terminal.
+import { counts } from "../judged.js";
 import { day, elsewhere, listed, pages as settings, program, tongue } from "./settings.js";
 
 const PEOPLE = ["html", "dashboard", "pdf", "markdown"], TABLES = ["xlsx", "csv"], PROGRAMS = ["json", "jsonl", "sarif"];
@@ -156,7 +157,7 @@ async function show(root, app) {
   wishes.set(app.project, wish);
   root.append(el("section", { class: "card" }, el("p", {}, state(about.complete && !about.waiting ? "ok" : "warn", app.t(about.waiting ? "reports.waiting" : about.complete ? "reports.complete" : "reports.incomplete", { n: app.number(about.open) }))),
     about.waiting ? row(button(app.t("reports.tocheck"), () => app.check())) : null,
-    el("p", { class: "muted" }, app.t("reports.about", { day: day(about.moment), n: app.number(about.outstanding) }))));
+    el("p", { class: "muted" }, app.t("reports.about", { day: day(about.moment), n: app.number(about.outstanding) })), counts(app, about.judge)));
   const language = field(app.t("reports.language"), select(["en", "ar", "both"].map((x) => [x, app.t(`reports.in.${x}`)]), wish.language, { on: { change: (e) => { wish.language = e.target.value; } } }), app.t("reports.language.hint"));
   const more = narrowed(app, about, wish), made = el("section", { class: "result", "aria-live": "off" });
   const chosen = () => { language.hidden = WITHOUT_LANGUAGE.includes(wish.kind); const board = wish.kind === "dashboard"; more.querySelector("fieldset.plain").disabled = board; more.querySelector(".dashboard-note").hidden = !board; };

@@ -206,14 +206,15 @@ function finished(root, app) {
   const points = found.decide; // as many as Review lists. After another check some findings can be in the corrections already
   const lines = [["start.done.statements", found.statements], ["start.done.points", found.differences], ...[["start.done.findings", found.findings], ["start.done.questions", found.questions]].filter(([, n]) => n), ["start.done.unread", found.unread]];
   put(root, card(el("dl", { class: "numbers" }, lines.map(([key, n]) => el("div", {}, el("dt", {}, app.t(key)), el("dd", {}, app.number(n)))))));
-  put(root, found.statements ? (points ? text(app.t(found.differences ? "start.done.look" : "start.done.decide")) : text(app.t("start.done.nothing"))) : el("p", {}, state("warn", app.t("start.done.empty"))));
+  put(root, found.statements ? (found.judge ? null : points ? text(app.t(found.differences ? "start.done.look" : "start.done.decide")) : text(app.t("start.done.nothing"))) : el("p", {}, state("warn", app.t("start.done.empty"))));
   const said = [...found.files.flatMap((x) => (x.why.length ? x.why : [{ reason: "" }])), ...found.gaps], misfit = said.some((x) => x.reason === "language"), others = said.some((x) => x.reason !== "language") || found.unread > found.files.length;
   const told = (x) => cause(app, { ...x, detail: plain(x.detail) });
   if (misfit) put(root, card(state("warn", app.t("start.done.language")), text(app.t("start.done.language.fix"))));
   if (found.unread || found.gaps.length) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.files.map((x) => el("li", {}, where(`${x.source}/${x.path}`), " ", x.why.length ? x.why.map((y) => el("div", {}, told(y))) : app.t(`results.state.${x.state}`))), found.gaps.map((x) => el("li", {}, where([x.source, x.subject].filter((y) => y && y !== "*").join(" ")), " ", told(x)))), found.unread > found.files.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.files.length) })) : null, others ? muted(app.t("start.done.fix")) : null));
-  const languages = () => app.go(`/project/${id}/settings/limits`), look = misfit ? button : primary;
-  put(root, foot(again, button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), misfit ? primary(app.t("start.done.languages"), languages) : null, points ? look(app.t(found.differences ? "start.done.review" : "results.review"), () => app.go(`/project/${id}/review`)) : null));
-  if (!points && !misfit) { const last = root.lastElementChild.lastElementChild; last.classList.add("primary"); }
+  const languages = () => app.go(`/project/${id}/settings/limits`), look = misfit || found.judge ? button : primary;
+  if (found.judge) put(root, card(text(app.t("judge.found", { count: app.number(found.judge) })), muted(app.t("judge.next"))));
+  put(root, foot(again, button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), misfit ? primary(app.t("start.done.languages"), languages) : null, points ? look(app.t(found.differences ? "start.done.review" : "results.review"), () => app.go(`/project/${id}/review`)) : null, found.judge ? (misfit ? button : primary)(app.t("judge.next.go"), () => app.go(`/project/${id}/judge`)) : null));
+  if (!points && !found.judge && !misfit) { const last = root.lastElementChild.lastElementChild; last.classList.add("primary"); }
 }
 
 async function steps(root, app, rest) {
