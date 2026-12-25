@@ -211,7 +211,7 @@ class BoardComposer(Composer):
         left, standing = report.count("outstanding"), report.total("places", "standing").counts
         grave = report.total("outstanding", "severity").counts
         answered = standing.get("decided", 0)
-        asked = sum(n for k, n in standing.items() if k in ("decided", "unlinked", "unclassified"))
+        asked = sum(n for k, n in standing.items() if k in ("decided", "agrees", "differs", "unlinked", "unclassified"))
         whole, read = sum(s.completeness == "complete" for s in report.sources), [s.captured_at for s in report.sources if s.captured_at]
         fixed = report.total("outstanding", "status").counts.get("awaiting_verification", 0)
         told = [joined(((self.named("severity", s), f" {grave[s]}") for s in SEVERITIES if s in grave), self.comma), *([w("corrected of these", number=str(fixed))] if fixed else [])]

@@ -148,17 +148,18 @@ class OverviewTests(ResultCase):
         self.assertEqual((told["waiting"]["severity"], told["waiting"]["relations"]), (audit["severity"], audit["comparisons"]))
 
     def test_a_statement_that_agrees_and_that_nobody_confirmed(self):
-        """It has no evidence yet, but it was compared. The page may not say that nothing fits it."""
+        """It is not without evidence, because a document that decides says the same. What is missing is a person who says that both mean the same thing."""
         for name in ("product/settings.toml", "help/en/account.md", "help/ar/account.md", "help/ar/loans.md"):
             (self.base / name).unlink()
         self.write("policy/lending.md", "# Lending\n\nA member can borrow at most 5 books at a time.\n")
         self.write("help/en/loans.md", "# Loans\n\nYou can borrow at most 5 books at a time.\n")
         self.check()
         self.assertEqual(self.check("compare")["result"]["numbers"]["agrees"], 1)
-        self.assertEqual(self.status()["standing"]["unlinked"], 1)
+        standing = self.status()["standing"]
+        self.assertEqual((standing["unlinked"], standing["agreeing"], standing["differing"], self.status()["complete"]), (0, 1, 0, False))
         for language in ("en", "ar"):
             texts = json.loads((WEB / f"texts/results.{language}.json").read_text(encoding="utf-8"))
-            for name in ("results.incomplete.unlinked", "results.waits.scope"):
+            for name in ("results.incomplete.unlinked", "results.incomplete.agreeing", "results.waits.scope"):
                 self.assertNotRegex(texts[name], "could be compared|ما تُقارن به")
 
     def test_languages_that_nobody_paired_are_told(self):

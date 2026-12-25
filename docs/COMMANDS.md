@@ -436,7 +436,7 @@ kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source 
 | `--source` | Only statements in this source | none |
 | `--path` | Only statements on this page | none |
 | `--disposition` | Only statements of this kind. Allowed: `checkable`, `procedure`, `narrative`, `example`, `unclassified` | none |
-| `--lacking` | Only statements that kept the last check incomplete. evidence: they need some and had none. proof: their evidence does not show enough. Allowed: `evidence`, `proof` | none |
+| `--lacking` | Only statements that kept the last check incomplete. evidence: they need some, and nothing was found that speaks of them. agrees: a document that decides says the same, and nobody confirmed it. proof: their evidence does not show enough. Allowed: `evidence`, `proof`, `agrees` | none |
 | `--find` | Only statements with these words. Case, vowel marks and the forms of a letter do not matter | none |
 | `--limit` | Show at most this many rows, 1 to 500. Default is all of them |  |
 | `--skip` | Number of rows to leave out before them | `0` |

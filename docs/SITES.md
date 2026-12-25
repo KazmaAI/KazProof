@@ -83,6 +83,7 @@ pages shown as written           1
 open findings                    6  (publication 6)
 not linked                       0
 statements waiting for a person  0
+The pages in ar are not compared with the same pages in en. kazproof settings pairs shows which ones belong together
 ```
 
 ## 5. Change something

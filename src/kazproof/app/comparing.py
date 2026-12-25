@@ -31,7 +31,8 @@ from .workspace import open_store
 BATCH = 1000
 SHOWN = 10
 WORK = ("conflict", "outdated", "disagreement", "stale", "upcoming", "unclear", "qualifier", "basis", "missing", "extra", "order")  # What a person has to look at, most urgent first.
-PAIRED = ("same", "agrees", "conflict", "outdated", "upcoming", "unclear", "qualifier")
+AGREES = ("same", "agrees")
+PAIRED = (*AGREES, "conflict", "outdated", "upcoming", "unclear", "qualifier")
 FIGURES = ("basis", "stale")  # About one statement alone.
 SAVED = ("totals", "pages", "skipped", "unmatched", "uncovered", "duplicates", "notes", "foreign")
 
@@ -346,6 +347,18 @@ def grouped(rows: list[dict[str, Any]], shown: int | None = SHOWN) -> tuple[list
 def work(store: Store) -> list[r.Comparison]:
     """Comparisons that wait for a person."""
     return list(store.heads("comparison", status="open", relation=WORK))
+
+
+def beside(store: Store) -> dict[str, r.Comparison]:
+    """Statements that were compared with one that governs, with the pair that tells most. They are not without evidence: one side of the pair is it, and what is missing is a person who confirms that both speak of the same thing."""
+    found: dict[str, r.Comparison] = {}
+    for item in store.heads("comparison"):
+        if not item.rule or not item.governing or not item.other or item.relation not in PAIRED or not (item.status == "open" or item.status == "accepted" and item.relation in AGREES):
+            continue
+        known = found.get(item.other)
+        if known is None or known.relation in AGREES and item.relation not in AGREES:  # One difference counts more than any agreement.
+            found[item.other] = item
+    return found
 
 
 def compare(config: Path, *, as_of: str | None = None, capture: bool = True, rule: str | None = None, relations: Iterable[str] = (), state_dir: Path | None = None,

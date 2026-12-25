@@ -369,13 +369,19 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
             for place in item.occurrences:
                 open_[place].append(item.wire)
         rows = [_statement(store, names, store.get(ident), answers.get(ident, []), open_.get(ident, [])) for ident in shown]
+        beside = comparing.beside(store) if lacking == "agrees" else {}
+        for row in rows if beside else ():
+            pair = beside[row["occurrence"]]
+            row["agrees_with"] = {"comparison": pair.id, **{k: v for k, v in comparing.place(store, pair.governing).items() if k in ("source", "path", "line", "at", "text", "language")}}
     lines, page = [count(len(keys), "statement")], None
     for row in rows:
         if page != (row["source"], row["path"]):
             page = (row["source"], row["path"])
             lines += ["", f"{row['source']}/{row['path']}"]
         lines.append(f"  {row['line'] or row['at'] or '-'}  {row['disposition']}  {row['text'][:160]}")
-        lines.append(f"      {row['claim']}  {count(row['evidence'], 'piece') + ' of evidence' if row['evidence'] else 'no evidence' if row['disposition'] in NEEDS_EVIDENCE else row['why']}")
+        if other := row.get("agrees_with"):
+            lines.append(f"      agrees with {comparing.at(other)}  {other['text'][:160]}")
+        lines.append(f"      {row['claim']}  {'waits for somebody who confirms it' if other else count(row['evidence'], 'piece') + ' of evidence' if row['evidence'] else 'no evidence' if row['disposition'] in NEEDS_EVIDENCE else row['why']}")
     left = max(0, len(keys) - skip - len(rows))
     if left:
         lines += ["", f"{left} more, go on with --skip {skip + len(rows)}"]

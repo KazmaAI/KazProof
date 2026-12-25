@@ -8,7 +8,7 @@ const TROUBLE = ["refused", "partly", "unknown"];
 const TONES = { refused: "error", partly: "warn", unknown: "warn", waiting: "off", read: "ok", other: "off", "left-out": "off" };
 const GRADES = { Critical: "critical", High: "high", Medium: "medium" };
 const WHY = ["unreadable", "too_large", "link", "unavailable", "pointer", "submodule", "changed_while_reading", "malformed", "unsupported", "excluded", "not_permitted", "limit", "too_many_files", "unrecognized", "missing", "source_unavailable", "missing_revision", "left_out", "denied", "incomplete_sync", "too_old", "withheld", "unsafe_path", "unrendered", "negotiated", "query", "recognition", "connector", "language"];
-const REASONS = ["unlinked", "undecided", "undocumented"];
+const REASONS = ["agreeing", "unlinked", "undecided", "undocumented"];
 const VERDICTS = ["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope"];
 const CHECKS = ["watch", "impact", "compare", "translations", "site", "inventory", "doctor"], ALWAYS = ["watch", "impact", "doctor"], DATED = ["watch", "impact", "compare"];
 let note = null;  // what the last piece of work left to say, shown once on the overview
@@ -109,9 +109,9 @@ function answer(app, seen, act) {
   const go = {
     add: () => primary(app.t("results.look"), act.again), wait: () => primary(app.t("results.look"), act.again), check: () => primary(app.t("results.check"), act.check), continue: () => primary(app.t("results.continue"), act.resume),
     review: () => primary(app.t("results.review"), () => app.go(place.review(app))), correct: () => primary(app.t("results.correct"), () => app.go(place.correct(app))), languages: () => primary(app.t("results.languages"), () => app.go(place.languages(app))), documents: () => primary(app.t("results.unread"), () => app.go(place.list(app, { state: TROUBLE.join(" ") }))), report: () => primary(app.t("results.report"), () => app.go(place.report(app))),
-    evidence: () => primary(app.t("results.evidence"), () => app.go(place.lacking(app, seen.standing.unlinked ? "evidence" : "proof"))),
+    evidence: () => primary(app.t("results.evidence"), () => app.go(place.lacking(app, seen.standing.agreeing ? "agrees" : seen.standing.unlinked ? "evidence" : "proof"))),
   };
-  const step = busy ? "wait" : ["review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : next === "report" && !seen.complete && (seen.standing.unlinked || weak(seen)) ? "evidence" : next; // A report settles nothing that is still open.
+  const step = busy ? "wait" : ["review", "documents"].includes(next) && seen.listed.some((x) => x.why.some(misfit)) ? "languages" : next === "report" && !seen.complete && (seen.standing.agreeing || seen.standing.unlinked || weak(seen)) ? "evidence" : next; // A report settles nothing that is still open.
   const about = busy && !last ? "running.first" : key === "complete" && (seen.waiting.total || seen.waiting.findings) ? "complete.findings" : `${key}.about`;
   return card(
     el("h2", { class: "results-standing" }, state(tone, app.t(`results.now.${key}`))),
@@ -135,7 +135,7 @@ const undecided = (waits) => waits.findings - waits.correct - waits.corrected;
 // Why a check is not complete. Each line is a number, and none of them says that something is wrong.
 function open(app, seen) {
   const { standing: found, files, waiting: waits } = seen;
-  const lead = { unlinked: "evidence", unproven: "proof" }; // Here a person can do something about it.
+  const lead = { agreeing: "agrees", unlinked: "evidence", unproven: "proof" }; // Here a person can do something about it.
   const lines = [[seen.unread, "unread"], [files.waiting, "waiting"], [seen.sources.filter((x) => x.gaps.length).length, "gaps"], [seen.never_read.length, "never"], [waits.decide, "open"], [waits.correct, "correct"], [waits.corrected, "corrected"], ...REASONS.map((x) => [found[x], x]), [weak(seen), "unproven"]].filter(([n]) => n);
   const kinds = { findings: undecided(waits), differences: waits.kinds.comparison ?? 0 };
   kinds.questions = waits.decide - kinds.findings - kinds.differences;

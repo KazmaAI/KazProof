@@ -131,13 +131,15 @@ supported                        1
 translations different           1
 translations as the original     1
 open findings                    2  (docs 1, translation 1)
-not linked                       7
+not linked                       3
+agree, not confirmed             2
 statements waiting for a person  0
 points to review in documents    2  (qualifier 1, unclear 1)
+Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
-One statement is contradicted now, one is supported, and one translation differs. `Incomplete` means that nobody has said yet what the other seven statements rest on. KazProof never counts them as right.
+One statement is contradicted now, one is supported, and one translation differs. `Incomplete` means that nobody has said yet what the other seven statements rest on. Nothing was found that speaks of three of them, two differ from the policy, and two say the same as the policy and wait for somebody who confirms it. KazProof never counts any of them as right.
 
 ## 4. See what has to be done
 
@@ -147,7 +149,7 @@ $ kazproof next project.toml --limit 2
 
 cause:f584ce4039c85eb83f23de9d  correct  High  for translation
   The passage “Only librarians can delete a member account.” differs: the restriction is missing
-  Correct the version, or confirm that both say the same.
+  Correct help/ar/account.md. help/en/account.md says the same as policy/lending.md:7, which decides.
   help/ar/account.md  help/ar/account.md says the same in Arabic as help/en/account.md
     The passage “Only librarians can delete a member account.” differs: the restriction is missing  E1
     E1  help/en/account.md  Line 3: The passage “Only librarians can delete a member account.” differs: the restriction is missing
@@ -166,7 +168,7 @@ cause:bca118cd6b8b512bdf28e8ca  correct  Medium  for docs
   kazproof fix propose project.toml cause:bca118cd6b8b512bdf28e8ca --actor NAME
 
 Go on with --after cause:bca118cd6b8b512bdf28e8ca
-Standing: 1 contradicted, 1 supported, 1 translation different, 1 translation as the original, 7 without evidence, 0 statements waiting for a person, 2 open findings (docs 1, translation 1), 2 points to review in documents
+Standing: 1 contradicted, 1 supported, 1 translation different, 1 translation as the original, 3 without evidence, 2 agreeing with a document that decides, 0 statements waiting for a person, 2 open findings (docs 1, translation 1), 2 points to review in documents
 ```
 
 Look at the same in a browser, with filters, in English or with `--in ar` in Arabic. Add `--open` and your browser opens it.
@@ -268,8 +270,10 @@ Evaluated at 2027-07-01T00:00:00Z
 supported                        2
 translations as the original     2
 open findings                    0
-not linked                       7
+not linked                       5
+agree, not confirmed             2
 statements waiting for a person  0
+Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof baseline freeze project.toml --actor kim
@@ -290,18 +294,20 @@ remediation  2
 selector     4
 snapshot     4
 source       3
-1 reason prevents a clean label. Run kazproof baseline verify to see them.
+2 reasons prevent a clean label. Run kazproof baseline verify to see them.
 
 $ kazproof baseline promote project.toml --approver rita --reason "Release 1"
 Not promoted. A clean label needs all of this resolved:
-  7 statements without evidence
+  5 statements without evidence
+  2 statements that agree with a document that decides, not confirmed
 
 $ kazproof baseline promote project.toml --approver rita --label provisional --until 2035-12-31T00:00:00Z --reason "Release 1, the other seven follow"
 baseline:91c07d35be2246f8a03d61b2  provisional, current, approved by rita on 2027-07-01, until 2035-12-31T00:00:00Z
-  open: 7 statements without evidence
+  open: 5 statements without evidence
+  open: 2 statements that agree with a document that decides, not confirmed
 ```
 
-Nothing is wrong any more, and still the state is not approved without a condition: seven statements have no evidence yet. Rita approves it for a limited time, and the approval says what was left open. For a full approval link these statements as in step 3, or decide them with `kazproof review decide`.
+Nothing is wrong any more, and still the state is not approved without a condition: five statements have no evidence yet, and nobody has confirmed that two others agree with the policy. Rita approves it for a limited time, and the approval says what was left open. For a full approval confirm the two with `kazproof review accept`, and link the others as in step 3 or decide them with `kazproof review decide`.
 
 A report for others comes in the formats that you name:
 
@@ -310,7 +316,7 @@ $ kazproof report project.toml --format html --format xlsx
 State of 2027-07-01T00:00:00Z
 outstanding findings  0
 affected places       0
-open questions        7  (unlinked 7)
+open questions        7  (agrees 2, unlinked 5)
 since 2027-07-01      no change
 The audit is incomplete.
 
@@ -347,7 +353,7 @@ In documents: 1 new point
   unclear  A book is returned within 28 days.  (policy/lending.md:5)
     help/ar/loans.md:5  أعد الكتاب خلال 21 يومًا.  comparison:012ec1221f1dbd0456dc6b3a
       value: at most 21 days, governing: at most 28 days
-Standing: 2 supported, 1 translation different, 1 translation as the original, 7 without evidence, 0 statements waiting for a person, 1 open finding (translation 1), 1 point to review in documents
+Standing: 2 supported, 1 translation different, 1 translation as the original, 4 without evidence, 2 agreeing with a document that decides, 0 statements waiting for a person, 1 open finding (translation 1), 1 point to review in documents
 ```
 
 `watch` checks only what the change can touch. The rule and the program agree again. The Arabic page was forgotten.
@@ -401,11 +407,12 @@ remediation  3
 selector     4
 snapshot     8
 source       3
-1 reason prevents a clean label. Run kazproof baseline verify to see them.
+2 reasons prevent a clean label. Run kazproof baseline verify to see them.
 
 $ kazproof baseline promote project.toml --approver rita --label provisional --until 2035-12-31T00:00:00Z --reason "Release 2, the other seven follow"
 baseline:2e6f9b1047cd83a5f1b2906c  provisional, current, approved by rita on 2027-07-01, until 2035-12-31T00:00:00Z
-  open: 7 statements without evidence
+  open: 5 statements without evidence
+  open: 2 statements that agree with a document that decides, not confirmed
 
 $ kazproof baseline list project.toml
 2027-07-01T09:00:00Z  audit       baseline:5a1f386ccfcd045bea6e1dca  0 open  7 unknown

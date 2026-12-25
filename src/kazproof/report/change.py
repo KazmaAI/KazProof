@@ -13,7 +13,7 @@ from .texts import shorten
 from .view import HARMLESS, OPEN_KINDS, Open, Place, Report, Spot
 
 ADDED, SETTLED = ("new", "reopened"), ("corrected", "closed", "withdrawn", "accepted")
-QUIET = ("unlinked", "unclassified", *HARMLESS)  # Nobody has checked these yet, which says nothing against them.
+QUIET = ("agrees", "unlinked", "unclassified", *HARMLESS)  # Nobody has checked these yet, which says nothing against them.
 GATE = {"passed": "gate passed", "failed": "gate failed", "undecided": "gate undecided", "off": "gate off"}
 ROWS, PLACES, FEW, LONG = 10, 3, 5, 160
 SIZE = 60_000  # characters. Services that show such a note refuse a little more.

@@ -51,7 +51,7 @@ $ kazproof audit project.toml
 Evaluated at 2027-07-01T00:00:00Z
 contradicted                     1
 open findings                    1  (docs 1)
-not linked                       3
+not linked                       1
 statements waiting for a person  0
 points to review in documents    2  (conflict 2)
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.

@@ -103,8 +103,8 @@ async function list(root, app, query) {
   function none(evaluated, waiting, counts, standing) {
     if (!evaluated) return empty(t("review.never"), t("review.never.about"), to(t("review.overview"), `/project/${app.project}`));
     if (waiting || FILTERS.some((x) => chosen[x])) return empty(t("review.nofit"), t("review.nofit.about"), button(t("review.clear"), () => clear.click()));
-    const later = counts.state?.confirmed ?? 0, open = [["unlinked", standing?.unlinked], ["unproven", (standing?.verdicts?.insufficient ?? 0) + (standing?.verdicts?.partial ?? 0) - (standing?.undecided ?? 0)], ["unread", (standing?.unread_pages ?? 0) + (standing?.partial_pages ?? 0)], ["confirmed", later]].filter(([, n]) => n);
-    const lead = { unlinked: "evidence", unproven: "proof" };
+    const later = counts.state?.confirmed ?? 0, open = [["agreeing", standing?.agreeing], ["unlinked", standing?.unlinked], ["unproven", (standing?.verdicts?.insufficient ?? 0) + (standing?.verdicts?.partial ?? 0) - (standing?.undecided ?? 0)], ["unread", (standing?.unread_pages ?? 0) + (standing?.partial_pages ?? 0)], ["confirmed", later]].filter(([, n]) => n);
+    const lead = { agreeing: "agrees", unlinked: "evidence", unproven: "proof" };
     return el("div", {}, empty(t("review.none"), t("review.none.about"), to(t("review.overview"), `/project/${app.project}`), later ? to(t("review.tocorrect"), `/project/${app.project}/correct`) : null),
       open.length ? [head(t("review.open")), facts(open.map(([name, n]) => [lead[name] ? to(t(`review.open.${name}`), lackAt(app, { lack: lead[name] })) : t(`review.open.${name}`), app.number(n)]))] : null);
   }

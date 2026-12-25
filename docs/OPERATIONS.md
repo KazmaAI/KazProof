@@ -41,7 +41,7 @@ $ kazproof audit project.toml
 Evaluated at 2027-07-01T00:00:00Z
 contradicted                     1
 open findings                    1  (docs 1)
-not linked                       3
+not linked                       1
 statements waiting for a person  0
 points to review in documents    2  (conflict 2)
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
@@ -61,7 +61,7 @@ KazProof starts nothing by itself. Let the scheduler of your system run this com
 ```console
 $ kazproof watch project.toml --as-of now
 No change since the evaluation at 2027-07-01T00:00:00Z.
-Standing: 1 contradicted, 3 without evidence, 0 statements waiting for a person, 0 open findings, 2 points to review in documents
+Standing: 1 contradicted, 1 without evidence, 0 statements waiting for a person, 0 open findings, 2 points to review in documents
 ```
 
 **`--as-of now` matters.** The time in `project.toml` is fixed, so that everybody gets the same result from the same files. Without `--as-of now` no time passes: no exception ends, and no policy takes effect.
@@ -121,7 +121,7 @@ source      4
 
 $ kazproof watch project.toml --as-of now
 No change since the evaluation at 2027-07-01T09:00:00Z.
-Standing: 1 contradicted, 3 without evidence, 0 statements waiting for a person, 0 open findings, 2 points to review in documents
+Standing: 1 contradicted, 1 without evidence, 0 statements waiting for a person, 0 open findings, 2 points to review in documents
 ```
 
 Nothing has to be read or decided again. The same works on another computer: copy the folder of the project and the saved folder there, and run `workspace restore`.
@@ -163,7 +163,7 @@ Direct effects: 0 of 0 rechecked answers
 Over: 1 exception or delay
   open again  Medium  for docs  The position of a parcel is kept for 90 days.
     It was accepted until 2027-08-01. The page is rewritten in July
-Standing: 1 contradicted, 3 without evidence, 0 statements waiting for a person, 1 open finding (docs 1), 2 points to review in documents
+Standing: 1 contradicted, 1 without evidence, 0 statements waiting for a person, 1 open finding (docs 1), 2 points to review in documents
 
 $ kazproof inbox project.toml --owner writers
 2 pieces of work for writers

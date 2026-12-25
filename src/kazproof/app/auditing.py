@@ -229,6 +229,7 @@ def standing(store: Store, moment: str | None = None) -> dict[str, Any]:
         verdicts[decision.verdict] += 1
         basis[decision.basis] += 1
     needless = exemption(store, moment or (evaluated(store) or {}).get("moment"))
+    beside = comparing.beside(store)
     places: Counter[str] = Counter()
     linked: Counter[str] = Counter()
     ruling = {s.id for s in store.heads("source") if s.role == "obligation"}
@@ -237,7 +238,7 @@ def standing(store: Store, moment: str | None = None) -> dict[str, Any]:
     for occurrence in store.heads("occurrence"):
         if occurrence.state != "removed" and occurrence.id not in shown_:
             places[occurrence.status] += 1
-            linked["decided" if occurrence.id in decided else needless(occurrence) or "unlinked"] += 1
+            linked["decided" if occurrence.id in decided else needless(occurrence) or stands(beside, occurrence.id)] += 1
         duties += occurrence.state == "current" and occurrence.source in ruling and occurrence.id not in decided and r.split_ref(occurrence.claim)[0] in demands
     found = list(store.heads("finding"))
     findings = Counter(f.status for f in found)
@@ -249,7 +250,7 @@ def standing(store: Store, moment: str | None = None) -> dict[str, Any]:
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
     shown = surface.recorded(store)
-    return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "set_aside": linked["set aside"],
+    return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(basis), "occurrences": sort(places), "unlinked": linked["unlinked"], "agreeing": linked["agrees"], "differing": linked["differs"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
             "undecided": undecided, "unclassified": len(unclassified(store, decided)), "duties": duties,
             "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown),
@@ -270,22 +271,28 @@ def exemption(store: Store, moment: str | None) -> Callable[[r.Occurrence], str]
     return why
 
 
-LACKING = ("evidence", "proof")
+def stands(beside: Mapping[str, r.Comparison], ident: str) -> str:
+    """How a statement without an answer stands to the documents that decide: agrees, differs, or unlinked if none of them was found to say something about it."""
+    return "unlinked" if (pair := beside.get(ident)) is None else "agrees" if pair.relation in comparing.AGREES else "differs"
+
+
+LACKING = ("evidence", "proof", "agrees")
 
 
 def lacks(store: Store, what: str) -> set[str]:
-    """The statements that keep a check incomplete, as `standing` counts them. Without `evidence`: they need some, and the last check had no answer for them.
-    Without `proof`: their evidence was compared and does not show enough, or a person said so."""
+    """The statements that keep a check incomplete, as `standing` counts them. Without `evidence`: they need some, and nobody named any and no document that decides was found to speak of them.
+    `agrees`: a document that decides says the same, and nobody confirmed it. Without `proof`: their evidence was compared and does not show enough, or a person said so."""
     current = [d for d in decisions(store) if store.get(r.split_ref(d.occurrence)[0]).method not in PAIRED]
     if what == "proof":
         return {r.split_ref(d.occurrence)[0] for d in current if d.verdict in ("insufficient", "partial") and d.method != "unjudged"}
     needless, decided = exemption(store, (evaluated(store) or {}).get("moment")), {r.split_ref(d.occurrence)[0] for d in current}
-    return {o.id for o in store.heads("occurrence") if o.state != "removed" and o.method not in PAIRED and o.id not in decided and not needless(o)}
+    beside, wanted = comparing.beside(store), "agrees" if what == "agrees" else "unlinked"
+    return {o.id for o in store.heads("occurrence") if o.state != "removed" and o.method not in PAIRED and o.id not in decided and not needless(o) and stands(beside, o.id) == wanted}
 
 
 def incomplete(state: dict[str, Any]) -> bool:
     """True while something required is unknown, unresolved or waiting for a reviewer, and if there is nothing that could have been examined."""
-    return bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"] or state["unread_pages"] or state["partial_pages"]
+    return bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["agreeing"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"] or state["unread_pages"] or state["partial_pages"]
                 or any(n for k, n in state["occurrences"].items() if k != "resolved")
                 or any(n for k, n in state["evidence"].items() if k not in ("resolved", "moved")))
 
@@ -317,7 +324,7 @@ READING = {"unread_pages": "that could not be read", "partial_pages": "read in p
 
 def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
-    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
+    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else []) + ([f"{state['agreeing']} agreeing with a document that decides"] if state["agreeing"] else [])
     return ", ".join([*parts, f"{count(state['review'] + state['undecided'], 'statement')} waiting for a person", count(open_findings(state), "open finding") + (f" ({_owners(state)})" if open_findings(state) else ""),
                       *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
                       *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else []),
@@ -358,7 +365,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + silent + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = incomplete(state) or completeness(reports) != "complete"
     opened = open_findings(state)
-    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]),
+    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]), *([("agree, not confirmed", state["agreeing"])] if state["agreeing"] else []),
                                                ("statements waiting for a person", state["review"] + state["undecided"]),
                                                *([("points to review in documents", f"{sum(state['comparisons'].values())}  ({', '.join(f'{k} {n}' for k, n in state['comparisons'].items())})")] if state["comparisons"] else []),
                                                *([("statements that nobody classified", state["unclassified"])] if state["unclassified"] else []),
@@ -369,6 +376,8 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     lines += [f"The earlier audit cannot be confirmed. {x}" for x in notes]
     if links.new:
         lines.append(f"Linked {count(links.new, 'statement')} to command lines in the code")
+    if state["agreeing"]:
+        lines.append("Statements that agree with a document that decides wait for somebody who confirms it. Use kazproof review accept with --relation same --relation agrees")
     if state["undocumented"]:
         lines.append("Use kazproof inventory to see the public names that no document describes")
     told = list(dict.fromkeys(unread_line(g, "Incomplete" if partial else "Note") for g in gaps))

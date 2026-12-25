@@ -8,6 +8,9 @@ from __future__ import annotations
 
 # What was refused, and why -------------------------------------------------------------------------------------------
 REFUSALS = {
+    # Documents in two languages
+    "by their names no further page belongs to a page in another language. Nothing was written": "لا تدل الأسماء على مستندات متقابلة أخرى بلغتين. لم يُكتب شيء.",
+    "name each folder with its whole path": "اختر كل مجلد بمساره الكامل.",
     # Causes and corrections
     "the sources were captured again after the last evaluation, run kazproof watch first": "قُرئت المستندات من جديد ولم تُقارن بعد. أعد الفحص في النظرة العامة أولًا.",
     "{x} exceeds 16 MiB": "الملف «{0}» أكبر من 16 م.ب.",
@@ -273,6 +276,7 @@ REFUSALS = {
 
 # Reasons that the program writes into the history and beside findings -------------------------------------------------
 REASONS = {
+    "What decides between two languages": "أُعيد النظر في اللغتين مقارنةً بالمستند المرجعي",
     "Evaluated at {day}": "قُيّمت المستندات على أساس {0}", "Compared at {day}": "قورنت المستندات على أساس {0}", "Configured sources": "مصادر المشروع",
     "Read {n} pages of {name}": "قُرئت صفحات من المصدر «{1}»، وعددها: {0}", "Editions of {name}": "نسخ المصدر «{0}»", "Captured {name}": "قُرئ المصدر «{0}»", "{name} could not be read": "تعذّرت قراءة المصدر «{0}»",
     "Exceptions that ended before {day}": "استثناءات انتهت قبل {0}", "Statements that nobody makes any more": "عبارات لم تعد في أي مستند", "Statements about {x}": "عبارات عن {0}", "Pages of {name}": "صفحات {0}", "Pages that are no longer compared": "صفحات لم تعد تُقارن",

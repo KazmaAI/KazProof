@@ -36,6 +36,7 @@ def reconcile(case: TestCase, config: Path) -> view.Report | None:
     case.assertEqual(report.total("statements", "basis").counts, told["basis"])
     case.assertEqual(count(p.found for p in statements), told["occurrences"])
     case.assertEqual(sum(p.standing in ("unlinked", "unclassified") for p in statements), told["unlinked"])
+    case.assertEqual([sum(p.standing == x for p in statements) for x in ("agrees", "differs")], [told["agreeing"], told["differing"]])
     case.assertEqual(sum(p.standing == "set aside" for p in statements), told["set_aside"])
     case.assertEqual(report.total("findings", "status").counts, told["findings"])
     for by, name in (("severity", "severity"), ("owner", "owners")):

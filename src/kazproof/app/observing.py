@@ -106,10 +106,12 @@ def unlinked(store: Store, affected: Affected) -> list[dict[str, Any]]:
     compared = pairing.examined(store)
     read = {(c.source, c.path) for c in store.heads("coverage", method=extracting.METHOD_COVERAGE, status="checked")}
 
+    beside = comparing.beside(store)
+
     def unproven(items: Iterable[r.Occurrence]) -> list[r.Occurrence]:
-        """Statements that need evidence and have none."""
+        """Statements that need evidence and have none, not even a document that decides and speaks of the same."""
         claims = {o.id: r.split_ref(o.claim)[0] for o in items if o.method == METHOD}
-        return [o for o in items if o.id in claims and claims[o.id] not in exempt and not linked(store, claims[o.id])]
+        return [o for o in items if o.id in claims and o.id not in beside and claims[o.id] not in exempt and not linked(store, claims[o.id])]
     for item in affected.sources:
         source = store.get(item.source)
         places: dict[str, list[r.Occurrence]] = defaultdict(list)

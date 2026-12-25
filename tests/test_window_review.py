@@ -56,7 +56,7 @@ class ReviewCase(WindowCase, DeskCase):
 
     def without(self, text: str) -> str:
         """The place of a statement that no evidence is named for."""
-        return next(x["occurrence"] for x in self.ask("review.lacking", project=self.project, what="evidence")["result"]["statements"] if text in x["text"])
+        return next(x["occurrence"] for x in self.result("statements", self.config)["statements"] if text in x["text"] and x["source"] != "policy" and not x["evidence"])
 
     def last(self) -> int:
         with Store.open(load_project(self.config).state, readonly=True) as store:
@@ -182,9 +182,24 @@ class ActionTests(ReviewCase):
                 self.do("unlink", ident)
 
     def test_statements_without_evidence_are_those_that_the_check_counts(self):
-        for what in ("evidence", "proof"):
+        for what in ("evidence", "agrees", "proof"):
             self.assertEqual(self.ask("review.lacking", project=self.project, what=what)["result"], json.loads(self.cli("statements", self.config, "--lacking", what, "--limit", "50", "--json"))["result"])
         self.assertEqual(self.ask("review.lacking", project=self.project, what="evidence")["result"]["total"], self.ask("results.status", project=self.project)["result"]["standing"]["unlinked"])
+
+    def test_statements_that_agree_are_confirmed_at_once_and_nothing_else(self):
+        self.write("help/en/again.md", "# Again\n\n" + (self.base / "policy/lending.md").read_text(encoding="utf-8").partition("\n\n")[2])
+        self.job("results.check", project=self.project)
+        before = self.ask("results.status", project=self.project)["result"]["standing"]
+        found = self.ask("review.lacking", project=self.project, what="agrees")["result"]["statements"]
+        self.assertEqual(len(found), before["agreeing"])
+        self.assertTrue(found and all(x["agrees_with"]["text"] for x in found))
+        self.home.set(person="")
+        self.assertIn("say who you are", self.job("review.agree", state="failed", project=self.project, reason="x")["error"])
+        self.home.set(person="Rana")
+        self.job("review.agree", project=self.project, reason="The same rules")
+        self.job("results.check", project=self.project)
+        after = self.ask("results.status", project=self.project)["result"]["standing"]
+        self.assertEqual((after["agreeing"], after["verdicts"].get("supported", 0) - before["verdicts"].get("supported", 0), after["comparisons"]), (0, before["agreeing"], before["comparisons"]))
 
     def test_the_list_and_one_piece_are_those_of_the_console(self):
         for given, words in (({}, ()), ({"kind": ["comparison"], "language": ["ar"]}, ("--kind", "comparison", "--language", "ar")), ({"text": "--limit 3", "state": ["all"]}, ("--text=--limit 3", "--state", "all")),
@@ -319,6 +334,26 @@ class PageTests(ReviewCase):
     def tearDown(self):
         self.assertEqual(self.page.errors, [])
         self.assertEqual([x for x in self.page.asked if not x.startswith((f"http://127.0.0.1:{self.port}/", "about:", "data:", "blob:"))], [])
+
+    def test_statements_that_agree_with_one_answer(self):
+        self.write("help/en/again.md", "# Again\n\nA book is returned within 21 days.\n\nOnly librarians can delete a member account.\n")
+        self.job("results.check", project=self.project)
+        for language in ("en", "ar"):
+            self.open("/evidence/agrees", language)
+            self.assertIn(say("lack.agrees.with", language), self.page.text("#page"))
+            self.assertEqual(len(self.texts()), 2)
+            self.page.click(".review-open")
+            self.ready("document.querySelector('.review-number code')?.innerText.startsWith('comparison:')")
+        self.open("/evidence/agrees", "ar")
+        self.page.click("#page button.primary", say("lack.agrees.all", "ar"))
+        self.page.wait("!!document.querySelector('dialog textarea')")
+        self.assertIn("2", self.page.text("dialog"))
+        self.page.fill("dialog textarea", "The same rules")
+        self.page.click("dialog button.primary")
+        self.page.wait(f"document.querySelector('#said').innerText.includes({json.dumps(say('lack.agrees.done', 'ar'))})")
+        self.job("results.check", project=self.project)
+        standing = self.ask("results.status", project=self.project)["result"]["standing"]
+        self.assertEqual((standing["agreeing"], standing["verdicts"]["supported"]), (0, 2))
 
     def test_the_list_with_its_filters(self):
         self.open()

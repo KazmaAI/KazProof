@@ -72,7 +72,26 @@ class ProposalTests(ComparingCase):
         self.watch()
         self.assertEqual(self.verdicts(), {})
         state = self.result("audit", self.config, code=3)["state"]
-        self.assertEqual((state["comparisons"], state["findings"], state["unlinked"]), ({"conflict": 1}, {}, 4))
+        self.assertEqual((state["comparisons"], state["findings"], state["unlinked"], state["agreeing"], state["differing"]), ({"conflict": 1}, {}, 0, 3, 1))
+
+    def test_what_counts_as_without_evidence(self):
+        """Only what no document that decides speaks of. What agrees waits for a person and keeps the check incomplete."""
+        self.page("data", [*HELP, "The office has 12 rooms."])
+        self.every()
+        state = lambda: {k: v for k, v in self.result("audit", self.config, code=None)["state"].items() if k in ("unlinked", "agreeing", "differing", "verdicts")}  # noqa: E731
+        self.assertEqual(state(), {"unlinked": 1, "agreeing": 3, "differing": 1, "verdicts": {}})
+        listed = lambda what: [x["text"] for x in self.result("statements", self.config, "--lacking", what)["statements"]]  # noqa: E731
+        self.assertEqual((listed("evidence"), listed("agrees")), (["The office has 12 rooms."], [HELP[0], HELP[2], HELP[3]]))
+        self.assertIn("agrees with policy/retention.md:8  Invoices are kept for 7 years.", self.cli("statements", self.config, "--lacking", "agrees"))
+        self.cli("baseline", "freeze", self.config, "--reason", "x", "--actor", "rana")
+        blocked = {x["reason"]: x["count"] for x in self.result("baseline", "verify", self.config, code=None)["blockers"]}
+        self.assertEqual((blocked["statements without evidence"], blocked["statements that agree with a document that decides, not confirmed"]), (1, 3))
+        self.dismiss(self.every()[HELP[2]]["comparison"])
+        self.assertEqual(state(), {"unlinked": 2, "agreeing": 2, "differing": 1, "verdicts": {}}, "a person said that it is about something else")
+        self.cli("review", "accept", self.config, "--relation", "same", "--relation", "agrees", "--reason", "the same", "--actor", "rana")
+        self.assertEqual(state(), {"unlinked": 2, "agreeing": 0, "differing": 1, "verdicts": {"supported": 2}})
+        self.page("data", ["We keep invoices for 9 years.", "The office has 12 rooms."])
+        self.assertEqual([state()[k] for k in ("unlinked", "agreeing", "differing")], [1, 0, 0])
 
     def test_a_contradiction_comes_before_what_is_only_unclear(self):
         """By place alone it would be the last one."""

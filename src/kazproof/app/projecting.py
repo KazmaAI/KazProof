@@ -20,7 +20,7 @@ from ..report import view as v
 from ..review import causes
 from ..storage.store import Store
 from . import comparing, extracting, findings, surface
-from .auditing import examined, exemption, incomplete, never_read, standing
+from .auditing import examined, exemption, incomplete, never_read, standing, stands
 from .capture import UNREAD, manifest_of, read_at, too_old, unread
 
 
@@ -136,13 +136,13 @@ class Projection:
 
     @cached_property
     def standings(self) -> dict[str, str]:
-        needless = exemption(self.store, self.frame.basis["moment"])
+        needless, beside = exemption(self.store, self.frame.basis["moment"]), comparing.beside(self.store)
         decided = {r.split_ref(self.decisions[i].occurrence)[0] for i in self.current}
         found = {}
         for item in self.occurrences.values():
             claim = self.claims[r.split_ref(item.claim)[0]]
             found[item.id] = ("removed" if item.state == "removed" else "decided" if item.id in decided or item.method in PAIRED else
-                              needless(item) or ("unclassified" if claim.disposition == "unclassified" else "unlinked"))
+                              needless(item) or (stands(beside, item.id) if item.id in beside else "unclassified" if claim.disposition == "unclassified" else "unlinked"))
         return found
 
     def place_row(self, item: r.Occurrence) -> v.Place:
@@ -263,18 +263,21 @@ class Projection:
                 yield self._about(kind, self.occurrences[r.split_ref(item.occurrence)[0]], item.id, item.reason, item)
 
     def _statements(self) -> Iterator[v.Open]:
-        ruling = {s.id for s in self.sources.values() if s.role == "obligation"}
+        ruling, beside = {s.id for s in self.sources.values() if s.role == "obligation"}, comparing.beside(self.store)
         for item in self.occurrences.values():
-            stands, claim = self.standings[item.id], self.claims[r.split_ref(item.claim)[0]]
-            if stands == "removed" or item.method in PAIRED:
+            state, claim = self.standings[item.id], self.claims[r.split_ref(item.claim)[0]]
+            if state == "removed" or item.method in PAIRED:
                 continue
-            if stands == "unlinked":
+            if state == "unlinked":
                 yield self._about("unlinked", item, item.id, "No evidence is linked.")
-            if claim.disposition == "unclassified" and stands != "decided":  # Also in a governing document: the sentence can be a duty that nobody noticed.
+            if state == "agrees":
+                governing = self.occurrences[beside[item.id].governing]
+                yield self._about("agrees", item, item.id, f"{_name(governing.source)}/{governing.locator.label()} says the same. Nobody confirmed that both speak of the same thing.", more=[_name(governing.source)])
+            if claim.disposition == "unclassified" and state != "decided":  # Also in a governing document: the sentence can be a duty that nobody noticed.
                 yield self._about("unclassified", item, item.id, (claim.extra or {}).get("why") or "Nobody classified the statement.")
             if item.status != "resolved":
                 yield self._about("place", item, item.id, f"The place of the statement is {item.status}.")
-            if stands != "decided" and item.source in ruling and item.state == "current" and claim.disposition == "checkable" and claim.modality in ("must", "must_not"):
+            if state != "decided" and item.source in ruling and item.state == "current" and claim.disposition == "checkable" and claim.modality in ("must", "must_not"):
                 yield self._about("duty", item, item.id, "Nobody compared this duty with the product.", question="behavior")
 
     def _evidence(self) -> Iterator[v.Open]:
