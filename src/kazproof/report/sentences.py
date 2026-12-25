@@ -175,6 +175,7 @@ REFUSALS = {
     "the state directory belongs to project {x}, the configuration names {x}": "تخص البيانات المحفوظة المشروع «{0}»، ولكن ملف المشروع يذكر «{1}».",
     "{x} is a file, name a folder": "«{0}» ملف. اختر مجلدًا.",
     "there is no former state {x}. kazproof workspace status names them": "لا توجد بيانات سابقة باسم «{0}».",
+    "nothing can be written there, the folder overlaps with the source {x}": "لا يمكن الكتابة هناك، لأن المجلد يتداخل مع مجلد المستندات «{0}». اختر مجلدًا آخر.", "nothing can be written there, the folder overlaps with the state": "لا يمكن الكتابة هناك، لأن بيانات المشروع محفوظة في هذا المجلد. اختر مجلدًا آخر.",
     "nothing can be written there, the folder overlaps with {x}": "لا يمكن الكتابة هناك، لأن المجلد يتداخل مع «{0}». اختر مجلدًا آخر.",
     "the folder of {x} overlaps with {x}. Name a folder that holds only the documents": "يتداخل مجلد «{0}» مع «{1}». اختر مجلدًا لا يحتوي إلا على المستندات.",
     "stopped after {n} of {n} statements, repeat the command to continue": "أُوقف الفحص بعد {0} من {1} عبارة. ابدأ الفحص من جديد لإكماله.",

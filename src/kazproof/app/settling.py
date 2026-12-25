@@ -43,10 +43,10 @@ def _bare(text: str) -> str:
 
 
 def _statements(store: Store, source: str, path: str, text: str, line: int | None) -> list[r.Occurrence]:
-    """What was read from this passage. A sentence can hold two statements, and a cell stands in a longer one. If several places have the same words, the line tells which one it is."""
+    """What was read from this passage. A sentence can hold two statements, and a cell stands in a longer one. If several places have the same words, the line tells which one it is. What an earlier audit wrote down about it was read here as well, so that is no second statement."""
     passage, whole, near = _bare(text), [], []
     for item in map(store.get, dict.fromkeys((*store.lookup("path", f"{source} {path}", kind="occurrence"), *store.lookup("place", path, kind="occurrence")))):
-        if item.source != source or item.method in PAIRED or item.state == "removed" or (item.locator.path or item.path) != path:
+        if item.source != source or item.method in (*PAIRED, "import") or item.state == "removed" or (item.locator.path or item.path) != path:
             continue
         said = _bare(store.get(item.claim).text)
         if said and passage and (f" {said} " in f" {passage} " or f" {passage} " in f" {said} "):

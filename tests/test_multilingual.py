@@ -14,7 +14,7 @@ from kazproof.domain.errors import InvalidInput
 from kazproof.project import load_project
 from kazproof.sources import files
 from kazproof.storage.store import Store
-from support import reference
+from support import archive, old, reference
 from support.project import ProjectCase, source_toml
 
 TRANSLATION = '''
@@ -330,6 +330,17 @@ class SettledTests(ProjectCase):
         self.write("docs/ar/a.md", "# المدد\n\n| الشيء | المدة |\n| --- | --- |\n| تُحفظ السجلات لمدة | 30 يومًا |\n| تنتظر الطرود لمدة | 10 أيام |\n")
         self.write("rules/r.md", "# Rules\n\nRecords are kept for 30 days.\n")
         self.assertEqual(self.found().suggested_fix, "")
+
+    def test_an_earlier_audit_of_the_same_sentence_hides_no_answer(self):
+        """What that audit wrote down stands beside what was read here, and it is not a second row with these words."""
+        self.write("docs/en/a.md", "# Times\n\n| Thing | Time |\n| --- | --- |\n| Records are kept for | 30 days |\n")
+        self.write("docs/ar/a.md", "# المدد\n\n| الشيء | المدة |\n| --- | --- |\n| تُحفظ السجلات لمدة | 14 يومًا |\n")
+        self.write("rules/r.md", "# Rules\n\nRecords are kept for 30 days.\n")
+        told = self.found().suggested_fix
+        self.assertEqual(told, "Correct docs/ar/a.md. docs/en/a.md says the same as rules/r.md:3, which decides.")
+        audit = old.write(self.base / "old", [archive.claim("C-1", "en/a.md", 5, "Records are kept for 30 days", "TRUE", ["r.md:3"], "en"), archive.claim("C-2", "ar/a.md", 5, "14 يومًا", "FALSE", ["r.md:3"], "ar")], [dict(id="F-1", claim_id="C-2", severity="High", fix_in="docs", topic="Old", actual="Wrong", suggested_fix="Look")])
+        self.cli("import", self.config, audit, "--map", "documents=docs", "--map", "evidence=rules", "--actor", "rana")
+        self.assertEqual(self.found().suggested_fix, told)
 
     def test_what_a_person_said_stays(self):
         self.say(30, 14, 30)
