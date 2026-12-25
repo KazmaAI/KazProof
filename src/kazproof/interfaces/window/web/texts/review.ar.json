@@ -43,6 +43,7 @@
  "review.open.agreeing": "تتفق مع مستند مرجعي، ولم تُؤكَّد",
  "review.open.unlinked": "عبارات بلا أدلة",
  "review.open.unproven": "عبارات غير مثبتة",
+ "review.open.unfound": "عبارات لم يُعثر عليها مجددًا",
  "review.open.unread": "صفحات لم تُقرأ كاملة",
  "review.open.confirmed": "ملاحظات بانتظار تصحيح",
  "review.tocorrect": "الانتقال إلى التصحيحات",

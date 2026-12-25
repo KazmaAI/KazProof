@@ -14,6 +14,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app import present
 from kazproof.report import view
+from support import archive
 from support.office import docx, par
 from support.old import BESIDE, FOUND, NOW, PAGES, SAID, OldCase, rows, write
 
@@ -355,6 +356,36 @@ class LongerTests(OldCase):
             told = (target / f"report.{language}.md").read_text(encoding="utf-8")
             self.assertIn(words, told)
             self.assertIn("if it has no scratches", told)
+
+
+class OldAnswerTests(OldCase):
+    """What the earlier audit called right, and its page has got a condition since. Every page and report counts it in the same way, and none calls the check complete."""
+
+    def test_nobody_knows_whether_it_still_holds(self):
+        self.write("policy/rules.md", "# Rules\n\nA return costs 4 EUR.\n")
+        for name in ("ar/returns.md", "en/delivery.md"):
+            (self.base / "help" / name).unlink()
+        self.archive = write(self.base / "short", [archive.claim("C-1", "en/returns.md", 3, "A return costs 4 EUR", "TRUE", ["rules.md:3"], "en", question="obligation")], [])
+        for page, reach in (("A return costs 4 EUR.", "waiting"), ("A return costs 4 EUR only for members.", "partial")):
+            self.write("help/en/returns.md", f"# Returns\n\n{page}\n")
+            self.check()
+            self.bring() if reach == "waiting" else None
+            told = self.cli("audit", self.config, code=None)
+            found = self.result("status", self.config, code=None)
+            self.assertEqual((found["reach"], found["standing"]["unfound"], found["standing"]["verdicts"]), (reach, int(reach == "partial"), {"supported": 1}))
+            self.assertEqual("statements that were not found again" in told, reach == "partial")
+            self.assertEqual(self.places(), found["standing"]["unfound"])
+        ident = self.result("statements", self.config, code=None)["statements"][0]["occurrence"]
+        self.cli("review", "decide", self.config, ident, "--question", "obligation", "--verdict", "supported", "--reason", "The rules hold for members too", "--actor", "Rana")
+        self.check()
+        self.assertEqual((self.result("status", self.config, code=None)["reach"], self.places()), ("waiting", 0))
+
+    def places(self) -> int:
+        """How many statements the report lists as not found again."""
+        out = self.base / "out"
+        shutil.rmtree(out, ignore_errors=True)
+        self.cli("report", self.config, "--output", out, "--format", "json", code=None)
+        return sum(x.kind == "place" for x in view.read((out / "report.json").read_text(encoding="utf-8")).open)
 
 
 class PlaceTests(OldCase):

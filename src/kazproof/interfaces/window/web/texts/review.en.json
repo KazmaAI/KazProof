@@ -43,6 +43,7 @@
  "review.open.agreeing": "Agree with a document that decides, not confirmed",
  "review.open.unlinked": "Statements without evidence",
  "review.open.unproven": "Statements that are not proven",
+ "review.open.unfound": "Statements that were not found again",
  "review.open.unread": "Pages that were not read completely",
  "review.open.confirmed": "Findings that wait for a correction",
  "review.tocorrect": "Go to the corrections",

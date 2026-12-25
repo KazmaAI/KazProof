@@ -21,7 +21,7 @@ from ..report import view as v
 from ..review import causes
 from ..storage.store import Store
 from . import comparing, extracting, findings, present, surface
-from .auditing import examined, exemption, never_read, reach, standing, stands
+from .auditing import examined, exemption, never_read, reach, standing, stands, unfound
 from .capture import UNREAD, manifest_of, read_at, too_old, unread, view_of
 
 
@@ -154,7 +154,11 @@ class Projection:
 
     @cached_property
     def state(self) -> dict[str, Any]:
-        return standing(self.store, self.frame.basis)
+        return standing(self.store, self.frame.basis, self.unfound)
+
+    @cached_property
+    def unfound(self) -> set[str]:
+        return unfound(self.store, self.today)
 
     @cached_property
     def standings(self) -> dict[str, str]:
@@ -302,7 +306,7 @@ class Projection:
                 yield self._about("agrees", item, item.id, f"{_name(governing.source)}/{governing.locator.label()} says the same. Nobody confirmed that both speak of the same thing.", more=[_name(governing.source)])
             if claim.disposition == "unclassified" and state != "decided":  # Also in a governing document: the sentence can be a duty that nobody noticed.
                 yield self._about("unclassified", item, item.id, (claim.extra or {}).get("why") or "Nobody classified the statement.")
-            if item.status != "resolved":
+            if item.id in self.unfound:
                 yield self._about("place", item, item.id, LOST.get(self.today.of(item).became) or f"The place of the statement is {item.status}.")
             if state != "decided" and item.source in ruling and item.state == "current" and claim.disposition == "checkable" and claim.modality in ("must", "must_not"):
                 yield self._about("duty", item, item.id, "Nobody compared this duty with the product.", question="behavior")

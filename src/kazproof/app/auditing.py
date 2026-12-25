@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from ..domain import records as r
 from ..domain.errors import Cancelled, InvalidInput
@@ -230,8 +230,18 @@ def unopened(store: Store, described: Iterable[Mapping[str, Any]] = ()) -> Itera
             yield source.id, path
 
 
-def standing(store: Store, basis: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Totals of the current state, computed from the records alone. A frozen state has no runs, so its `basis` is given."""
+def unfound(store: Store, today: present.Today | None = None) -> set[str]:
+    """Statements that are not at their place in the documents. If only an earlier audit has answered, a sentence that holds the old words and more counts as well: a "not" or a condition in it can make it another one, so nobody can tell whether the old answer still holds. It does not count any more as soon as a rule or a person here has answered, or somebody confirmed or accepted the finding."""
+    here = {r.split_ref(d.occurrence)[0] for d in decisions(store) if d.basis != "imported"}
+    for finding in store.heads("finding", status=("triaged", "proposed", "applied", "awaiting_verification", "accepted")):
+        here.update(r.split_ref(store.get(d).occurrence)[0] for d in finding.decisions)
+    today = today or present.newest(store)
+    return {o.id for o in store.heads("occurrence") if o.state != "removed" and o.method not in PAIRED
+            and (o.status != "resolved" or o.method == "import" and o.id not in here and today.of(o).became == present.UNREAD)}
+
+
+def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collection[str] | None = None) -> dict[str, Any]:
+    """Totals of the current state, computed from the records alone. A frozen state has no runs, so its `basis` is given. `lost` is what `unfound` says, if somebody asked it already."""
     judged = basis or evaluated(store) or {}
     verdicts: Counter[str] = Counter()
     rests: Counter[str] = Counter()
@@ -268,7 +278,7 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None) -> dict[str, 
     sort = lambda c: dict(sorted(c.items()))  # noqa: E731
     pairs = Counter(c.relation for c in comparing.work(store))
     shown = surface.recorded(store)
-    return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(rests), "occurrences": sort(places), "unlinked": linked["unlinked"], "agreeing": linked["agrees"], "differing": linked["differs"], "set_aside": linked["set aside"],
+    return {"verdicts": sort(verdicts), **{k: sort(v) for k, v in whole.items()}, "comparisons": sort(pairs), "basis": sort(rests), "occurrences": sort(places), "unfound": len(unfound(store) if lost is None else lost), "unlinked": linked["unlinked"], "agreeing": linked["agrees"], "differing": linked["differs"], "set_aside": linked["set aside"],
             "findings": sort(findings), "severity": sort(severity), "owners": sort(owners), "evidence": sort(evidence), "review": len(packets),
             "undecided": undecided, "unclassified": len(unclassified(store, decided)), "duties": duties,
             "undocumented": sum(len((c.extra or {}).get(surface.GAP, ())) for c in shown), "unread": sum(bool(c.inaccessible) for c in shown),
@@ -313,8 +323,7 @@ def reach(state: dict[str, Any], captures: str) -> Literal["complete", "waiting"
     `partial`: something required is unknown, unresolved or waits for a reviewer, or there was nothing that could have been examined. `waiting`: every question in the scope has an answer, but there are documents that nobody has read, so nobody may call it complete.
     A command ends without a gap then, because only the statements that somebody named and the documents that were read are its scope. `watch` and the check of a change ask something else in `Seen`: whether what they compare was there."""
     open_ = bool(not examined(state) or any(state[k].get(v) for k in ("verdicts", *WHOLE) for v in ("insufficient", "partial")) or state["unlinked"] or state["agreeing"] or state["review"] or state["comparisons"] or state["undocumented"] or state["unread"] or state["unread_pages"] or state["partial_pages"]
-                or any(n for k, n in state["occurrences"].items() if k != "resolved")
-                or any(n for k, n in state["evidence"].items() if k not in ("resolved", "moved")))
+                or state["unfound"] or any(n for k, n in state["evidence"].items() if k not in ("resolved", "moved")))
     return "partial" if open_ or captures != "complete" else "waiting" if state["waiting_pages"] else "complete"
 
 
@@ -390,6 +399,7 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
     lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *([("said by the earlier audit only", carried)] if carried else []), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]), *([("agree, not confirmed", state["agreeing"])] if state["agreeing"] else []),
                                                ("statements waiting for a person", state["review"] + state["undecided"]),
                                                *([("points to review in documents", f"{sum(state['comparisons'].values())}  ({', '.join(f'{k} {n}' for k, n in state['comparisons'].items())})")] if state["comparisons"] else []),
+                                               *([("statements that were not found again", state["unfound"])] if state["unfound"] else []),
                                                *([("statements that nobody classified", state["unclassified"])] if state["unclassified"] else []),
                                                *([("public names in no document", state["undocumented"])] if state["undocumented"] else []),
                                                *([("duties not compared with the product", state["duties"])] if state["duties"] else []),

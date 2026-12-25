@@ -58,6 +58,7 @@
  "results.incomplete.unlinked": "Statements without any evidence: {count}",
  "results.incomplete.unproven": "Statements that their evidence does not prove: {count}",
  "results.incomplete.undecided": "Statements that no rule could decide: {count}",
+ "results.incomplete.unfound": "Statements that were not found again: {count}",
  "results.incomplete.undocumented": "Names of the product that no document explains: {count}",
  "results.outdated.statements": "Somebody decided something since the last check. The next check takes it into account.",
  "results.step.add": "Next: put documents into the folders, then choose “Look again”.",

@@ -58,6 +58,7 @@
  "results.incomplete.unlinked": "العبارات بلا أي دليل: {count}",
  "results.incomplete.unproven": "العبارات التي لا تثبتها أدلتها: {count}",
  "results.incomplete.undecided": "العبارات التي لم تحسمها أي قاعدة: {count}",
+ "results.incomplete.unfound": "عبارات لم يُعثر عليها مجددًا: {count}",
  "results.incomplete.undocumented": "أسماء في المنتج لا يشرحها أي مستند: {count}",
  "results.outdated.statements": "سُجّل قرار بعد آخر فحص. يأخذه الفحص التالي في الحسبان.",
  "results.step.add": "الخطوة التالية: ضع المستندات في المجلدات، ثم اختر «عرض الحالة الآن».",
