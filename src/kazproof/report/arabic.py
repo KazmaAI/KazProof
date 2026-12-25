@@ -353,7 +353,8 @@ class _About:
 
 @dataclass(frozen=True)
 class _Pattern:
-    fixed: tuple[str, ...]  # the words between the blanks, which are looked for first
+    pieces: tuple[str, ...]  # the words between the blanks, also where nothing stands
+    fixed: tuple[str, ...]  # those that say something, which are looked for first
     regex: re.Pattern[str]
     blanks: tuple[str, ...]
     said: str
@@ -424,16 +425,32 @@ def _patterns(which: str) -> list[_Pattern]:
         pieces, blanks = re.split(r"\{\w+\}", english), tuple(re.findall(r"\{(\w+)\}", english))
         short = len(re.findall("[A-Za-z]", "".join(pieces))) < 15 and (english in EXPLAINED or english in REFUSED)
         vague = tuple(n for n, k in enumerate(blanks) if short and (k in ("x", "path") or english in REFUSED and k in ("at", "said")) and not pieces[n].endswith(("“", "`")))
-        found.append(_Pattern(tuple(filter(None, pieces)), _compiled(english), blanks, said, (english in REFUSALS or english in REFUSED) and loses(english, said), vague,
+        found.append(_Pattern(tuple(pieces), tuple(filter(None, pieces)), _compiled(english), blanks, said, (english in REFUSALS or english in REFUSED) and loses(english, said), vague,
                               tuple(n for n, k in enumerate(blanks) if k in ("path", "value", "list", "order", "at", "command", "language", "changes") and not pieces[n].endswith(("“", "`"))),
                               blanks[0] in ("at", "command") and not pieces[0] and english in EXPLAINED and len(re.findall("[A-Za-z]", "".join(pieces))) < 24, (english in EXPLAINED or english in REFUSED or english in REFUSALS) and english not in PERSONAL))
     return sorted(found, key=lambda x: -sum(map(len, x.fixed)))
 
 
+_LETTERS = re.compile("[A-Za-z]+")
+
+
+@lru_cache(16)
+def _index(which: str) -> tuple[dict[str, list[int]], list[int]]:
+    """The sentences by a word that each of them always has, and those without one. A long text of a person would otherwise be compared with every sentence, many times."""
+    known: dict[str, list[int]] = {}
+    rest: list[int] = []
+    for number, one in enumerate(_patterns(which)):
+        whole = [x[0] for n, piece in enumerate(one.pieces) for x in _LETTERS.finditer(piece) if (x.start() or n == 0) and (x.end() < len(piece) or n == len(one.pieces) - 1)]  # A letter beside a blank can belong to a longer word.
+        known.setdefault(max(whole, key=len), []).append(number) if whole else rest.append(number)
+    return known, rest
+
+
 def _among(text: str, about: _About = _About(False, loose=True), which: str = "all") -> str | None:
     if (said := {"all": ALL, "fields": FIELDS, "problems": PROBLEMS}[which].get(text)) is not None:
         return said
-    return next((x for one in _patterns(which) if (x := one.read(text, about)) is not None), None)
+    patterns, (known, rest) = _patterns(which), _index(which)
+    numbers = sorted({*rest, *(n for word in set(_LETTERS.findall(text)) for n in known.get(word, ()))})  # The longest sentence still comes first.
+    return next((x for n in numbers if (x := patterns[n].read(text, about)) is not None), None)
 
 
 def _fixed(text: str, about: _About) -> str | None:

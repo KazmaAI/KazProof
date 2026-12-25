@@ -15,7 +15,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.compare.values import _SIGN, show
 from kazproof.interfaces.window.plain import words
-from kazproof.report.arabic import BLANKS, CHOICES, KINDS, RECORDS, loses, pieces, sentence, value
+from kazproof.report.arabic import BLANKS, CHOICES, KINDS, RECORDS, _index, _patterns, loses, pieces, sentence, value
 from kazproof.report.explained import EXPLAINED
 from kazproof.report.refused import FIELDS, PROBLEMS, REFUSED
 from kazproof.report.sentences import ALL, NOTES, REASONS
@@ -262,6 +262,19 @@ class FixedTests(unittest.TestCase):
         self.assertIn("{} counts in {}s", written("compare/usage.py"))
         self.assertNotIn("{} is blue", KNOWN)
         self.assertFalse(has_words("there is no earlier house to live in, {} was sold"))  # `there is no {x}` is known.
+
+    def test_a_long_text_is_compared_with_few_sentences(self):
+        """Every sentence is found by a word of its own. A page with hundreds of long reasons would take a quarter of a minute otherwise."""
+        for which in ("all", "fields", "problems"):
+            patterns, (known, rest) = _patterns(which), _index(which)
+            self.assertEqual(sorted([*rest, *(n for found in known.values() for n in found)]), list(range(len(patterns))))
+            self.assertLessEqual(len(rest), 3)
+            self.assertLess(max(map(len, known.values())), 40)
+            for number, one in enumerate(patterns):
+                for sample in ("7", "a.b", "Its"):
+                    if number not in rest:
+                        text = sample.join(one.pieces)
+                        self.assertTrue(any(number in known.get(word, ()) for word in re.findall("[A-Za-z]+", text)), text)
 
     def test_each_pair_fits_together(self):
         for english, arabic in [*ALL.items(), *FIELDS.items(), *PROBLEMS.items()]:
