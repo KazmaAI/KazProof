@@ -43,7 +43,7 @@ GENERAL = frozenset(language(tag).concept(w) for tag, words in (("en", "thing it
                     for w in words.split())  # They stand for nearly every other noun.
 _NOBODY = re.compile(r"\b(?:nobody|nothing|no one)\b")
 # Without a price. `Pay nothing` denies no more than `free of charge` does.
-_FREE = {"en": re.compile(r"(?<!feel )\bfree(?: of (?:any )?charge)?\b(?! (?:of|from|to|spaces?|seats?|rooms?|places?|time)\b)|\b(?:at|for) no (?:extra |additional )?(?:cost|charge)\b|\bwithout (?:any |a |an )?(?:extra |additional )?(?:charge|costs?|fee)\b"
+_FREE = {"en": re.compile(r"(?<!feel )\bfree(?: of (?:any )?charge)?\b(?! (?:of|from|to|spaces?|seats?|rooms?|places?|time|plans?|tiers?|editions?|versions?|accounts?)\b)|\b(?:at|for) no (?:extra |additional )?(?:cost|charge)\b|\bwithout (?:any |a |an )?(?:extra |additional )?(?:charge|costs?|fee)\b"
                           r"|\b(?:pays?|costs?|charges?) nothing\b|\bnothing is charged\b|\bno (?:fee|charge|costs?)\b"),
          "ar": re.compile(r"(?<!\w)(?:[وبف]?(?:ال)?مجان\w*|[وف]?(?:بلا|بدون|من دون|دون) (?:اي )?(?:مقابل|رسوم?|تكلف[هة])|[وف]?لا (?:[تين]دفع\w*|[ين]كلف\w*) (?:اي )?شي\w*)(?!\w)")}
 # A denial that belongs to a thing, as in `a booking that was not paid is kept`, and none of what is said about it.
@@ -257,7 +257,7 @@ class Passage:
         """Weight of each word. Conditions and exceptions count less, because a page may leave them out."""
         text = self.main if not self.gratis else _FREE[self._short].sub(lambda m: " " * len(m[0]), folded(self.main)[0])
         body, _, foreign = concepts(unvalued(text, self.tag), self.tag)
-        body |= {"free"} if self.gratis else set()
+        body |= {"free", *(("fee",) if any(re.search(r"fee|charge|رسوم|رسم", m[0]) for m in _FREE[self._short].finditer(folded(self.text)[0])) else ())} if self.gratis else set()
         body = _grouped(body, self.main, self.tag)
         result = {w: _FOREIGN if w in foreign else 1.0 for w in sorted(body)}
         for kind in self.measures:  # What is measured identifies a statement. How much is what gets compared.
@@ -402,7 +402,7 @@ class Passage:
     def gratis(self) -> bool:
         """Whether something has no price."""
         pattern = _FREE.get(self._short)
-        return pattern is not None and pattern.search(folded(self.text)[0]) is not None
+        return pattern is not None and pattern.search(folded(self.said if self.form == "cell" else self.text)[0]) is not None  # `Free` can be the name of a row.
 
     def priced(self, phrase: str) -> bool:
         """Whether a condition such as `without a fee` only says that something has no price."""

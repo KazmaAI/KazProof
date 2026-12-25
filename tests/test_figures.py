@@ -94,7 +94,44 @@ class BasisTests(unittest.TestCase):
         self.assertEqual(inspect(found, NOW, proven=frozenset({found[0].id}))[0], [])
 
 
+class CrowdTests(unittest.TestCase):
+    """How many there are, how often something is reached and how fast most of them are: somebody has to have counted that."""
+
+    def test_what_somebody_has_to_have_counted(self):
+        for text, tag, expected in (("Most shops are ready to sell within 20 minutes.", "en", ["population", "date"]), ("More than 4,000 shops work with us every day.", "en", ["date"]), ("Last year we reached 99.9%.", "en", ["date"]),
+                                    ("تصبح معظم المتاجر جاهزة للبيع خلال 20 دقيقة.", "ar", ["population", "date"]), ("يعمل أكثر من 4,000 متجر معنا كل يوم.", "ar", ["date"]), ("بلغنا في العام الماضي 99.9%.", "ar", ["date"])):
+            with self.subTest(text):
+                self.assertEqual(doubts(text, tag), expected)
+
+    def test_a_limit_a_price_a_target_and_a_promise_are_decided(self):
+        for text, tag in (("We promise an availability of 99.5% in every month.", "en"), ("Registered charities pay 30% less for every yearly plan.", "en"), ("Up to 500 people can attend.", "en"), ("You can import more than 1,000 rows.", "en"),
+                          ("Most plans cost $20.", "en"), ("There are 3 shops in the hall.", "en"), ("© 2026 Friends of the library", "en"), ("نعدك بأن تكون الخدمة متاحة 99.5% من كل شهر.", "ar"), ("نرد نصف الثمن إذا تأخرت الحافلة 60 دقيقة.", "ar")):
+            with self.subTest(text):
+                self.assertEqual(doubts(text, tag), [])
+
+    def test_a_value_that_a_document_decides_needs_no_source(self):
+        found = page("82% of customers renew.")
+        self.assertEqual(inspect(found, NOW, decided=frozenset({found[0].id}))[0], [])
+
+
+class NotationTests(unittest.TestCase):
+    """A date whose day and month nobody can tell apart is a question."""
+
+    def test_day_and_month(self):
+        for text, tag, expected in (("The next check is on 04/05/2028.", "en", ["notation"]), ("موعد الصيانة القادمة 04/05/2028.", "ar", ["notation"]), ("The next check is on 04/05/2028 (4 May 2028).", "en", []), ("The next check is on 24/05/2028.", "en", []),
+                                    ("The next check is on 04/05/2028.\n\nPrices hold on 31/12/2028.", "en", []), ("The next check is on 4 May 2028.", "en", [])):
+            with self.subTest(text):
+                self.assertEqual(doubts(text, tag), expected)
+
+
 class TimeTests(unittest.TestCase):
+    def test_a_notice_that_names_its_own_period(self):
+        """It never read as current. `The offer ends on 30 June` is the control."""
+        for text, tag, aspect in (("From 2 May 2026 to 23 June 2026 the lift is out of order.", "en", "over"), ("المصعد متوقف عن العمل من 2 مايو 2026 إلى 23 يونيو 2026.", "ar", "over"), ("The offer ends on 30 June 2026.", "en", "ended")):
+            with self.subTest(text):
+                found, = inspect(page(text, tag), NOW)[0]
+                self.assertEqual((found.kind, found.differences[0].aspect), ("stale", aspect))
+
     def test_a_date_passes_at_the_end_of_its_day(self):
         text = "The offer ends on 30 June 2027."
         found, until = inspect(page(text), "2027-06-30T23:59:59Z")
@@ -162,6 +199,14 @@ class WorkspaceTests(ProjectCase):
     def problems(self) -> list:
         with Store.open(load_project(self.config).state) as store:
             return store.problems()
+
+    def test_a_period_that_is_over_comes_last(self):
+        self.page("From 2 May 2027 to 23 June 2027 the lift is out of order.", "The offer ends on 30 June 2027.", "The next check is on 04/05/2028.")
+        told = self.cli("compare", self.config, code=1)
+        self.assertIn("this period is over, it lasted from 2027-05-02 to 2027-06-23", told)
+        self.assertIn("does not say whether the day or the month comes first", told)
+        self.assertNotIn("2027-06-23 and reads as current", told)
+        self.assertEqual([x["differences"][0]["aspect"] for x in self.result("compare", self.config, code=1)["comparisons"]], ["ended", "notation", "over"])
 
     def test_pages_without_a_governing_document(self):
         found = self.compared(code=1)

@@ -259,10 +259,16 @@ def _complement(governing: Passage, other: Passage) -> bool:
     return any({a.operator, b.operator} in ({"le", "gt"}, {"lt", "ge"}) for a, b in pairs)
 
 
+def _dual(passage: Passage, other: Passage) -> bool:
+    """`معلمان` are two teachers."""
+    pack = language(passage.tag)
+    return any(re.fullmatch(pack.dual, folded(w)[0]) and concepts(w, passage.tag)[0] & other.words.keys() for w in re.findall(r"[^\W\d_][\w\u064b-\u0652]*", passage.text))
+
+
 def _more(one: Passage, far: Passage) -> list[tuple[str, str]]:
     """Amounts, dates, days, rhythms and places in an order that one side states and the other one does not, with their aspect. As long as there is one, nobody knows that both say the same."""
     known = _everything(far)
-    result = [("value", _tell(f)) for f in _everything(one) if f.kind != "version" and not any(_answered(f, x) for x in known)]
+    result = [("value", _tell(f)) for f in _everything(one) if f.kind != "version" and not any(_answered(f, x) for x in known) and not (f.value == 2 and _dual(far, one))]
     pack, paces = language(far.tag), {x.pace for x in rhythms(far.text, far.tag)}
     units = {u for f in known for u in f.per} | {str(u) for w in re.findall(r"[^\W\d_]+", far.text) if (u := pack.word(pack.units, w))}  # `Per month` in a table, and `a monthly price`.
     result += [("rate", str(x)) for x in rhythms(one.text, one.tag) if x.pace not in paces and not (x.times == x.span == 1 and x.unit in units) and not any(x.stated and _answered(x.stated, f) for f in known)]
@@ -528,10 +534,13 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
     measured = {measure(f) for f in governing.values if f.unit} & {measure(f) for f in other.values if f.unit}
     counted = all(d.aspect in ("value", "rate") for state, d in found if state == "conflict")
     alike = not counted or measured or not mine or not theirs or score >= 0.8  # `The depot accepts 40 boats` and `A member can borrow 30 boats of the depot` count the same things, and still say something else.
+    beyond = theirs if valued else theirs | _conditioned(other, governing)
+    if equal or governing.tag != other.tag and (valued or turned) and len(beyond & other.named) <= len(mine & governing.named):  # Words without a translation can be those that the other side has left over.
+        beyond = set()
     if score < SURE and kinds & {"conflict", "unclear"} and not _same_thing(governing, other, ()):
         kind = "similar"
     elif "conflict" in kinds:
-        kind = "conflict" if score >= SURE and alike and _same_thing(governing, other, () if equal else theirs if valued else theirs | _conditioned(other, governing)) and (equal or not _short_of(governing, other)) else "unclear"
+        kind = "conflict" if score >= SURE and alike and _same_thing(governing, other, beyond) and (equal or not _short_of(governing, other)) else "unclear"
     elif "unclear" in kinds:
         kind = "unclear"
     elif kinds & {"qualifier", "omitted", "added"}:
