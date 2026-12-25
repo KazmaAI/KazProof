@@ -451,6 +451,7 @@ class ReportCase(ReleaseCase, WindowCase):
         return found
 
 
+@unittest.skipUnless(CHROME, "needs Chrome or Edge")
 class FontTests(ReportCase):
     """A computer without a font for the letters of a report. The program asks for an option of the terminal, which nobody has in the window."""
 
