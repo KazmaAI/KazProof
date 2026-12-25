@@ -15,7 +15,7 @@ what a page stores. That folder belongs to this account. The key ends with the s
 from __future__ import annotations
 
 from collections.abc import Callable
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout, suppress
 import io
 import json
 import os
@@ -30,7 +30,8 @@ from ...sources.programs import find
 from .computer import APPS, Computer, settings
 
 LOCK, NOTE, LOG, PROFILE = "window.lock", "running.json", "window.log", "browser"
-FILES = ("window.json", "window.json.unread", "window.json.lock", "backups.json", "permissions", LOCK, NOTE, LOG, PROFILE)  # everything that the window keeps in its settings folder. The removal leaves any other file there.
+TURN = "window.json.lock"  # Who holds it may change the settings, see `home.py`. It goes with the window, because the removal of an older version does not know it.
+FILES = ("window.json", "window.json.unread", TURN, "backups.json", "permissions", LOCK, NOTE, LOG, PROFILE)  # everything that the window keeps in its settings folder. The removal leaves any other file there.
 IDLE = "5"  # minutes that the server waits for a page after the window was closed
 COMING = 10.0  # seconds in which a browser usually shows its window
 HERE = "127.0.0.1"
@@ -167,7 +168,9 @@ class Only:
 
     def give_back(self) -> None:
         if self.handle >= 0:
-            (self.path.parent / NOTE).unlink(missing_ok=True)
+            for name in (NOTE, TURN):
+                with suppress(OSError):  # Another program can hold it for a moment. The next window writes both anew.
+                    (self.path.parent / name).unlink(missing_ok=True)
             os.close(self.handle)
             self.handle = -1
 

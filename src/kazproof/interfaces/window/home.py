@@ -16,10 +16,10 @@ from ...domain.wire import digest_bytes
 from ...project import load_project
 from ...storage import leftover
 from ...storage.blobs import write_atomic
-from . import computer
+from . import computer, program
 
 FILE, VERSION, MOST = "window.json", 1, 50
-TURN, PATIENCE = "window.json.lock", 10.0  # Who holds this file may change the other one and the next one. The rest waits so many seconds.
+TURN, PATIENCE = program.TURN, 10.0  # Who holds this file may change the other one and the next one. The rest waits so many seconds.
 SAVED = "backups.json"  # where this person last saved each project
 PERMISSIONS = "permissions"  # the folder with a permission file for each project that has one
 DEFAULTS = {"person": "", "language": "", "look": "system"}
