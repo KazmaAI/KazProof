@@ -195,6 +195,12 @@ class WordsTests(unittest.TestCase):
         for text in ("", "no", '{"a": 1} then', '{"answers": [', "[1, 2]", "{" * 5000):
             self.assertEqual(installed.cut_out(text, ("answers",)), "", text[:20])
 
+    def test_a_remark_that_the_form_does_not_have_is_left_out(self):
+        one = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": False}
+        form = {"type": "object", "properties": {"answers": {"type": "array", "items": one}}, "required": ["answers"], "additionalProperties": False}
+        self.assertEqual(installed.fitted({"answers": [{"id": "Q1", "looked": []}, {"looked": 1}, "x"], "note": "Done"}, form), {"answers": [{"id": "Q1"}, {}, "x"]})  # What is missing stays missing, so the check of the answer refuses it.
+        self.assertEqual(installed.fitted({"answers": "none"}, form), {"answers": "none"})
+
     def test_the_table(self):
         self.assertEqual([x.name for x in known.ALL], ["claude", "grok", "opencode", "codex", "gemini"])
         self.assertEqual({x.name for x in known.ALL if not x.untried}, set(PROGRAMS))
