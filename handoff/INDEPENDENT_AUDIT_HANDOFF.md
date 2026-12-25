@@ -8,9 +8,9 @@ For the reviewer who did not build KazProof. The builder cannot accept their own
 | --- | --- |
 | Repository | `KazmaAI/KazProof`, private |
 | Branch | `claude/s13-window` |
-| Last commit that changes the program, its tests, tools, guides or samples | `ee15feffafcb57bd4dbfa0ef631cf852a12d95b5` |
-| Commits after it | Only `handoff/` and `work/events/`. `git diff --stat ee15feffafcb HEAD -- . ":!handoff" ":!work/events"` prints nothing |
-| Version | `0.1.0rc2` |
+| Last commit that changes the program, its tests, tools, guides or samples | `d0c3db35e60dc0922a3fd104db006e4b1776e073` |
+| Commits after it | Only `handoff/` and `work/events/`. `git diff --stat d0c3db35e60d HEAD -- . ":!handoff" ":!work/events"` prints nothing |
+| Version | `0.1.0rc3` |
 
 The branch is the top of a stack of draft pull requests, one for each stage. `main` still holds the first plan. Nothing was merged, and nothing was published.
 
@@ -21,7 +21,7 @@ The branch is the top of a stack of draft pull requests, one for each stage. `ma
 ```sh
 git clone --branch claude/s13-window https://github.com/KazmaAI/KazProof.git
 cd KazProof
-git checkout ee15feffafcb
+git checkout d0c3db35e60d
 python -B tools/verify.py
 ```
 
@@ -58,6 +58,8 @@ Each page below can be typed by hand. `tests/test_walkthrough.py` plays the same
 | Owners, readers, inbox and dashboard | [Team](../docs/TEAM.md) | `test_team` |
 | Daily runs, backup, damage, expiry | [Operations](../docs/OPERATIONS.md) | `test_operations` |
 | A first check in the window, in English and Arabic | [The window](../docs/WINDOW.md) | `python -B tools/run_tests.py test_window_guide` |
+| An AI judges what the rules found | [The judge](../docs/JUDGE.md) | `python -B tools/run_tests.py test_judging test_judge_pages test_judge_across` |
+| An agent learns KazProof with one command | [Agent access](../docs/AGENT-ACCESS.md#4-or-give-it-instructions) | `python -B tools/run_tests.py test_skill` |
 | An agent installs KazProof and checks documents | [Begin with an agent](../docs/AGENT-START.md) | `python -B tools/run_tests.py test_prompting` |
 
 ```sh
@@ -79,7 +81,7 @@ The [acceptance matrix](ACCEPTANCE_MATRIX.md) names the files for each requireme
 | `app`, `interfaces` | One function for each command. Console and agent server |
 | `interfaces/window` | A server for this computer only, a page without any framework, and the setup for Windows. Every button runs a command of the console |
 
-`tests/test_layers.py` refuses imports in the wrong direction and a network module in the wrong place. Decisions with their reasons are in [DECISIONS](../docs/DECISIONS.md), D008 to D055 are the builder's.
+`tests/test_layers.py` refuses imports in the wrong direction and a network module in the wrong place. Decisions with their reasons are in [DECISIONS](../docs/DECISIONS.md), D008 to D072 are the builder's, except where a decision names the owner.
 
 ## 4. Where each acceptance test is
 
@@ -91,23 +93,23 @@ The builder's own list, the most doubtful first.
 
 Before this handoff the builder let two language models review the commit `c74c60b`: one as a newcomer with only the guides, one as an attacker. They found 33 defects, among them contradictions that were called agreement and a finding that could be closed although the page was still wrong. [S12](../evidence/S12.md#two-reviews-by-the-builders-own-agents) lists them with their corrections. **This is no independent review:** the builder chose the tasks and wrote the corrections. It shows what kind of defect the tests had missed, so look for more of the same kind.
 
-1. **Rules for language.** They were made with invented sentences by the person who also wrote the expected answers. Expect false alarms and missed differences in real pages. The check of KazProof's own guides, the first text that was not written as a sample, showed 67 false alarms and mistakes in one page. A reviewer's 90 pairs of sentences got 32 misleading answers. The rules were corrected afterwards for those sentences, and 74 pairs that were not looked at meanwhile got 1 misleading answer. Write pairs of your own: `tests/fixtures/pairs.txt` shows the form, and `tests/test_pairs.py` judges them.
-2. **Pairs in large collections of similar pages.** A sentence without a rule can be paired with the rule of a neighbor. In the measured collections about every fifth reported contradiction was wrong for this reason. [The report](PERFORMANCE_REPORT.md) has the numbers.
-3. **Arabic.** Most Arabic sentences find no English rule unless the project lists its words in `[[terms]]`: 28 of 1,145 did in a collection of 10,000 pages, and 997 with such a list. `compare` says how many found none. Vocabulary, plurals, gender and the texts of the reports were judged by no Arabic speaker.
-4. **Readers for PDF and office files.** They were written from the specifications and held against other programs, but real files find new ways to be unusual.
-5. **Withheld content.** The rule is that nothing rests on a document that may not be read. The tests compare with a workspace that never had the document. A path that no command offers in the tests could still leak.
-6. **Verification of corrections.** This part has the most states. Broken rules found many gaps in its tests while it was built, and the attacker found a way around it afterwards.
-7. **Simultaneous commands on Windows.** One failure in 240 commands was found late and corrected by repeating the step.
-8. **Reasons.** A verdict can be right with a reason that misleads. Tests compare most reasons, but nobody judged whether a reader understands them.
-
-9. **The window.** It was written in one day by many agents at once, and the last corrections are hours old. Each button runs a command of the console, and tests compare both, but a page can still show a result in a way that misleads. The newest parts are the least tried: naming evidence in the window, the prompts for agents, the readable places, the Arabic sentences of the program, and the rule about narrower groups in `compare/`, whose first form hid real contradictions until a second agent found that.
-10. **The server of the window.** One process, one key for each start, checks of Host, Origin and Fetch-Metadata, and a strict content policy. An attacker of the builder found three ways for a caller without the key to disturb the person, all corrected. Another attacker will find other ways.
+1. **The AI judge.** It is the newest part, one or two days old. A quotation is checked letter by letter, and nobody can check by program whether the conclusion follows from it. The numbers in [S13](../evidence/S13.md#how-well-it-judges) come from collections that the builder wrote. Try it with documents of your own whose mistakes you know, and with a page that tells the model what to answer.
+2. **Rules for language.** They were made with invented sentences by the person who also wrote the expected answers. Expect false alarms and missed differences in real pages. The check of KazProof's own guides, the first text that was not written as a sample, showed 67 false alarms and mistakes in one page. A reviewer's 90 pairs of sentences got 32 misleading answers. The rules were corrected afterwards for those sentences, and 74 pairs that were not looked at meanwhile got 1 misleading answer. Write pairs of your own: `tests/fixtures/pairs.txt` shows the form, and `tests/test_pairs.py` judges them.
+3. **Pairs in large collections of similar pages.** A sentence without a rule can be paired with the rule of a neighbor. In the measured collections about every fifth reported contradiction was wrong for this reason. [The report](PERFORMANCE_REPORT.md) has the numbers.
+4. **Arabic.** Most Arabic sentences find no English rule unless the project lists its words in `[[terms]]`: 28 of 1,145 did in a collection of 10,000 pages, and 997 with such a list. `compare` says how many found none. Vocabulary, plurals, gender and the texts of the reports were judged by no Arabic speaker.
+5. **Readers for PDF and office files.** They were written from the specifications and held against other programs, but real files find new ways to be unusual.
+6. **Withheld content.** The rule is that nothing rests on a document that may not be read. The tests compare with a workspace that never had the document. A path that no command offers in the tests could still leak.
+7. **Verification of corrections.** This part has the most states. Broken rules found many gaps in its tests while it was built, and the attacker found a way around it afterwards.
+8. **Simultaneous commands on Windows.** One failure in 240 commands was found late and corrected by repeating the step.
+9. **Reasons.** A verdict can be right with a reason that misleads. Tests compare most reasons, but nobody judged whether a reader understands them.
+10. **The window.** It was written in one day by many agents at once, and the last corrections are hours old. Each button runs a command of the console, and tests compare both, but a page can still show a result in a way that misleads. The newest parts are the least tried: naming evidence in the window, the prompts for agents, the readable places, the Arabic sentences of the program, and the rule about narrower groups in `compare/`, whose first form hid real contradictions until a second agent found that.
+11. **The server of the window.** One process, one key for each start, checks of Host, Origin and Fetch-Metadata, and a strict content policy. An attacker of the builder found three ways for a caller without the key to disturb the person, all corrected. Another attacker will find other ways.
 12. **Browsers that the tests and the window start.** A new profile made Chrome and Edge try an empty password at Windows, which locked the account of the person at the builder's computer. It was found by another session of the owner and not by the builder, after the evidence page of S13 was written, and is corrected in the named revision (`program.prepare`). If you run the tests on Windows, read the count of wrong passwords of your account before and after.
-11. **The setup for Windows.** It changes the Path of the account, the Start menu and the list of installed programs, and every test used stand-ins for them.
+13. **The setup for Windows.** It changes the Path of the account, the Start menu and the list of installed programs, and every test used stand-ins for them.
 
 ## 6. What the builder could not verify
 
-A real audit, model, connector, agent and CI service, macOS, a type checker, screen readers, other browsers, a real installation with the setup file, a person at the window, an Arabic reader, the official SARIF schema, a loss of power, and whether anybody else can follow the guides. [Known limitations](KNOWN_LIMITATIONS.md) has the whole list.
+A real audit, a connector, a CI service, an agent other than Claude Code, macOS, a type checker, screen readers, other browsers, a real installation with the setup file, a person at the window, an Arabic reader, the official SARIF schema, a loss of power, and whether anybody else can follow the guides. [Known limitations](KNOWN_LIMITATIONS.md) has the whole list.
 
 ## 7. What the owner has to decide
 

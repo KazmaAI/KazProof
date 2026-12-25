@@ -4,7 +4,7 @@ What KazProof cannot do, does only in part or was never tried with. The [evidenc
 
 ## Never tried
 
-- **A real audit.** Everything was built and tested with invented data. The private archive of the owner was not read (decision P02).
+- **A real audit.** Everything was built and tested with invented data. KazProof was never run on the private archive of the owner, and nothing out of it went into the program or its tests (decision P02).
 - **An AI service with a key of its own.** The two web interfaces follow published descriptions and ran against an invented service (P03). The programs `claude` and `grok` of the owner's computer did judge, with invented documents only. [The judge](#the-ai-judge) says how well. The 60 cases of the older trial of suggestions have one author, who also wrote this program, and say nothing about any model.
 - **A real connector and a real CI service.** The connector and the change checks ran on this computer with counterparts written for the tests (P04). Of the agents, only Claude Code followed the instructions of KazProof to the end. Codex, Grok and OpenCode read the same open format for skills according to their own descriptions, and nobody tried them with it here.
 - **Other people.** Two language models that the builder started tried the guides and attacked the program. No person but the builder has used a guide, labelled a set, judged a translation or reviewed a result. An Arabic speaker should review the vocabulary, the labelled sets and the Arabic texts.
