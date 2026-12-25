@@ -22,7 +22,8 @@ The kinds are `source`, `snapshot`, `artifact`, `region`, `coverage`, `claim`, `
 
 Some rules hold for every writer, including imports and tests.
 
-- `supported` and `contradicted` need evidence. `conflict` needs two pieces. `partial` lists its parts. `out_of_scope` names a policy. An imported decision keeps its earlier verdict with `basis` set to `imported` and is never presented as verified here.
+- `supported` and `contradicted` need evidence. `conflict` needs two pieces. `partial` lists its parts. `out_of_scope` names a policy. An imported decision keeps its earlier verdict with `basis` set to `imported` and is never presented as verified here. The `basis` is `verified` for a rule, `reviewed` for a person and `judged` for an AI, whose decision also has the `role` `judge` and may have the verdict `no_claim`.
+- A `binding` with a `place` counts only for this one place of the statement. A `comparison` with the `role` `judge` was answered by an AI. Both fields are left out if they have no value.
 - A page that was sampled or partly inaccessible cannot be `checked`. A partial snapshot names its gaps.
 - A remediation is `verified` only by somebody other than its editor, with checks, a new revision and nothing outstanding. Its two receipts name one stored document, `kazproof-verification` schema 1, with every place, its state now, what the check said about the former state, and everything else that was found around it.
 - A `clean` baseline has no open findings, unknowns or exceptions and names its approver. The labels `exceptions` and `provisional` need an approver and an end.
@@ -70,6 +71,8 @@ The event chain detects edits and gaps. It cannot detect that the newest events 
 | `approval`, `owner`, `readers` | Approval state, responsible person or team, and the people and groups who may read it, see [results for others](#results-for-others) | unstated, none, everybody |
 | `scopes`, `accept_hidden`, `relist_days`, `max_age_days` | Only for the kind `feed`, see [below](#connected-systems) | |
 | `scans` | Path patterns of pictures that are pages, such as `scans/**`. Every other picture only illustrates something. Their text is a gap until a program [may recognize it](#recognition-of-scanned-pages) | none |
+
+The table `[judge]` has one key. `enabled = false` switches the [AI judge](JUDGE.md) off. Without the table it is on, also in a project that is older than the judge.
 
 A `git` source may use the root `.`, because it reads committed objects and never the working copy.
 
@@ -452,10 +455,11 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason |
 | `never_read` | Sources from which no statement was taken |
 | `earlier` | How many findings came from an earlier audit, whatever their state is now |
+| `judge` | `on`, how many questions wait for the AI judge in `waiting`, by kind and in `total`, and how many answers in `judged` are its own. In `standing`, `unjudged` counts the answers that only a rule gave, and `doubted` the outstanding findings among them, both 0 without the judge |
 | `languages` | Whether pages in several languages are compared with each other: `declared`, `apart` for `translations = []`, and in `pairs` one row for each further language with `originals`, `pages`, `paired`, `without` and `alone`. `null` if the pages are in one language |
 | `outdated` | What was decided or changed since the last check |
 | `now` | With `--now`: files that differ from the last capture, and sources that were not asked |
-| `next` | The next step: `add`, `check`, `continue`, `wait`, `review`, `correct`, `documents` or `report` |
+| `next` | The next step: `add`, `check`, `continue`, `wait`, `judge`, `review`, `correct`, `documents` or `report` |
 
 `kazproof documents CONFIG --json` has one row for each file with its `state`: `refused`, `partly`, `unknown` (no reader for this ending), `waiting` (not read by a check yet), `read`, `other` (no document) or `left-out` (by a rule of the project). `why` names every part that is missing. The field `change` is `new`, `changed`, `moved` or `gone` if the file differs from the last capture, and `unsure` if it cannot be read now. It is `null` if nobody looked at the files of today. `open` counts what waits for a person there.
 
@@ -770,12 +774,44 @@ A statement or piece of evidence has its `text` with at most 2,000 characters, `
 
 ### Answers for agents
 
-`kazproof agent serve CONFIG` speaks the Model Context Protocol over standard input and output: version 2026-07-28, where every request names its version, and 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05 after `initialize`. [Let an agent read along](AGENT-ACCESS.md) shows the four tools.
+`kazproof agent serve CONFIG` speaks the Model Context Protocol over standard input and output: version 2026-07-28, where every request names its version, and 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05 after `initialize`. [Let an agent read along](AGENT-ACCESS.md) shows the four tools that read. A project with a judge has two more: `judge_next`, and `judge_record`, the only one that stores something. Its `annotations` say so with `readOnlyHint` `false`.
 
 - `structuredContent` is the envelope that the command prints with `--json`, and `content` holds the same as text. `_meta` has `kazproof/exit-code`.
 - `isError` is true for an invalid question (2) and an internal failure (4). The envelope then has `status` `error`, `completeness` `unknown` and `error` with the reason, and no `result`. Findings (1) and incomplete input (3) are no errors.
 - A message has at most 1,000,000 bytes and a result 200,000 characters. A longer result is refused as a whole. At most 32 calls wait, and they run one after the other. `notifications/cancelled` ends a call without an answer.
 - When the input ends, calls under way have two seconds to finish.
+
+### The judge
+
+`kazproof judge next CONFIG` returns one package. It writes nothing. [Let an AI agent judge](JUDGE.md) explains the work with it.
+
+| Field | Meaning |
+| --- | --- |
+| `on`, `left`, `after` | Whether the judge is on, how many questions wait by kind and in `total`, and how many remain after this package |
+| `package` | The page with the gravest item: `file`, `language`, the number of items by kind in `kinds`, and `more_here` for those that found no room. `null` if nothing waits |
+| `instructions`, `answer`, `record` | How to judge, an example of an answer, and the command that takes the answers |
+| `look`, `not_searched` | The sources with their role and folder, as seen from the project file, and large files in which nobody looked for the closest places |
+| `items` | `id`, `revision`, `kind`, `statement`, `passages`, `question` and `hint`. For two texts also `other`, for a page that lacks something `page`, and for two whole pages `pages` |
+
+`kind` is `contradiction`, `pair`, `open`, `unlinked` or `agreement`, in this order. A side has `text`, `file` as `SOURCE/PATH`, `line` or, for a file without lines, `at`, `language`, `around` with the lines beside it, `under` with the headings, `holds_for`, `occurrence`, and `speaks_to_a_model` if words in it try to give orders. A passage also has `id`, `source`, `role`, `decides`, `chosen` if the rules compared it, and `why`. `hint` tells who said what before: `rules`, `earlier` or `ai`.
+
+An answer has these fields. Any other one is refused.
+
+| Field | Content |
+| --- | --- |
+| `id`, `revision` | As in the item. The revision covers the sentence and the lines beside it |
+| `verdict` | `supported`, `contradicted`, `partial`, `conflict`, `insufficient` or `no_claim` for one sentence. `same`, `different`, `unrelated` or `insufficient` for two texts |
+| `reason` | Why, at most 4,000 characters |
+| `proof` | A list of `file`, `line` and `quote`. Needed for `supported`, `contradicted`, `partial`, `conflict` (two) and `different`. If the words stand once in the file at another line, the right line is stored and told in `notes` |
+| `change`, `severity` | What has to change: `page`, `other`, `rule`, `code` or `none`, and how grave it is. Needed if something is wrong. `none` with `different` means that nothing decides which text is right |
+| `cause` | The same words for all places of one mistake |
+| `parts` | For `partial`: `subject`, `verdict` and `reason` of each part |
+| `looked` | For `insufficient`: the files that were read, at least one |
+| `also` | IDs of other items that get the same answer |
+
+`kazproof judge record CONFIG FILE` takes a JSON list or one object in each line, at most 4 MB, or `-` for the standard input. It returns `stored`, `unchanged`, `refused`, `left` and in `items` the `state`, `reason` and `notes` for each. If something was refused, it ends with 3, and the others are stored. A decision of the judge keeps in `extra` what the `rules` had said, `change`, `severity`, `cause`, `looked`, `notes`, and the `comparisons` that it answered. A finding about two languages has the verdict in `extra.judged`.
+
+`kazproof judge status CONFIG` returns `on`, `judged`, `waiting`, `verdicts`, `agents`, `refused`, `overruled`, `disagree`, `kept` for verdicts that do not count while the judge is off, and `evaluated`. `kazproof judge run CONFIG --permissions FILE` returns the same as `record`, with `requests`, `unclear`, `not_shown`, `stopped` and `usage`. It needs a model with the purpose `judge`.
 
 ### Checks of a change
 

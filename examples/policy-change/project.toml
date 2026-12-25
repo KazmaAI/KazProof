@@ -39,3 +39,7 @@ require_approval = true
 
 [figures]
 max_age_days = 365
+
+# Here the rules decide alone, so that everybody sees the same. Without this table an AI agent judges, see docs/JUDGE.md.
+[judge]
+enabled = false

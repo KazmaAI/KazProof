@@ -15,6 +15,7 @@ from ..domain.errors import IntegrityError, InvalidInput, NotFound
 from ..domain.people import person
 from ..domain.wire import digest, plain
 from ..evidence.assess import PLACE, Assessment, Assessor, answer, decision_id
+from ..evidence import judged
 from ..evidence.links import DERIVED, PAIRED, SITE_PAGE, WITHDRAWN
 from ..evidence.points import key, points_of
 from ..evidence.view import View
@@ -207,8 +208,10 @@ def _judged(store: Store, seen: Captures, spot: Spot, item: Assessment | None, e
         return "record", f"Nobody found these words on {path}: “{item.claim.text[:200]}” ({item.occurrence.status}). The page can still say something wrong. Record the words that it has.", verdict
     if spot.old.verdict == "supported":
         return "inspect", "The earlier audit objected to something else than the facts, and no rule checks that.", verdict
-    if decision.method == "review" and person(decision.actor) in editors:
+    if decision.method in judged.SPOKEN and person(decision.actor) in editors:
         return "own", f"{decision.actor} made the correction and also decided that it is right.", verdict
+    if decision.method == judged.METHOD and verdict not in WRONG:  # An AI proves no correction. Whoever verifies it has to look.
+        return "inspect", f"Judged by AI: {decision.reason}", verdict
     if who := _relinked(store, spot, item, editors):
         return "own", f"{who} made the correction and also chose the evidence.", verdict
     return "right", decision.reason, verdict
@@ -233,16 +236,18 @@ def _compared(store: Store, seen: Captures, spot: Spot, item: Assessment | None,
     before, points = _points(map(store.get, spot.old.evidence)), _points(item.records)
     left = [p for k, p in points.items() if k in spot.keys or k not in before and any(_alike(p, before[x]) for x in spot.keys)]
     old, now = _shown(store, spot), _shown(store, spot, item)
-    if verdict in WRONG and (not spot.keys or decision.method == "review" or any(not p.open for p in left)):
+    if verdict in WRONG and (not spot.keys or decision.method in judged.SPOKEN or any(not p.open for p in left)):
         own = f"file:{source} {path}"
-        told = ". ".join(p.told.rstrip(".") for p in left if not p.open) if decision.method != "review" else ""
+        told = ". ".join(p.told.rstrip(".") for p in left if not p.open) if decision.method not in judged.SPOKEN else ""
         return ("wrong" if any(own in x and x[own] != old.get(s, {}).get(own) for s, x in now.items()) else "waits"), told or decision.reason, verdict
-    if verdict == "insufficient" or decision.method != "review" and (left or unseen(points.values(), (spot.was.extra or {}).get("difference"), spot.keys)):
+    if verdict == "insufficient" or decision.method not in judged.SPOKEN and (left or unseen(points.values(), (spot.was.extra or {}).get("difference"), spot.keys)):
         return "review", ". ".join(p.told.rstrip(".") for p in left) or decision.reason, verdict
     if now == old:
         return "same", "Neither of the two pages changed. If the finding was wrong, use kazproof review withdraw.", verdict
-    if decision.method == "review" and person(decision.actor) in editors:
+    if decision.method in judged.SPOKEN and person(decision.actor) in editors:
         return "own", f"{decision.actor} made the correction and also decided that it is right.", verdict
+    if decision.method == judged.METHOD and verdict not in WRONG:  # An AI proves no correction. Whoever verifies it has to look.
+        return "inspect", f"Judged by AI: {decision.reason}", verdict
     return "right", "The page has other differences, but no longer this one." if verdict in WRONG else decision.reason, verdict
 
 
@@ -313,7 +318,7 @@ def _relinked(store: Store, spot: Spot, item: Assessment, editors: Collection[st
     chosen = [store.get(s).ref for s in before if _moved(store, s, until)]
     for selector in sorted(before.keys() ^ {s for s, b in links.items() if b.role == "decisive"}):
         link = links.get(selector) or before[selector]
-        if link.method != DERIVED:  # Whoever recorded other words without a link that the former ones had also decided that.
+        if link.method not in (DERIVED, judged.METHOD):  # Whoever recorded other words without a link that the former ones had also decided that.
             chosen.append(link.ref if selector in links else item.claim.ref)
     return next((who for ref in chosen if store.order(ref) > until and person(who := store.author(ref)) in editors), "")
 
@@ -327,7 +332,7 @@ def control(store: Store, project: Project, moment: str, found: Iterable[Spot], 
         if spot.old.basis == "verified":
             groups[frozenset(former(store, spot).items()), frozenset(spot.old.evidence)].append(spot)
         else:  # Nobody can ask a person or an earlier audit again. Their answer stands for the words that it names.
-            spot.control, spot.witness = "contradicted", "a person" if spot.old.basis == "reviewed" else "an earlier audit"
+            spot.control, spot.witness = "contradicted", {"reviewed": "a person", judged.BASIS: "an AI"}.get(spot.old.basis, "an earlier audit")
     for (captures, evidence), group in groups.items():
         moved = {s for s in {store.get(e).selector for e in evidence} if any(_moved(store, s, store.order(x.old.ref)) for x in group)}
         for former_place in (False, True) if moved else (False,):

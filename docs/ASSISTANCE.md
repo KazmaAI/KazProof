@@ -2,6 +2,8 @@
 
 Rules decide what they can prove. Everything else waits for a person. A model can read these statements first and suggest an answer, if you allow it. It never decides, and an audit without a model gives the same result as an audit with one.
 
+This way is for a person who wants to decide everything alone. If the AI should judge and you only overrule it where you see it otherwise, use [the judge](JUDGE.md) instead. It is on by default and takes the same permission file. The sample of this page has it switched off.
+
 This page needs no model. An invented one, [reader.py](../examples/assisted/reader.py), knows two answers by heart. It runs on your computer, so nothing is sent and nothing is paid.
 
 ## 1. The audit without a model

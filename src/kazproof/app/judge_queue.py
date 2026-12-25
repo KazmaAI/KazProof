@@ -8,11 +8,11 @@ from typing import Any
 
 from ..assist import prose
 from ..domain import records as r
-from ..domain.errors import IntegrityError, InvalidInput, NotFound
+from ..domain.errors import InvalidInput
 from ..domain.wire import digest, plain
 from ..evidence import judged
 from ..evidence.assess import Assessor
-from ..evidence.links import PAIRED, WITHDRAWN, decisions, unclassified
+from ..evidence.links import PAIRED, decisions, unclassified
 from ..evidence.points import Point, key, points_of
 from ..evidence.view import View
 from ..project import Project
@@ -22,7 +22,7 @@ from .auditing import evaluated, exemption, waiting
 from .findings import WRONG
 
 KINDS = ("contradiction", "pair", "open", "unlinked", "agreement")  # the order in which the judge gets them
-SHOWN, MOST = 10, 50
+SHOWN, MOST = 15, 50
 AROUND = 3  # lines before and after a sentence
 PASSAGES, CLOSEST, ALONE = 8, 3, 5  # of one item, the closest places beside those that rules chose, and if they chose none
 LONGEST = 1500  # characters of one passage
@@ -46,8 +46,9 @@ class Wait:
     again: str = ""  # why a verdict of the judge does not count any more
     grade: int = 2  # number of the severity
 
-    def order(self, page: tuple[str, str]) -> tuple[Any, ...]:
-        return KINDS.index(self.kind), self.grade, page, self.id
+    def order(self, place: r.Occurrence) -> tuple[Any, ...]:
+        """The gravest first, and on one page in the order of reading."""
+        return KINDS.index(self.kind), self.grade, page_of(place), place.locator.start_byte or 0, self.id
 
 
 def _cause(item: r.Comparison) -> str:
@@ -125,7 +126,7 @@ def queue(store: Store, *, judged_too: bool = False) -> list[Wait]:
         place = r.split_ref(store.get(f.extra.get("shows") or next(iter(members))).occurrence)[0]
         if place in places and place not in settled:
             result[f.id] = Wait(f.id, "pair", "languages", place, finding=f, grade=r.SEVERITIES.index(f.severity))
-    return sorted(result.values(), key=lambda w: w.order(page_of(places[w.occurrence])))
+    return sorted(result.values(), key=lambda w: w.order(places[w.occurrence]))
 
 
 def _weight(claim: r.Claim) -> int:
@@ -209,6 +210,17 @@ class Maker:
         scope = {k: v for k, v in {**plain(claim.scope.dims), "effective_from": claim.scope.effective_from, "effective_to": claim.scope.effective_to}.items() if v}
         return {"text": claim.text, "file": f"{source}/{path}", "line": item.locator.line, "at": item.locator.inside, "language": item.language, "around": beside, "under": list(claim.context), "holds_for": scope, "occurrence": ident, **_spoken(f"{claim.text}\n{beside}")}
 
+    def _spot(self, source: str, path: str, line: int | None) -> tuple[int | None, str]:
+        """The line in the file, or how the place is called in a file without lines."""
+        view = self.view(source)
+        try:
+            if view is None or line is None or view.transcript(path) is None:
+                return line, ""
+            text = view.text(path)
+            return None, view.locate(path, text.starts[line - 1], text.ends[line - 1]).inside
+        except (InvalidInput, KeyError, IndexError):
+            return None, ""
+
     def _between(self, wait: Wait) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
         """Both passages of a difference between two languages, or between a page and its site."""
         found = wait.finding
@@ -218,8 +230,10 @@ class Maker:
             selector = self.store.get(one.selector)
             source, path = page_of(page)
             other, there = selector.source.partition(":")[2], selector.path
-            mine = {"text": point.shown, "file": f"{source}/{path}", "line": point.shown_line, "at": "", "language": page.language, "around": around(self.view(source), path, point.shown_line), "under": list(point.heading), "holds_for": {}, "occurrence": page.id}
-            theirs = {"text": point.text, "file": f"{other}/{there}", "line": point.line, "at": "", "language": self._language(other, there), "around": around(self.view(other), there, point.line), "under": list(point.heading), "holds_for": {}, "occurrence": None}
+            here, theres = self._spot(source, path, point.shown_line), self._spot(other, there, point.line)
+            written = "" if point.text == point.shown and point.line is None else point.text  # It has no original at all.
+            mine = {"text": point.shown, "file": f"{source}/{path}", "line": here[0], "at": here[1], "language": page.language, "around": around(self.view(source), path, point.shown_line), "under": list(point.heading), "holds_for": {}, "occurrence": page.id}
+            theirs = {"text": written, "file": f"{other}/{there}", "line": theres[0], "at": theres[1], "language": self._language(other, there), "around": around(self.view(other), there, point.line), "under": list(point.heading), "holds_for": {}, "occurrence": None}
             return mine | _spoken(f"{point.shown}\n{mine['around']}"), theirs | _spoken(f"{point.text}\n{theirs['around']}"), [point.told]
         return self.side(page.id), {}, [found.actual]
 
@@ -273,6 +287,10 @@ class Maker:
             if wait.asks in ("statement", "unlinked", "unclassified", "pair", "figure"):
                 here = [(x["source"], x["file"].partition("/")[2], x["line"]) for x in rows]
                 rows += [self._passage(p.source, p.path, p.line, p.text, at=p.at, language=p.language, why="found by its words", inner=p.inner, under=p.under) for p in self.near.near(occurrence, claim, CLOSEST if any(x["chosen"] for x in rows) else ALONE, here)]
+        if wait.finding is not None:  # Neither language is wrong by itself, so what matters is what decides.
+            one, other, _ = self._between(wait)
+            texts = [(x["text"], x["language"]) for x in (one, other) if x["text"]]
+            rows += [self._passage(p.source, p.path, p.line, p.text, at=p.at, language=p.language, why="found by its words", inner=p.inner, under=p.under) for p in self.near.about(texts, CLOSEST)]
         for row in rows:
             name = (row["file"], row["line"], row["at"], row["text"])
             if name not in seen and len(result) < PASSAGES:

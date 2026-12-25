@@ -29,3 +29,7 @@ pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }]
 claims = ["claims.toml"]
 extract = []
 comment = true
+
+# Here the rules decide alone, so that everybody sees the same. Without this table an AI agent judges, see docs/JUDGE.md.
+[judge]
+enabled = false

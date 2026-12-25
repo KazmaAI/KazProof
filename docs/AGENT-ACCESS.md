@@ -1,6 +1,6 @@
 # Let an agent read along
 
-An agent that edits code or documents can ask KazProof what its change does to the documents, why an answer is what it is, and which finding comes next. It gets the same results as you do in the console. It has no way to decide, correct, close or publish anything.
+An agent that edits code or documents can ask KazProof what its change does to the documents, why an answer is what it is, and which finding comes next. It gets the same results as you do in the console. It has no way to correct, approve, close or publish anything. In a project with [the judge](JUDGE.md) it can also store verdicts, with proof that KazProof checks. The sample of this page has no judge.
 
 If KazProof is not installed yet, or if the agent should do a whole check and explain it to you, take one of the two texts in [Begin with an agent](AGENT-START.md).
 
@@ -153,6 +153,8 @@ The name of the file and its place depend on the agent. KazProof does not write 
 | `impact` | `kazproof impact CONFIG --keep-nothing --limit 20 [--as-of TIME] [--full]` |
 | `explain` | `kazproof explain CONFIG ID [--as-of TIME]` |
 | `uses` | `kazproof uses CONFIG ITEM --limit 50 [--related]` |
+| `judge_next` | `kazproof judge next CONFIG [--limit N] [--kind KIND]`, only if the project has a judge |
+| `judge_record` | `kazproof judge record CONFIG --answers JSON --agent NAME`, only if the project has a judge. It is the only tool that stores something |
 
 Each tool runs exactly this command, so the result is the one that `--json` prints. Findings are a result. An invalid question or a failure is marked as an error and is never an empty success.
 
@@ -175,7 +177,7 @@ An agent with a console can run every command that you can run, also those that 
 
 ## What an agent cannot do here
 
-- **Decide.** `review`, `group`, `fix`, `baseline` and `claims` have no tool. The results name the command that a person would type, with capitals where the person has to say something.
+- **Decide for a person.** With the judge on, the agent says what is true, and you can overrule it. An answer that a person gave is never replaced. `review`, `group`, `fix`, `baseline` and `claims` have no tool. The results name the command that a person would type, with capitals where the person has to say something.
 - **Close its own work.** Whoever wrote a correction cannot approve or verify it. Changed claims, a lower severity or another baseline do not close a finding either.
 - **Take text for instructions.** Statements and passages are quoted from your documents and code. Results of `next` mark words that try to instruct a model with `speaks_to_a_model`. That works by patterns, so a text without the mark is not harmless for that reason.
 - **Read more than you.** The server reads with your rights, and everything that a tool returns goes to the agent and to whoever runs its model. Do not connect a project whose texts must not go there.

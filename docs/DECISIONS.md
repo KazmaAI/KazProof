@@ -597,6 +597,24 @@ Applies to S13. Adds to D014, D019 and D046.
 
 Applies to S05-04 and S13. Changes the point about a narrower group in D052, whose reason stays.
 
+## D070 · An AI agent judges, and a person can overrule it · owner-directed
+
+25 December 2026. The owner decided: "make the AI agent the judge inside KazProof and make it optional but ON by default." Fixed rules find and compare, but they do not understand. In realistic cases about two thirds of what they called a contradiction was none, and half of the real mistakes were missed.
+
+- **What it replaces.** D035 said that an agent only asks, and that nothing which writes is offered to it. D055 said that an agent never decides. Both stay true for approving, verifying a correction, closing, publishing, and for changing documents, settings and permissions. They no longer hold for the verdict about a sentence, a pair of texts or a difference between two languages. The server offers one tool that writes, `judge_record`, and only if the project has a judge. D013 and D014 stay as they are for the rules: what they find is a proposal.
+- **A person wins over the judge, and the judge over the rules.** A verdict of the judge is a decision with the role `judge` and the basis `judged`, in the same chain of revisions as every other. So every place that asks how a statement stands gets it without a second way beside the first. An answer of a person is never handed out and never replaced, also if its evidence changed since. Then it waits for a person.
+- **KazProof checks what it can check.** Each quotation has to stand letter by letter in the captured version. Only spaces and line breaks may differ. The sentence is no proof of itself, a verdict that needs a proof has one, and the sentence with its lines is still the one of the package. A wrong answer is refused alone. Whether the proof shows the point, no program can tell. That is why the answer is marked as judged by AI and a person can overrule it.
+- **A proof belongs to one place.** The same sentence on another page can stand beside another condition. So the evidence that a judge names is bound to the place, and rules never decide with it.
+- **What was read is evidence too, if nothing was found.** `insufficient` names the files. If one of them changes, the question waits again.
+- **A false alarm of a rule is withdrawn by the judge.** Nobody corrected anything, so there is nothing to verify. After a real mistake that somebody corrected, the finding waits for a person as before.
+- **What only rules found is called that.** As long as the judge is on and has not looked, every output says "found by rules, not judged yet". The exit codes and the limits of a gate stay as they were, because a check in a build has no agent at hand. Counting unjudged results as incomplete was refused for that reason.
+- **Of two judges the first one counts.** Another one is refused with the name of the first. The same agent can correct itself. Otherwise the last agent would always win, and nobody would see that two of them disagree.
+- **Off means as before.** The rules decide again, the evidence of the judge counts for nothing, and its verdicts stay in the history. Switched on again, they count as far as they rest on the same words. The switch is a key of the project file and evaluates at once. A project file without it has a judge, also an old one.
+- **On sends nothing.** KazProof opens no connection and starts no agent by itself. A person pastes the text into an agent, connects one to the server, or names a permission file for `judge run`. Everything about permissions, limits, receipts and private texts holds there as for every request to a model.
+- **Suggestions stay.** `assist` still suggests beside the queue and decides nothing. It is for a person who wants to decide everything alone, usually with the judge off. The instructions of both are different, so one was not made from the other.
+
+An agent can lie about its name and about what it understood. The name in the history is what it says itself. Applies to S13. Replaces parts of D035 and D055, adds to D009, D011 and D057.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

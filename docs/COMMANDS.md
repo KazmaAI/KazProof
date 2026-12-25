@@ -820,7 +820,7 @@ kazproof judge next CONFIG [--state-dir PATH] [--json] [--limit N] [--kind VALUE
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--limit` | Items of one package, at most 50. Default is 10 | `10` |
+| `--limit` | Items of one package, at most 50. Default is 15 | `15` |
 | `--kind` | Only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement` | none |
 
 ## kazproof judge record

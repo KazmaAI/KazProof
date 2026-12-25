@@ -119,7 +119,7 @@ TEXTS = {
     "at its line": ("Line {line} says now", "يذكر السطر {line} الآن"),
     "and more": ("and more places: {number}", "ومواضع أخرى: {number}"),
     "not judged": ("{number} of {whole} findings were found by rules and not judged yet. Rules compare words and numbers, so these can be wrong until the AI judge or a person has looked.",
-                   "الملاحظات التي وجدتها القواعد ولم تُقيَّم بعد: {number} من {whole}. تقارن القواعد الكلمات والأرقام فقط، فقد تكون هذه الملاحظات خاطئة إلى أن ينظر فيها الذكاء الاصطناعي أو شخص."),
+                   "الملاحظات التي وجدتها القواعد ولم تُقيَّم بعد: {number} من {whole}. تقارن القواعد الكلمات والأرقام، فقد تكون هذه الملاحظات خاطئة إلى أن ينظر فيها الذكاء الاصطناعي أو شخص."),
     "judged by": ("Findings by who judged them", "الملاحظات حسب من قيّمها"),
     "answered by": ("Answers by who gave them", "الإجابات حسب من أعطاها"),
     "limit judge": ("An AI judged a part of this. Its quotations were compared letter by letter with the documents. Whether it understood them, only a person can tell.",

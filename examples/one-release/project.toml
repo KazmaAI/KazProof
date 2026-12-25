@@ -84,3 +84,7 @@ headings = ["For the support team", "لفريق الدعم", "Pour l’équipe d
 id = "help"
 source = "guide"
 pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }]
+
+# Here the rules decide alone, so that everybody sees the same. Without this table an AI agent judges, see docs/JUDGE.md.
+[judge]
+enabled = false

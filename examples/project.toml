@@ -27,3 +27,7 @@ require_approval = true
 network = false
 execute_examples = false
 remote_models = false
+
+# Here the rules decide alone, so that everybody sees the same. Without this table an AI agent judges, see docs/JUDGE.md.
+[judge]
+enabled = false

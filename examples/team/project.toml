@@ -40,3 +40,7 @@ within = "all"
 authority = ["policy"]
 targets = ["help", "drafts"]
 require_approval = true
+
+# Here the rules decide alone, so that everybody sees the same. Without this table an AI agent judges, see docs/JUDGE.md.
+[judge]
+enabled = false
