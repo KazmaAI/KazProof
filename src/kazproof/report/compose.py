@@ -129,7 +129,7 @@ class Composer:
     def about(self, item: Place, size: int = 140) -> Text:
         """The statement itself, or the two pages that belong together."""
         if item.kind == "statement":
-            return (Quote(shorten(item.text, size), item.language), *((" (", *self.words(f"now {item.today.became}"), ")") if item.today else ()))
+            return (Quote(shorten(item.text, size), item.language), *((" (", self.named("lost", item.today.became), ")") if item.today else ()))
         return self.words("page as written" if item.kind == "page" else "version as original", page=Code(item.spot.path))
 
     def difference(self, item: Difference, size: int = 90) -> Text:
