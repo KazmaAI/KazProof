@@ -22,7 +22,7 @@ PREFIX = {"occurrence": "occ", "remediation": "fix"}
 _BODY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:#/+-]{0,199}")
 
 Question = Literal["behavior", "obligation", "publication", "measurement", "translation"]
-Verdict = Literal["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope"]
+Verdict = Literal["supported", "contradicted", "partial", "conflict", "insufficient", "out_of_scope", "no_claim"]  # `no_claim`: somebody looked, and nothing in the sentence can be right or wrong
 Severity = Literal["Critical", "High", "Medium", "Low"]
 # The same values for whoever lists them. A test compares them with the types.
 QUESTIONS = ("behavior", "obligation", "publication", "measurement", "translation")
@@ -383,6 +383,7 @@ class Binding(Record):
     role: Literal["decisive", "context", "none"] = "decisive"  # `none` keeps the history of a link that no longer applies
     agreed: Digest | None = None  # over both statements when a person confirmed that they say the same
     method: Text | None = None  # how it came about, empty for a person or an import
+    place: _reference("occurrence", False) | None = None  # the only place of the statement that it counts for, if somebody judged that one alone
 
 
 @_register("evidence")
@@ -444,7 +445,7 @@ class Decision(Record):
     evidence: tuple[_reference("evidence", True), ...] = ()
     citations: tuple[Text, ...] = ()
     policy: Text | None = None
-    basis: Literal["verified", "imported", "reviewed"] = "verified"
+    basis: Literal["verified", "imported", "reviewed", "judged"] = "verified"  # by a rule, by an earlier audit, by a person or by an AI
     role: Text = "rule"
     confidence: Text | None = None
     breakdown: tuple[Part, ...] = ()
@@ -521,6 +522,7 @@ class Comparison(Record):
     status: Literal["open", "accepted", "dismissed", "closed"] = "open"
     actor: Text | None = None
     reason: str = ""
+    role: Text | None = None  # `judge` if an AI answered, and nothing for a person
 
     def check(self) -> None:
         if self.governing is None and self.other is None:
@@ -782,9 +784,13 @@ def to_wire(record: Record) -> dict[str, Any]:
     return {"schema": SCHEMA, "kind": record.kind, **plain(record)}
 
 
+_LATER = {"binding": ("place",), "comparison": ("role",)}  # Fields that came later. Without a value they are left out, so that a record of an earlier version is still the same text.
+
+
 def dump(record: Record) -> str:
+    left = [n for n in _LATER.get(record.kind, ()) if getattr(record, n) is None]
     return canonical({"schema": SCHEMA, "kind": record.kind,
-                      **{f.name: getattr(record, f.name) for f in fields(record)}})
+                      **{f.name: getattr(record, f.name) for f in fields(record) if f.name not in left}})
 
 
 def from_wire(data: Any, where: str = "record") -> Record:

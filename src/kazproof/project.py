@@ -200,6 +200,7 @@ class Project:
     change: Checks = field(default_factory=Checks)
     gate: Gate | None = None
     shown_to: tuple[str, ...] = ()  # the state is a copy that holds only what these people or groups may read
+    judge: bool = True  # an AI agent judges what the rules find. Only `[judge] enabled = false` ends that
     apart: bool = False  # somebody said that no page is the version of another one, with `translations = []`
 
     def without(self, closed: Collection[str]) -> Project:
@@ -769,9 +770,16 @@ def _gate(data):
     return Gate(tuple((k, new[k]) for k in SEVERITIES if k in new), row.get("questions"), row.get("tables"), row.get("enabled", True))
 
 
+def _judge(data):
+    enabled = _table(data.get("judge", {}), "judge", (), ("enabled",)).get("enabled", True)
+    if type(enabled) is not bool:
+        raise InvalidInput("judge.enabled expected boolean")
+    return enabled
+
+
 def _validate(data, base, state_dir):
     _table(data, "project", ("schema", "project", "languages", "as_of", "sources"),
-           ("rules", "terms", "figures", "registries", "internal", "references", "examples", "sites", "translations", "change", "gate", "access", "state", "reports"))
+           ("rules", "terms", "figures", "registries", "internal", "references", "examples", "sites", "translations", "change", "gate", "judge", "access", "state", "reports"))
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise InvalidInput("unsupported schema, expected 1")
     name = _name(data["project"], "project")
@@ -855,7 +863,7 @@ def _validate(data, base, state_dir):
         raise InvalidInput("figures.max_age_days expected a number of days from 1 to 36500")
     terms = _terms(data, languages)
     return Project(1, name, languages, as_of, tuple(sources), tuple(rules), Access(), state, reports, terms, age,
-                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_examples(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)), change=_change(data, ids), gate=_gate(data), apart=data.get("translations") == [])
+                   tuple(_registries(data, ids)), tuple(_internal(data)), tuple(_references(data, ids)), tuple(_examples(data, ids)), tuple(_sites(data, sources, languages)), tuple(_translations(data, sources, languages, terms)), change=_change(data, ids), gate=_gate(data), judge=_judge(data), apart=data.get("translations") == [])
 
 
 def parse_project(raw: bytes, base: Path, *, state_dir: Path | None = None) -> Project:

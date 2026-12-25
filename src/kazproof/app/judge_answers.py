@@ -1,0 +1,621 @@
+"""Check the answers of the judge one by one, and store those that stand up to it. A wrong answer is refused with its reason, and the others are kept."""
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from pathlib import Path, PurePosixPath
+import re
+from typing import Any
+
+from ..assist import checks, tasks
+from ..domain import records as r
+from ..domain.errors import Conflict, InvalidInput
+from ..domain.people import person
+from ..domain.wire import digest, plain, utc_text
+from ..evidence import judged
+from ..evidence.assess import Assessment, Assessor, decision_id
+from ..evidence.links import PAIRED
+from ..evidence.resolve import Hit, cut, quotes
+from ..evidence.view import View
+from ..extract.text import squash
+from ..project import Project
+from ..storage.store import Change, Store
+from . import comparing, suggesting
+from .auditing import assessor, evaluated, inputs, keep as keep_finding, waiting
+from .capture import current_view
+from .findings import WRONG, beside, findings_for
+from .judge_queue import Maker, Wait, queue
+
+OPERATION = "judge"
+STATEMENT = ("supported", "contradicted", "partial", "conflict", "insufficient", "no_claim")
+PAIR = ("same", "different", "unrelated", "insufficient")
+VERDICTS = tuple(dict.fromkeys((*STATEMENT, *PAIR)))
+MEANT = {"supported": "same", "contradicted": "different", "no_claim": "unrelated"}  # what a verdict about a sentence says about two of them
+CHANGES = ("page", "other", "rule", "code", "none")
+PROVEN = ("supported", "contradicted", "partial", "conflict", "different")
+OWNERS = {"page": "docs", "other": "docs", "rule": "policy", "code": "product", "none": "unassigned"}
+QUESTION = {"behavior": "behavior", "measurement": "measurement", "obligation": "obligation"}  # by the role of the source with the proof
+LONGEST, NAMED, QUOTES, LOOKED = 4000, 120, 12, 100  # characters of a reason and of a name, quotations and files of one answer
+KNOWN = ("id", "revision", "verdict", "reason", "proof", "change", "severity", "cause", "parts", "looked", "also")
+PUNCTUATION = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u2011": "-"})
+
+
+class Refusal(Exception):
+    """Why this one answer is not stored."""
+
+
+@dataclass(frozen=True)
+class Proof:
+    """Words that stand in the captured version of a file."""
+
+    source: str
+    path: str
+    quote: str
+    hit: Hit
+    line: int | None  # none for a file without lines
+    at: str
+    several: bool  # the words stand there more than once, so the place is named by its line
+
+    @property
+    def cited(self) -> str:
+        return f"{self.source}/{self.path}{f':{self.line}' if self.line else f' {self.at}' if self.at else ''}: “{squash(self.quote)[:400]}”"
+
+
+@dataclass
+class Answer:
+    wait: Wait
+    verdict: str
+    reason: str
+    proofs: tuple[Proof, ...] = ()
+    change: str = "none"
+    severity: str = ""
+    cause: str = ""
+    parts: tuple[r.Part, ...] = ()
+    looked: tuple[tuple[str, str], ...] = ()  # files that were read
+    notes: list[str] = field(default_factory=list)
+
+
+# Reading an answer ------------------------------------------------------------------------------------------------
+
+def _text(row: Mapping[str, Any], name: str, longest: int = LONGEST) -> str:
+    value = row.get(name)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise Refusal(f"{name} is no text")
+    if len(value) > longest:
+        raise Refusal(f"{name} has more than {longest} characters")
+    if any("\ud800" <= c <= "\udfff" for c in value):
+        raise Refusal(f"{name} holds half of a sign")
+    return value.strip()
+
+
+def _list(row: Mapping[str, Any], name: str, most: int) -> list[Any]:
+    value = row.get(name)
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > most:
+        raise Refusal(f"{name} is no list with at most {most} entries")
+    return value
+
+
+class Files:
+    """Every captured file of the project, by any name that an agent can know it by."""
+
+    def __init__(self, store: Store, project: Project):
+        self.views: dict[str, View] = {s.id: v for s in project.sources if (v := current_view(store, r.named_id("source", s.id))) is not None}
+        self.roots = {s.id: s.root for s in project.sources if s.root is not None and not s.address}
+
+    def find(self, name: str) -> tuple[str, str]:
+        """The source and the path. `SOURCE/PATH` as in the package, or the file on the disk."""
+        plain_name = name.replace("\\", "/").removeprefix("./")
+        source, _, path = plain_name.partition("/")
+        if source in self.views and path in self.views[source].entries:
+            return source, path
+        found = {(s, plain_name) for s, view in self.views.items() if plain_name in view.entries}
+        for ident, root in self.roots.items():
+            for base in (root, *root.parents):
+                try:
+                    inner = Path(base, name).relative_to(root).as_posix() if not Path(name).is_absolute() else Path(name).relative_to(root).as_posix()
+                except ValueError:
+                    continue
+                if ident in self.views and inner in self.views[ident].entries:
+                    found.add((ident, inner))
+        if len(found) == 1:
+            return found.pop()
+        if found:
+            raise Refusal(f"{name} is the name of several files: {', '.join(sorted(f'{s}/{p}' for s, p in found))}. Name one of them like this")
+        near = [f"{s}/{p}" for s, view in self.views.items() for p in view.entries if PurePosixPath(p).name.casefold() == PurePosixPath(plain_name).name.casefold()]
+        raise Refusal(f"{name} is no captured file of the project" + (f". Did you mean {', '.join(near[:3])}" if near else ". Name it as SOURCE/PATH"))
+
+
+def _instead(view: View, path: str, quote: str, line: int | None) -> str:
+    """What stands there in place of the words, for somebody who copied them wrongly."""
+    text, wanted = view.text(path), squash(quote)
+    if wanted.translate(PUNCTUATION).casefold() in squash(text.text).translate(PUNCTUATION).casefold():
+        return "There they stand with other quotation marks, dashes or capital letters. Copy them exactly"
+    if line is not None and line <= text.line_count and (there := squash(text.line(line))):
+        return f"In line {line} stands: “{there[:300]}”"
+    words, shares = set(re.findall(r"\w+", wanted.casefold())), []
+    for n in range(1, min(text.line_count, 20_000) + 1):
+        there = set(re.findall(r"\w+", text.line(n).casefold()))
+        shares.append((len(words & there) / max(1, len(words)), -len(there), -n))
+    share, _, number = max(shares, default=(0, 0, 0))
+    where = "" if view.transcript(path) is not None else f" in line {-number}"
+    return f"The most similar words{where}: “{squash(text.line(-number))[:300]}”" if share >= 0.5 else "Nothing similar stands there"
+
+
+def shown(files: Files, row: Any) -> tuple[Proof, list[str]]:
+    """The place of a quotation. Only spaces and line breaks can differ from the file, and that is told."""
+    if not isinstance(row, Mapping) or not {"file", "quote"} <= row.keys():
+        raise Refusal('a proof is an object with "file", "line" and "quote"')
+    name, quote, line = _text(row, "file"), _text(row, "quote"), row.get("line")
+    if line is not None and (type(line) is not int or line < 1):
+        raise Refusal("line is no line number")
+    if not re.search(r"\w", quote):
+        raise Refusal(f"the proof from {name} quotes no words")
+    source, path = files.find(name)
+    view = files.views[source]
+    if why := view.unread(path):
+        raise Refusal(f"{source}/{path} could not be read, so nothing in it is a proof: {why}")
+    try:
+        text, whole = view.text(path), view.transcript(path) is not None
+        every = quotes(view, path, quote)
+        hits = [h for h in every if not cut(text.text, h.start, h.end)]
+        if not hits:
+            raise Refusal(f"“{quote[:200]}” is only a part of a longer word or number in {source}/{path}. Quote the whole of it" if every else f"“{quote[:200]}” does not stand in {source}/{path}. {_instead(view, path, quote, line)}")
+    except InvalidInput as error:
+        raise Refusal(f"{source}/{path} cannot be read: {error}") from None
+    notes, lines = [], [(text.line_of(h.start), text.line_of(max(h.start, h.end - 1))) for h in hits]
+    if whole:
+        line = None  # Its lines are only ours.
+    chosen = [n for n, (a, b) in enumerate(lines) if line is not None and a <= line <= b]
+    if not chosen and len(hits) > 1:
+        raise Refusal(f"“{quote[:200]}” stands {len(hits)} times in {source}/{path}" + (f", in the lines {', '.join(str(a) for a, _ in lines[:10])}" if not whole else "") + (f", and not in line {line}. Name the line" if not whole and line else ". Name the line" if not whole else ". Quote more words"))
+    at = chosen[0] if chosen else 0
+    if line is not None and not chosen:
+        notes.append(f"“{quote[:80]}” stands in line {lines[at][0]} of {source}/{path} and not in line {line}. The right line is stored")
+    hit = hits[at]
+    if (there := text.text[hit.start:hit.end]) != quote and squash(there) == squash(quote):
+        notes.append(f"“{quote[:80]}” has other spaces or line breaks in {source}/{path}. The words are the same")
+    where = view.locate(path, hit.start, hit.end)
+    return Proof(source, path, quote, hit, where.line, where.inside, len(every) > 1), notes
+
+
+def _verdict(wait: Wait, row: Mapping[str, Any]) -> str:
+    said = _text(row, "verdict", 40).casefold()
+    if said not in VERDICTS:
+        raise Refusal(f"verdict expects one of {', '.join(VERDICTS)}")
+    if wait.asks in ("statement", "unlinked", "unclassified"):
+        if said not in STATEMENT:
+            raise Refusal(f"this item asks whether one sentence is right, so {said} is no answer. Use one of {', '.join(STATEMENT)}")
+        return said
+    said = MEANT.get(said, said)
+    if said not in PAIR:
+        raise Refusal(f"this item asks about two texts. Use one of {', '.join(PAIR)}")
+    return said
+
+
+def _parts(row: Mapping[str, Any]) -> tuple[r.Part, ...]:
+    result = []
+    for one in _list(row, "parts", 20):
+        one = {"subject": one} if isinstance(one, str) else one
+        if not isinstance(one, Mapping):
+            raise Refusal('a part is an object with "subject", "verdict" and "reason"')
+        subject, verdict = _text(one, "subject") or _text(one, "text"), _text(one, "verdict", 40) or "insufficient"
+        if not subject or verdict not in STATEMENT:
+            raise Refusal("a part names its words in subject, and its verdict is one of " + ", ".join(STATEMENT))
+        result.append(r.Part(subject=subject, verdict=verdict, reason=_text(one, "reason") or "No reason was given."))
+    return tuple(result)
+
+
+def _own(store: Store, wait: Wait, proof: Proof) -> bool:
+    """Whether a quotation is only the sentence itself."""
+    place = store.get(wait.occurrence)
+    at = place.locator
+    if (place.source, at.path or place.path) != (r.named_id("source", proof.source), proof.path) or place.method in PAIRED or at.start_line is None:
+        return False
+    return squash(proof.quote) in squash(store.get(place.claim).text) or squash(store.get(place.claim).text) in squash(proof.quote) and proof.line in (None, at.start_line)
+
+
+def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mapping[str, Any]) -> Answer:
+    """The answer, if everything in it can be checked and stands."""
+    if strange := next((k for k in row if k not in KNOWN), None):
+        raise Refusal(f"there is no field {ascii(strange)[1:-1][:40]}. The fields are {', '.join(KNOWN)}")
+    if _text(row, "revision", 80) != maker.revised(wait):
+        raise Refusal("the sentence or the lines beside it are not those of the package. Take the item again with kazproof judge next")
+    verdict, reason = _verdict(wait, row), _text(row, "reason")
+    if not reason:
+        raise Refusal("a verdict needs a reason")
+    answer = Answer(wait, verdict, reason, cause=_text(row, "cause", 300))
+    for one in _list(row, "proof", QUOTES):
+        proof, notes = shown(files, one)
+        answer.proofs = (*answer.proofs, *([proof] if proof not in answer.proofs else []))
+        answer.notes += notes
+    for one in _list(row, "looked", LOOKED):
+        if not isinstance(one, str):
+            raise Refusal("looked is a list with names of files")
+        try:
+            answer.looked = tuple(dict.fromkeys((*answer.looked, files.find(one))))
+        except Refusal as error:
+            answer.notes.append(f"looked: {error}")
+    if verdict in PROVEN and not answer.proofs:
+        raise Refusal(f"{verdict} needs a proof: the exact words that show it, with their file and line")
+    if verdict in STATEMENT and verdict != "insufficient" and answer.proofs and all(_own(store, wait, p) for p in answer.proofs):
+        if verdict != "no_claim":
+            raise Refusal("the sentence itself is no proof of itself. Quote what shows it")
+    if verdict == "conflict" and len({(p.source, p.path, p.line, p.at, p.quote) for p in answer.proofs}) < 2:
+        raise Refusal("a conflict needs two proofs, one from each side")
+    if verdict == "insufficient" and not answer.looked:
+        raise Refusal("insufficient needs the files that you read, in looked, as SOURCE/PATH. The verdict waits again when one of them changes")
+    if verdict == "partial" and not (parts := _parts(row)):
+        raise Refusal("partial needs its parts: what is shown, and what is not")
+    answer.parts = _parts(row)
+    wrong = verdict in ("contradicted", "conflict", "different")
+    answer.change = _text(row, "change", 20) or "none"
+    if answer.change not in CHANGES:
+        raise Refusal(f"change expects one of {', '.join(CHANGES)}")
+    if not wrong and answer.change != "none":
+        raise Refusal(f"nothing has to change if the verdict is {verdict}. Use none")
+    if verdict == "contradicted" and answer.change == "none":
+        raise Refusal("something is wrong, so say in change what has to change: page, rule or code")
+    if answer.change == "other" and verdict == "contradicted":
+        raise Refusal("contradicted says that this sentence is wrong, so its page, the rule or the code has to change. If only the other page is wrong, this sentence is supported")
+    severity = _text(row, "severity", 20)
+    answer.severity = next((s for s in r.SEVERITIES if s.casefold() == severity.casefold()), "")
+    if wrong and not answer.severity:
+        raise Refusal(f"something is wrong, so severity expects one of {', '.join(r.SEVERITIES)}")
+    if not wrong:
+        answer.severity = ""
+    deciding = maker.near.deciding
+    if verdict in ("supported", "contradicted") and not any(p.source in deciding for p in answer.proofs):
+        answer.notes.append("no proof comes from a source that decides, only from pages")
+    if verdict == "supported":
+        claim = store.get(store.get(wait.occurrence).claim)
+        passages = [tasks.Passage("quote", p.quote) for p in answer.proofs]
+        cited = checks.cited([{"passage": f"E{n}", "quote": p.quote} for n, p in enumerate(answer.proofs, 1)], passages)
+        answer.notes += checks.against("supported", claim, passages, cited)
+    return answer
+
+
+# Storing ----------------------------------------------------------------------------------------------------------
+
+def refused(store: Store, found: Iterable[Wait]) -> list[dict[str, str]]:
+    """Answers that were refused and that nobody has corrected since."""
+    waits = {w.id for w in found}
+    told: dict[str, dict[str, str]] = {}
+    for run in store.runs(OPERATION):
+        for x in (run.stats or {}).get("items", ()):
+            told.pop(x["id"], None)
+            if x["state"] == "refused":
+                told[x["id"]] = {"id": x["id"], "reason": x["reason"], "agent": run.stats["agent"]}
+    return [x for i, x in told.items() if i in waits]
+
+
+def _fits(store: Store, project: Project, moment: str) -> None:
+    """The answers are about what the last check saw. Evidence that a person named meanwhile is no obstacle, because each statement is looked at anew."""
+    now, basis = inputs(store, project, moment), evaluated(store) or {}
+    if changed := sorted(k for k in now if k != "statements" and now[k] != basis.get(k, True if k == "judge" else None)):
+        raise Conflict(f"{', '.join(changed)} changed since the last check, run kazproof watch first and record the same file again. Items that did not change are taken then")
+
+
+def _names(row: Any, seen: Mapping[str, str]) -> list[tuple[str, str]]:
+    """The items that an answer is for, with their revisions."""
+    if not isinstance(row, Mapping):
+        raise Refusal(row if isinstance(row, str) else "an answer is an object")
+    ident = _text(row, "id", 300)
+    if not ident:
+        raise Refusal("an answer names its id")
+    names = [(ident, _text(row, "revision", 80))]
+    for one in _list(row, "also", 200):
+        if isinstance(one, Mapping):
+            names.append((_text(one, "id", 300), _text(one, "revision", 80)))
+        elif isinstance(one, str):
+            other, _, revision = one.partition("@")
+            names.append((other, revision))
+        else:
+            raise Refusal("also is a list with ids")
+    return names
+
+
+def keep(store: Store, project: Project, rows: list[Any], agent: str) -> list[dict[str, Any]]:
+    """Every answer with what became of it. Nothing is stored of an answer that does not stand."""
+    agent = " ".join(agent.split())
+    if not person(agent) or len(agent) > NAMED:
+        raise InvalidInput(f"--agent expects a name with at most {NAMED} characters")
+    moment = (evaluated(store) or {}).get("moment")
+    if moment is None:
+        raise Conflict("nothing was evaluated yet, run kazproof audit first")
+    _fits(store, project, moment)
+    run = store.start_run(OPERATION, digest([plain(rows), agent, store.last_event()[0]]), owner=agent)
+    try:
+        with store.together():
+            told = _kept(store, project, rows, agent, moment)
+    except BaseException:
+        run.finish("failed", {"agent": agent, "items": []})
+        raise
+    run.finish("completed", {"agent": agent, "moment": moment, "items": [{k: x[k] for k in ("id", "state", "verdict", "reason")} for x in told]})
+    return told
+
+
+def _kept(store: Store, project: Project, rows: list[Any], agent: str, moment: str) -> list[dict[str, Any]]:
+    told: list[dict[str, Any]] = []
+    waits, every = {w.id: w for w in queue(store)}, {w.id: w for w in queue(store, judged_too=True)}
+    maker, files = Maker(store, project, assessor(store, project, moment)), Files(store, project)
+    good: dict[str, Answer] = {}
+    said: dict[str, str] = {}
+    for number, row in enumerate(rows, 1):
+        try:
+            names = _names(row, said)
+        except Refusal as why:
+            told.append(_told(f"answer {number}", "refused", "", str(why)))
+            continue
+        for n, (ident, revision) in enumerate(names):
+            mine = {k: v for k, v in row.items() if k != "also"} | {"id": ident, "revision": revision}
+            try:
+                if n and not revision:
+                    if ident not in every:
+                        raise Refusal(_unknown(store, ident))
+                    mine["revision"] = maker.revised(every[ident])
+                mark = digest(plain({k: v for k, v in mine.items()}))
+                if ident in said:
+                    if said[ident] != mark:
+                        raise Refusal("this file has two different answers for it. The first one counts")
+                    continue
+                if ident not in every:
+                    raise Refusal(_unknown(store, ident))
+                answer = understood(store, maker, files, every[ident], mine)
+                said[ident] = mark
+                if ident not in waits:
+                    if _same(store, every[ident], answer):
+                        told.append(_told(ident, "unchanged", answer.verdict, "", answer.notes))
+                        continue
+                    _first(store, every[ident], agent)
+                good[ident] = answer
+                told.append(_told(ident, "stored", answer.verdict, "", answer.notes))
+            except Refusal as why:
+                told.append(_told(ident, "refused", str(mine.get("verdict") or "")[:40], str(why)))
+    if good:
+        Writer(store, project, moment, agent).write(list(good.values()))
+    return told
+
+
+def _told(ident: str, state: str, verdict: str, reason: str, notes: Iterable[str] = ()) -> dict[str, Any]:
+    return {"id": ident, "state": state, "verdict": verdict, "reason": reason, "notes": list(notes)}
+
+
+def _unknown(store: Store, ident: str) -> str:
+    """Why an item is not one that waits for the judge."""
+    try:
+        record = store.find(ident)
+    except InvalidInput:
+        record = None
+    if record is None:
+        return "no item has this id. Copy it from the package"
+    if record.kind == "occurrence" and any(d.basis == "reviewed" for d in store.referrers(record.id, kind="decision", role="occurrence")):
+        return "a person decided this, and the judge never replaces that"
+    if getattr(record, "status", "") in ("accepted", "dismissed", "triaged", "deferred"):
+        return "a person answered this, and the judge never replaces that"
+    return "this does not wait for the judge any more, because the documents changed or a person took it"
+
+
+def _mine(store: Store, wait: Wait) -> tuple[str, str, str]:
+    """Who judged this already, how, and with which reason."""
+    if wait.finding is not None:
+        mark = wait.finding.extra.get(judged.MARKED) or {}
+        return mark.get("by", ""), mark.get("verdict", ""), mark.get("reason", "")
+    if alone := next((c for c in wait.comparisons if c.id == wait.id), None):
+        return alone.actor or "", (alone.reason.partition(": ")[0]), alone.reason.partition(": ")[2]
+    first = next((d for d in wait.decisions if d.basis == judged.BASIS), None)
+    if first is None:
+        return "", "", ""
+    return first.actor, MEANT.get(first.verdict, first.verdict) if wait.asks == "page" else first.verdict, first.reason
+
+
+def _same(store: Store, wait: Wait, answer: Answer) -> bool:
+    _, verdict, reason = _mine(store, wait)
+    return (verdict, reason) == (answer.verdict, answer.reason)
+
+
+def _first(store: Store, wait: Wait, agent: str) -> None:
+    """The same agent can correct itself. Between two judges a person decides."""
+    by, verdict, _ = _mine(store, wait)
+    if person(by) != person(agent):
+        raise Refusal(f"{by} judged it already: {verdict}. A person decides between two judges, with kazproof review decide")
+
+
+class Writer:
+    """Everything that follows from the answers of one call, in one change."""
+
+    def __init__(self, store: Store, project: Project, moment: str, agent: str):
+        self.store, self.project, self.moment, self.agent = store, project, moment, agent
+        self.now = utc_text(store.clock())
+        self.packets, self.suggested = waiting(store), suggesting.current(store)
+        self.named: dict[int, list[str]] = {}  # evidence of answers about a difference
+        self.pages: set[str] = set()  # answers about whole pages of which a difference was judged
+
+    def write(self, answers: list[Answer]) -> None:
+        store = self.store
+        before = assessor(store, self.project, self.moment)
+        plans: list[tuple[Answer, str, str]] = []  # with the place and the question of each verdict
+        for a in answers:
+            plans += [(a, place, question) for place, question in self._verdicts(a)]
+        alarms = {(place, q): self._alarm(before, place, q) for _, place, q in plans}
+        with store.change(OPERATION, actor=self.agent, reason=f"{len(answers)} judged by {self.agent}") as change:
+            named = {}
+            for a, place, question in plans:
+                named[id(a), place, question] = self._evidence(change, a, place, question)
+            for a in answers:
+                if a.wait.finding is not None:
+                    self.named[id(a)] = self._evidence(change, a, a.wait.occurrence, store.get(a.wait.finding.decisions[0]).question, mark=True)
+            worker = assessor(store, self.project, self.moment)  # Reads the evidence that was just named.
+            for a, place, question in plans:
+                self._decide(change, worker, a, place, question, named[id(a), place, question], alarms[place, question])
+            for a in answers:
+                if a.wait.finding is not None:
+                    self._difference(change, worker, a)
+                self._pairs(change, a)
+            for ident in sorted(self.pages):
+                self._page(change, worker, ident)
+
+    # Which statements an answer is about -------------------------------------------------------------------------
+
+    def _verdicts(self, a: Answer) -> list[tuple[str, str]]:
+        wait = a.wait
+        if wait.finding is not None or a.verdict in ("same", "unrelated", "insufficient") and wait.asks in ("pair", "missing", "figure"):
+            return []
+        if wait.asks in ("missing", "figure") or wait.asks == "pair" and a.change == "none":
+            return []
+        questions = [d.question for d in wait.decisions] or list(dict.fromkeys(c.question for c in wait.comparisons))
+        if wait.asks == "pair":  # Two pages that no document governs. The one that has to change is the wrong one.
+            pair = wait.comparisons[0]
+            return [(pair.governing if a.change == "other" else wait.occurrence, "publication" if pair.question == "translation" else pair.question)]
+        if not questions:
+            roles = [s.role for p in a.proofs for s in self.project.sources if s.id == p.source]
+            questions = [next((QUESTION[x] for x in roles if x in QUESTION), "behavior")]
+        return [(wait.occurrence, q) for q in questions]
+
+    def _alarm(self, worker: Assessor, place: str, question: str) -> bool:
+        """Whether only rules say now that the statement is wrong, or the judge itself. Then it never was, if the judge says so."""
+        prior = self.store.find(decision_id(place, question))
+        if prior is None or prior.basis not in ("verified", judged.BASIS) or prior.verdict not in WRONG:
+            return False
+        return any(x.question == question and x.state == "fresh" for x in worker.assess(place))
+
+    # Evidence -----------------------------------------------------------------------------------------------------
+
+    def _evidence(self, change: Change, a: Answer, place: str, question: str, *, mark: bool = False) -> list[str]:
+        """The named places as evidence for this one place of the statement, and not for its copies elsewhere. Rules never decide with it."""
+        store, claim = self.store, r.split_ref(self.store.get(place).claim)[0]
+        selectors = []
+        for p in a.proofs:
+            source = r.named_id("source", p.source)
+            common = dict(rev=1, project=store.project, source=source, path=p.path)
+            if not p.several:
+                selectors.append(r.Selector(id=r.make_id("selector", judged.METHOD, source, p.path, squash(p.quote)), form="quote", quote=p.quote, **common))
+            elif p.line is not None:
+                text = current_view(store, source).text(p.path)
+                last = text.line_of(max(p.hit.start, p.hit.end - 1))
+                selectors.append(r.Selector(id=r.make_id("selector", judged.METHOD, source, p.path, [p.line, last], digest(text.lines(p.line, last))), form="lines", lines=(p.line, last), **common))
+            else:
+                view = current_view(store, source)
+                selectors.append(r.Selector(id=r.make_id("selector", judged.METHOD, source, p.path, squash(p.quote), p.at), form="quote", quote=p.quote, at=view.document(p.path).where(p.hit.start, p.hit.end), **common))
+        if a.verdict == "insufficient":  # Another version of what was read can hold the answer.
+            selectors += [r.Selector(id=r.make_id("selector", judged.METHOD, r.named_id("source", s), path, "file"), rev=1, project=store.project, source=r.named_id("source", s), path=path, form="file") for s, path in a.looked]
+        wanted = {}
+        for selector in selectors:
+            if store.find(selector.id) is None:
+                change.save(selector)
+            binding = r.Binding(id=r.make_id("binding", claim, selector.id, question, place), rev=1, project=store.project, claim=claim, selector=selector.id, question=question, role="context", method=judged.METHOD, place=place)
+            wanted[binding.id] = binding
+            change.save(binding)
+        if not mark:
+            for old in store.referrers(claim, kind="binding"):
+                if old.method == judged.METHOD and old.place == place and old.question == question and old.id not in wanted and old.role != "none":
+                    change.save(replace(old, role="none"))
+        return list(dict.fromkeys(s.id for s in selectors))
+
+    # Decisions ----------------------------------------------------------------------------------------------------
+
+    def _decide(self, change: Change, worker: Assessor, a: Answer, place: str, question: str, selectors: list[str], alarm: bool) -> None:
+        store, item = self.store, worker.about(place, question)
+        prior = store.find(decision_id(place, question))
+        verdict = {"same": "supported", "different": "contradicted", "unrelated": "no_claim"}.get(a.verdict, a.verdict)
+        own = [e.ref for e in item.records if e.kind == "evidence" and e.selector in selectors]
+        if item.occurrence.method in PAIRED:
+            own = [*own, *(e.ref for e in item.records if e.kind == "evidence" and e.ref not in own)]
+        if prior is not None and prior.basis != judged.BASIS:
+            before = {"says": prior.verdict if prior.method != "unjudged" else "undecided", "why": prior.reason[:1000], "by": judged.who(prior)}
+        elif prior is not None:
+            before = plain((prior.extra or {}).get("rules"))
+        else:
+            before = {"says": a.wait.comparisons[0].relation, "why": "; ".join(comparing.told(comparing.row(store, a.wait.comparisons[0])))[:1000], "by": judged.RULES} if a.wait.comparisons else {"says": "nothing", "why": "", "by": judged.RULES}
+        page = item.occurrence.source
+        owner = OWNERS[a.change] if a.change != "page" or store.get(page).role != "translation" else "translation"
+        extra = {"rules": before, "change": a.change, "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "comparisons": [c.id for c in a.wait.comparisons], **({"severity": a.severity} if a.severity else {}), **({"cause": a.cause} if a.cause else {}), **({"alarm": True} if alarm and verdict not in WRONG else {})}
+        decision = r.Decision(id=decision_id(place, question), rev=prior.rev + 1 if prior else 1, project=store.project, occurrence=item.occurrence.ref, question=question, verdict=verdict, reason=a.reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE,
+                              actor=self.agent, decided_at=self.now, evidence=tuple(dict.fromkeys(own)), citations=tuple(p.cited for p in a.proofs), breakdown=a.parts, supersedes=item.decision.supersedes if item.decision else None, dependency_key=item.key,
+                              expires_at=item.ruling.expires_at if item.ruling else None, decision_owner=owner if verdict in WRONG else None, extra=extra)
+        self._store(change, item, decision)
+
+    def _store(self, change: Change, item: Assessment, decision: r.Decision) -> None:
+        store = self.store
+        for found in item.records:
+            if found.kind != "decision":
+                change.save(found)
+        change.put(decision)
+        for finding in findings_for(store, [replace(item, decision=decision, state="revised"), *beside(store, item)]):
+            keep_finding(store, change, finding)
+        for packet in self.packets.get(item.occurrence.id, ()):
+            if any(i.startswith(decision.id) for i in packet.items):
+                change.save(replace(packet, status="answered", assignee=self.agent))
+        for other in self.suggested.get((item.occurrence.id, item.question), ()):
+            change.save(replace(other, status="outdated", remark=f"{self.agent} judged {decision.verdict}."))
+
+    # Two texts ----------------------------------------------------------------------------------------------------
+
+    def _pairs(self, change: Change, a: Answer) -> None:
+        """What two documents say differently is answered with the statement."""
+        for item in a.wait.comparisons:
+            item = self.store.get(item.id)
+            wrong = a.verdict in ("contradicted", "conflict", "different")
+            alone = item.id == a.wait.id
+            if alone and wrong and (a.change == "none" or a.wait.asks != "pair"):
+                status = "open"  # Confirmed, and it goes on waiting for somebody who corrects it.
+            elif alone:
+                status = "accepted" if wrong else "dismissed"
+            else:
+                status = "accepted" if wrong == (item.relation not in comparing.AGREES) and a.verdict in ("supported", "contradicted", "conflict") else "dismissed"
+            change.save(replace(item, status=status, role=judged.ROLE, actor=self.agent, reason=f"{a.verdict}: {a.reason}"))
+
+    def _difference(self, change: Change, worker: Assessor, a: Answer) -> None:
+        """One difference between two languages. The others of the same pages stay as they are."""
+        found = self.store.get(a.wait.finding.id)
+        extra = plain(found.extra)
+        shows = extra.get("shows") or next(iter(extra["members"]))
+        item = next(x for x in worker.assess(a.wait.occurrence) if x.decision is not None and x.decision.id == shows)
+        for one in item.records:
+            if one.kind == "evidence":
+                change.save(one)
+        store, decision = self.store, self.store.get(shows)
+        wrong = a.verdict == "different"
+        selector = next((s for e in decision.evidence if (s := store.get(store.get(e).selector)).form == "counterpart"), None)
+        version, original = f"{found_source(item.occurrence.source)}/{item.occurrence.path}", f"{found_source(selector.source)}/{selector.path}" if selector else ""
+        former = extra.get(judged.MARKED) or {}
+        was = former.get("was") or {"severity": found.severity, "owner": found.owner, "suggested_fix": found.suggested_fix, "status": found.status, "reason": found.reason}
+        proof = {e.id: e.content_digest or e.status for e in item.records if e.kind == "evidence" and e.selector in self.named[id(a)]}
+        mark = {"verdict": a.verdict, "reason": a.reason, "by": self.agent, "at": self.now, "change": a.change, "severity": a.severity, "cause": a.cause, "proof": [p.cited for p in a.proofs], "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "decision": shows, "members": extra["members"], "evidence": proof, "was": was}
+        owner = {"page": "translation" if store.get(item.occurrence.source).role == "translation" or extra.get("translation") else "docs", "other": "docs"}.get(a.change, OWNERS[a.change])
+        words = {"page": f"Correct {version}. {a.reason}", "other": f"Correct {original}. {a.reason}", "none": f"They differ, and nothing in the project decides which one is right. {a.reason}"}.get(a.change, a.reason)
+        chosen = extra.get("decided", {})
+        if wrong or a.verdict == "insufficient":
+            now = replace(found, status="open", reason="", severity=chosen.get("severity", a.severity or found.severity), owner=chosen.get("owner", owner if wrong else found.owner), suggested_fix=words if wrong else found.suggested_fix)
+        else:
+            now = replace(found, status="withdrawn", reason=f"{'Both say the same' if a.verdict == 'same' else 'They speak of different things'}. {a.reason}")
+        change.save(replace(now, extra={**extra, judged.MARKED: mark}))
+        self.pages.update(extra["members"])
+
+    def _page(self, change: Change, worker: Assessor, ident: str) -> None:
+        """A page whose differences are all judged is judged as well."""
+        store, old = self.store, self.store.get(ident)
+        found = [f for f in store.referrers(ident, kind="finding", role="decisions") if (f.extra or {}).get("members")]
+        marks = [(f.extra or {}).get(judged.MARKED) for f in found]
+        if old.basis == "reviewed" or not found or not all(m or f.status in r.CLOSED for m, f in zip(marks, found)):
+            return
+        item = next((x for x in worker.assess(r.split_ref(old.occurrence)[0]) if x.question == old.question), None)
+        if item is None or any(p.verdict == "insufficient" for p in (old.breakdown or ())):
+            return
+        wrong = [m for m in marks if m and m["verdict"] in ("different", "insufficient")]
+        verdict = "contradicted" if wrong else "supported"
+        reason = ". ".join(m["reason"].rstrip(".") for m in (wrong or [m for m in marks if m]))[:2000] + "."
+        before = {"says": old.verdict, "why": old.reason[:1000], "by": judged.who(old)} if old.basis != judged.BASIS else plain((old.extra or {}).get("rules"))
+        decision = replace(old, rev=old.rev + 1, occurrence=item.occurrence.ref, verdict=verdict, reason=reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE, actor=self.agent, decided_at=self.now, dependency_key=item.key, breakdown=(),
+                           evidence=tuple(e.ref for e in item.records if e.kind == "evidence"), citations=tuple(dict.fromkeys(x for m in marks if m for x in m["proof"])), extra={"rules": before, "change": "none", "differences": [f.id for f in found]}, decision_owner=None)
+        for one in item.records:
+            if one.kind == "evidence":
+                change.save(one)
+        change.put(decision)
+
+
+def found_source(ident: str) -> str:
+    return ident.partition(":")[2]

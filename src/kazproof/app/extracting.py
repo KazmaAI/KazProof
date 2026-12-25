@@ -11,7 +11,7 @@ from ..compare.documents import Page, endings
 from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import digest, plain
-from ..evidence.links import DERIVED, PAIRED, linked
+from ..evidence.links import DERIVED, MADE, PAIRED, linked
 from ..evidence.stated import METHOD, VERSION, Glossary, Stated, align, coverage, merged, other_script, read_page
 from ..evidence.view import Unreadable, View
 from ..extract.text import text_digest
@@ -74,7 +74,7 @@ def extracted(store: Store) -> list[str]:
 def _needed(store: Store, item: r.Occurrence) -> bool:
     """Whether a person has to see that the statement is gone. A rule links evidence again, so only its open finding counts."""
     links = linked(store, r.split_ref(item.claim)[0])
-    return any(b.method != DERIVED for b in links) or bool(links) and any(
+    return any(b.method not in MADE for b in links) or bool(links) and any(
         f.status not in ("closed", "withdrawn", "accepted", "awaiting_verification")
         for d in store.referrers(item.id, kind="decision", role="occurrence") for f in store.referrers(d.id, kind="finding"))
 
@@ -118,7 +118,7 @@ class PageWriter:
         """A revised statement keeps its evidence. Whether that still supports it is decided again."""
         for binding in linked(self.store, old.id):
             rule = binding.method == DERIVED  # A rule links the new wording on its own.
-            self.change.save(replace(binding, role="none" if rule else binding.role, id=r.make_id("binding", new.id, binding.selector, binding.question), rev=1, claim=new.id))
+            self.change.save(replace(binding, role="none" if rule else binding.role, id=r.make_id("binding", new.id, binding.selector, binding.question, *([binding.place] if binding.place else [])), rev=1, claim=new.id))
         known = {x.source for x in new.lineage}
         extra = dict(new.extra or {})
         if same_text and old.extra:

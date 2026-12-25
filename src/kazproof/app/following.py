@@ -13,14 +13,14 @@ from ..evidence.view import View
 from ..storage.store import Store
 from .capture import current_view, view_of
 
-INPUTS = ("engine", "policy", "moment", "snapshots", "statements", "sources", "rules", "max_age_days", "pairs", "captured", "withheld")
+INPUTS = ("engine", "policy", "moment", "snapshots", "statements", "sources", "rules", "max_age_days", "pairs", "captured", "withheld", "judge")
 
 
 def evaluated(store: Store) -> dict[str, Any] | None:
     """Inputs of the newest completed evaluation of the whole workspace."""
     for run in reversed(store.runs()):
         if run.status == "completed" and run.operation in ("audit", "watch"):
-            return {k: plain(run.stats[k]) for k in INPUTS if k in run.stats}
+            return {"judge": True, **{k: plain(run.stats[k]) for k in INPUTS if k in run.stats}}  # An earlier version knew no switch, and without one the judge is on.
     return None
 
 

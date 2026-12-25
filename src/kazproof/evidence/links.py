@@ -10,6 +10,8 @@ SITE_PAGE = "site"  # method of a statement that kazproof makes about a whole pa
 TRANSLATED = "translation"  # and about a whole page and its version in another language
 PAIRED = (SITE_PAGE, TRANSLATED)  # statements about whole pages, which nobody wrote
 DERIVED = "derived"  # method of a link that a rule made, which a rule may also withdraw
+JUDGED = "judged"  # of a link that an AI made for the place that it judged
+MADE = (DERIVED, JUDGED)  # methods of links that no person chose
 WITHDRAWN = "withdrawn"  # method of a decision whose question no longer has any link
 
 
