@@ -207,7 +207,8 @@ async function oneCause(root, app, id) {
 
 const seeing = (app, finding) => to(app.t("correct.problem.open"), `/project/${app.project}/review/finding/${finding}`);
 const problem = (app, found, known) => el("div", { class: "card item" }, row(severity(app, found.severity), el("span", { class: "muted" }, app.t(`correct.finding.${found.status}`)), said_by(app, found), found.until ? el("span", { class: "muted" }, app.t("correct.until", { day: day(found.until) })) : null),
-  many(app, found.places, (p) => [spot(p.place), p.text ? quote(p.text) : null, present(app, p.today)], 5), found.places.every((p) => !p.text) && found.actual ? said(app, known, found.actual) : null, seeing(app, found.id));
+  many(app, found.places, (p) => [spot(p.place), p.text ? quote(p.text) : null, present(app, p.today)], 5), found.places.every((p) => !p.text) && found.actual ? said(app, known, found.actual) : null,
+  found.rules?.length ? [el("p", { class: "muted" }, app.t("correct.rule")), found.rules.slice(0, 2).map((x) => el("div", {}, quote(x.text), el("p", { class: "muted" }, spot(x.place))))] : null, seeing(app, found.id));
 
 const joining = (app, cause, findings, path, label) => { const [box, asked] = why(app); return decision(app, { fields: [asked], needs: [box], label: app.t(label), act: async () => { await run(app, "join", { cause, findings, reason: box.value }, "correct.doing.save"); after(app, path, "correct.done.join"); } }); };
 

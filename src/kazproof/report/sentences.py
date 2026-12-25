@@ -20,6 +20,10 @@ REFUSALS = {
     "the permission of this model changed since the page showed it. Open the page again": "تغيّر إذن هذا النموذج منذ أن عرضته الصفحة. افتح الصفحة من جديد.",
     "{id} has no answer with parts that somebody could confirm. Say supported, contradicted or insufficient": "لا توجد إجابة ذات أجزاء عن {0} يمكن تأكيدها. اختر إجابة أخرى.",
     # Documents in two languages
+    "choose --read or --main, one after the other": "غيّر لغة المستندات أو اللغة الرئيسية، لا كليهما في مرة واحدة.",
+    "{path} lies in none of the folders with documents, so there is nothing to leave out": "لا يقع «{0}» في أي من مجلدات المستندات، فلا شيء يُستثنى.",
+    "there is no source {x} in this project": "لا يوجد في هذا المشروع مصدر باسم «{0}».",
+    "expected SOURCE/PATH=LANGUAGE, not {x}": "يلزم هنا مستند ولغته، هكذا: \u2066help/page.md=ar\u2069",
     "by their names no further page belongs to a page in another language. Nothing was written": "لا تدل الأسماء على مستندات متقابلة أخرى بلغتين. لم يُكتب شيء.",
     "name each folder with its whole path": "اختر كل مجلد بمساره الكامل.",
     # Causes and corrections
@@ -246,7 +250,10 @@ REFUSALS = {
     "this cannot be the name of a file": "لا يمكن استخدام هذا الاسم لملف.", "this cannot be the name of a folder": "لا يمكن أن يكون هذا اسم مجلد.",
     "nothing was checked yet, so there is nothing to freeze": "لم يُفحص شيء بعد، فلا شيء يمكن تجميده.",
     "say who you are first. The history keeps the name, and nobody approves or verifies the own work": "اكتب اسمك أولًا. يحفظ السجل الاسم، ولا يوافق أحد على عمله أو يتحقق منه.",
-    "no agreement waits for a person": "لا يوجد اتفاق ينتظر أحدًا.",
+    "no agreement waits for a person": "لا يوجد زوج ينتظر المقارنة.",
+    "no pair with exactly the same words waits for a person": "لا يوجد زوج متطابق الكلمات تمامًا ينتظر التأكيد.",
+    "one of these pairs does not wait for an answer any more. Look at the list again": "أحد هذه الأزواج لم يعد ينتظر إجابة. لم يُسجَّل شيء. اطّلع على القائمة من جديد.",
+    "confirm at most {n} pairs at once, because somebody has to compare the sentences of each": "لا يمكن تأكيد أكثر من {0} زوجًا في المرة الواحدة، لأن على شخص أن يقارن الجملتين في كل منها.",
     "say who you are first, the history keeps the name with every answer": "اكتب اسمك أولًا. يحفظ السجل الاسم مع كل إجابة.",
     "nothing was installed. Accept the terms of the program first, nobody can do that for you": "لم يُثبَّت شيء. وافق أولًا على شروط البرنامج بنفسك.",
     "{x} is not there after the installation ({x})": "لم يُعثر على {0} بعد التثبيت.",

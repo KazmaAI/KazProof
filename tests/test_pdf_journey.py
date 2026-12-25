@@ -119,7 +119,7 @@ class JourneyTests(PdfCase):
         shown = self.cli("next", self.config, "--kind", "comparison", code=None).split("\n\n")[1]
         self.assertRegex(shown, r"""^comparison:\w+  comparison  help/leaflet\.pdf page 2 box 20 70 152 84
   Records are kept for 14 days\.
-    disagreement  help/guide\.pdf page 2 box 20 70 152 84  Records are kept for 30 days\.
+    disagreement  help/guide\.pdf page 2 box 20 70 152 84  “Records are kept for 30 days\.”
     value: 14 days, first: 30 days
   Somebody corrects a document, or a person says why nothing has to change\.""")
 

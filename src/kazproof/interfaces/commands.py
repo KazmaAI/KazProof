@@ -4,11 +4,13 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_queue, judge_run, judge_seen, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, judge_queue, judge_run, judge_seen, judging, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tongues, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotPermitted
 from ..domain.people import person
+from ..permissions import load_permissions
+from ..project import load_project
 from ..report.view import SINCE
 from ..storage.database import explaining
 
@@ -73,6 +75,15 @@ def _described(cmd: argparse.ArgumentParser) -> None:
     _decided(cmd)
 
 
+def _spoken(value: str) -> tuple[str, str, str]:
+    """A document with its language. A path can hold an equals sign, a language cannot."""
+    document, _, tag = value.rpartition("=")
+    source, _, path = document.partition("/")
+    if not (source and path and tag):
+        raise argparse.ArgumentTypeError(f"expected SOURCE/PATH=LANGUAGE, not {value}")
+    return source, path, tag
+
+
 def _lines(value: str) -> tuple[int, ...]:
     first, _, last = value.partition("-")
     try:
@@ -108,6 +119,18 @@ ELSEWHERE = "says where folders outside of the project lie, so that nothing is w
 
 def _permissions(cmd: argparse.ArgumentParser, told: str = "what this run may do beyond reading local files, such as asking a published site") -> None:
     cmd.add_argument("--permissions", type=Path, metavar="FILE", help=f"{told}. The file lies outside of the project")
+
+
+def _allows(cmd: argparse.ArgumentParser) -> None:
+    """For commands that only work with what is stored. They need no permission, but a person or an agent gives every command of a project the same options."""
+    cmd.add_argument("--permissions", dest="spare_permissions", type=Path, metavar="FILE", help="the permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project")
+    act = cmd.get_default("handler")
+
+    def handler(args: argparse.Namespace) -> Outcome:
+        if args.spare_permissions is not None:
+            load_permissions(args.spare_permissions, load_project(args.config).project, args.config.absolute().parent)
+        return act(args)
+    cmd.set_defaults(handler=handler)
 
 
 def _assistance(cmd: argparse.ArgumentParser, *, purpose: bool = True) -> None:
@@ -175,11 +198,12 @@ def workspace_compare(args: argparse.Namespace) -> Outcome:
 
 def register(commands) -> None:
     cmd = _add(commands, "new", "make a folder with a project file for a first check",
-               lambda a: starting.prepare(a.folder, name=a.name, languages=tuple(a.language), governing=a.governing, documents=a.documents, deciding=a.decided_by, permissions=a.permissions, pair=None if a.pairs is None else a.pairs == "yes", example=a.example, dry_run=a.dry_run, actor=a.actor), config=False)
+               lambda a: starting.prepare(a.folder, name=a.name, languages=tuple(a.language), governing=a.governing, documents=a.documents, deciding=a.decided_by, permissions=a.permissions, pair=None if a.pairs is None else a.pairs == "yes", without=a.exclude, example=a.example, dry_run=a.dry_run, actor=a.actor), config=False)
     cmd.add_argument("folder", type=Path, help="a folder that does not exist yet")
     cmd.add_argument("--governing", action="store_true", help="also a folder for documents that decide what is right, such as a policy")
     cmd.add_argument("--documents", action="append", default=[], type=starting.placed, metavar="PATH", help="a folder with documents to check that stays where it is, repeatable. Write ar=PATH if everything in it is in this language")
     cmd.add_argument("--decided-by", action="append", default=[], type=starting.placed, metavar="PATH", help="the same for a folder with documents that decide what is right, such as a policy, repeatable")
+    cmd.add_argument("--exclude", action="append", default=[], type=Path, metavar="PATH", help="leave out this folder in one of them, such as an archive or drafts, repeatable")
     cmd.add_argument("--permissions", type=Path, metavar="FILE", help="a new permission file outside of the project, which says where --documents and --decided-by lie. Later commands need it")
     cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="language of the documents such as en or ar, the main one first, repeatable")
     cmd.add_argument("--pairs", choices=("yes", "no"), help="yes compares pages in two languages that belong together by their names, no says that none do. Without it --dry-run shows which ones they are, and nothing pairs them")
@@ -194,6 +218,7 @@ def register(commands) -> None:
 
     cmd = _add(commands, "init", "create or confirm the local workspace without reading sources",
                lambda a: workspace.init(a.config, aside=a.aside, state_dir=a.state_dir, actor=a.actor))
+    _allows(cmd)
     cmd.add_argument("--aside", action="store_true", help="begin anew although there is a state, for one that nothing can be done with any more. It is kept beside the new one")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="name recorded in the event history")
 
@@ -232,6 +257,7 @@ def register(commands) -> None:
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")
     cmd = _add(commands, "sources", "list each source as a whole, with its newest capture and gaps. For single files and what became of them use kazproof documents",
                lambda a: capture.list_sources(a.config, a.source, entries=a.entries, state_dir=a.state_dir), shared=True)
+    _allows(cmd)
     cmd.add_argument("--source", action="append", default=[], metavar="ID", help="only this source, repeatable")
     cmd.add_argument("--entries", action="store_true", help="with --json: every file as it was captured, every ignored path and every gap. What was read from a file tells kazproof documents")
 
@@ -253,6 +279,7 @@ def register(commands) -> None:
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")
     cmd = _add(commands, "read", "show what was read out of a captured file, with the place of every part and what is missing",
                lambda a: reading.read(a.config, a.source, a.path, limit=a.limit, skip=a.skip, state_dir=a.state_dir), shared=True)
+    _allows(cmd)
     cmd.add_argument("source", help="configured source")
     cmd.add_argument("path", help="path of the file inside of the source")
     cmd.add_argument("--limit", type=int, default=reading.SHOWN, metavar="N", help="number of parts to show, 200 without this")
@@ -261,13 +288,14 @@ def register(commands) -> None:
                lambda a: listing.documents(a.config, source=a.source, path=a.path, states=a.state, find=a.find, limit=a.limit, skip=a.skip, compare=a.now, permissions=a.permissions, state_dir=a.state_dir))
     cmd.add_argument("--state", action="append", default=[], choices=(*listing.STATES, listing.CHANGED, listing.OPEN), help="only files with this state, repeatable. open: something waits for a person there. Default is every document")
     cmd.add_argument("--source", metavar="ID", help="only this source")
-    cmd.add_argument("--path", metavar="PAGE", help="only this file")
+    cmd.add_argument("--path", metavar="PAGE", help="only this file, or every file below this folder")
     _paged(cmd, "only files with these words in their path", listing.PAGE)
     _now(cmd)
     cmd = _add(commands, "statements", "list the recorded statements of a page or source with their meaning, and what waits for a person there",
                lambda a: listing.statements(a.config, source=a.source, path=a.path, disposition=a.disposition, lacking=a.lacking, find=a.find, limit=a.limit, skip=a.skip, state_dir=a.state_dir), shared=True)
+    _allows(cmd)
     cmd.add_argument("--source", metavar="ID", help="only statements in this source")
-    cmd.add_argument("--path", metavar="PAGE", help="only statements on this page")
+    cmd.add_argument("--path", metavar="PAGE", help="only statements on this page, or on every page below this folder")
     cmd.add_argument("--disposition", choices=["checkable", "procedure", "narrative", "example", "unclassified"], help="only statements of this kind")
     cmd.add_argument("--lacking", choices=auditing.LACKING, help="only statements that kept the last check incomplete. evidence: they need some, and nothing was found that speaks of them. agrees: a document that decides says the same, and nobody confirmed it. proof: their evidence does not show enough")
     _paged(cmd, "only statements with these words", None)
@@ -307,13 +335,16 @@ def register(commands) -> None:
     _moment(cmd)
     cmd = _add(commands, "resume", "continue an interrupted audit or watch",
                lambda a: observing.resume(a.config, state_dir=a.state_dir, actor=a.actor))
+    _allows(cmd)
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")
     group = commands.add_parser("review", help="list open review work and record a person's decision",
                                 description="Decide what no rule can decide.").add_subparsers(dest="action", required=True)
     cmd = _add(group, "list", "show statements that wait for a person", lambda a: reviewing.queue(a.config, state_dir=a.state_dir), shared=True)
+    _allows(cmd)
     cmd = _add(group, "search", "find review work by its kind, state, document, language or words",
                lambda a: searching.search(a.config, kinds=a.kind, severities=a.severity, states=searching.STATES if "all" in a.state else a.state, owners=a.owner, sources=a.source, documents=a.document, languages=a.language, judged_by=a.judged, text=a.text,
                                           skip=a.skip, limit=a.limit, around=a.around, state_dir=a.state_dir), shared=True)
+    _allows(cmd)
     cmd.add_argument("--kind", action="append", default=[], choices=(*searching.KINDS, *comparing.WORK), help="only this kind, repeatable. A finding is a statement that its evidence contradicts")
     cmd.add_argument("--state", action="append", default=[], choices=(*searching.STATES, "all"), help="only what is in this state, repeatable. Default is what waits")
     cmd.add_argument("--severity", action="append", default=[], choices=r.SEVERITIES, help="only findings that are this grave, repeatable")
@@ -327,9 +358,11 @@ def register(commands) -> None:
     cmd.add_argument("--limit", type=_number, default=searching.SHOWN, metavar="N", help=f"how many to show, at most {searching.MOST}")
     cmd.add_argument("--around", metavar="ID", help="also tell where this one stands, and which ones are before and after it")
     cmd = _add(group, "show", "show one piece of review work with both sides, the reason, the possible answers and its history", lambda a: showing.show(a.config, a.id, actor=a.actor, state_dir=a.state_dir), shared=True)
+    _allows(cmd)
     cmd.add_argument("id", help="finding, comparison, decision, statement or recheck, as review search and next name it")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who would answer. Some answers need another person than the one before")
     cmd = _add(group, "earlier", "list the findings of an earlier audit by their own numbers, with what became of the sentence of each", lambda a: earlier.listing(a.config, audit=a.audit, became=a.became, text=a.text, skip=a.skip, limit=a.limit, state_dir=a.state_dir))
+    _allows(cmd)
     cmd.add_argument("--audit", metavar="NAME", help="only findings of this earlier audit")
     cmd.add_argument("--became", action="append", default=[], choices=present.BECAME, help="only these, repeatable. stands: the sentence is still there. changed: the page does not have it now. gone: the page is not there. unread: nobody can tell")
     cmd.add_argument("--text", default="", metavar="WORDS", help="only what holds all of these words, such as an old number")
@@ -338,6 +371,7 @@ def register(commands) -> None:
     cmd = _add(group, "decide", "record a decision on the current evidence of a claim or one of its places",
                lambda a: reviewing.decide(a.config, a.id, verdict=a.verdict, reason=a.reason, question=a.question, as_of=a.as_of,
                                           seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _allows(cmd)
     _seen(cmd)
     cmd.add_argument("id", help="claim, occurrence or decision")
     cmd.add_argument("--verdict", required=True, choices=["supported", "contradicted", "insufficient", "conflict", "partial", "no_claim"], help="what the evidence says about the statement. no_claim: nothing in it can be right or wrong")
@@ -349,6 +383,7 @@ def register(commands) -> None:
                                ("dismiss", "set a difference between documents aside until one of its statements changes", False)):
         cmd = _add(group, verb, text, lambda a, accept=accept: comparing.answer(a.config, a.id, accept=accept, reason=a.reason, actor=a.actor, relations=a.relation, rule=a.rule,
                                                                                seen=a.seen, state_dir=a.state_dir))
+        _allows(cmd)
         _seen(cmd)
         rest = cmd.add_argument("id", nargs="*", help="comparison")
         cmd.set_defaults(rest=rest)
@@ -358,6 +393,7 @@ def register(commands) -> None:
         cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who decides")
     cmd = _add(group, "classify", "say whether a statement needs evidence, such as after a reading left it open",
                lambda a: reviewing.classify(a.config, a.id, disposition=a.disposition, reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _allows(cmd)
     _seen(cmd)
     cmd.add_argument("id", nargs="+", help="claim or occurrence")
     cmd.add_argument("--as", dest="disposition", required=True, choices=["checkable", "procedure", "narrative", "example"], help="checkable statements need evidence, the others do not")
@@ -366,6 +402,7 @@ def register(commands) -> None:
     cmd = _add(group, "link", "say which evidence answers a question about statements",
                lambda a: reviewing.link(a.config, a.ids, source=a.source, path=a.path, key=a.key, lines=a.lines, quote=a.quote, at=a.at, option=a.option, symbol=a.symbol, run=a.run, limit=a.limit, question=a.question, context=a.context,
                                         reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _allows(cmd)
     _seen(cmd)
     cmd.add_argument("ids", nargs="+", metavar="id", help="claim or occurrence, or a finding or cause for all of its statements")
     cmd.add_argument("--source", required=True, metavar="ID", help="source that holds the evidence")
@@ -385,6 +422,7 @@ def register(commands) -> None:
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who decides")
     cmd = _add(group, "unlink", "say that linked evidence does not answer the question",
                lambda a: reviewing.unlink(a.config, a.id, question=a.question, selector=a.selector, reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _allows(cmd)
     _seen(cmd)
     cmd.add_argument("id", help="claim or occurrence")
     cmd.add_argument("--question", choices=["behavior", "obligation", "publication", "measurement"], help="only the evidence for this question")
@@ -393,12 +431,14 @@ def register(commands) -> None:
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who decides")
     cmd = _add(group, "remove", "confirm that a statement which is no longer found was removed on purpose",
                lambda a: reviewing.remove(a.config, a.id, reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _allows(cmd)
     _seen(cmd)
     cmd.add_argument("id", nargs="+", help="claim or occurrence")
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
     cmd.add_argument("--actor", required=True, metavar="NAME", help="the person who confirms it")
     cmd = _add(group, "triage", "decide who acts on a finding, how grave it is or whether it can wait",
                lambda a: reviewing.triage(a.config, a.id, status=a.status, owner=a.owner, severity=a.severity, impact=a.impact, until=a.until, reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _allows(cmd)
     _seen(cmd)
     cmd.add_argument("id", nargs="+", help="finding, or a cause for all of its findings")
     cmd.add_argument("--status", choices=["open", "triaged", "deferred", "accepted"], help="deferred work stays open, an accepted finding is an exception")
@@ -409,6 +449,7 @@ def register(commands) -> None:
     _decided(cmd)
     cmd = _add(group, "withdraw", "say that a finding was wrong, after another person looked at its evidence with review decide",
                lambda a: reviewing.withdraw(a.config, a.id, reason=a.reason, seen=a.seen, state_dir=a.state_dir, actor=a.actor))
+    _allows(cmd)
     _seen(cmd)
     cmd.add_argument("id", nargs="+", help="finding, or a cause for all of its findings")
     _decided(cmd)
@@ -583,10 +624,12 @@ def register(commands) -> None:
     cmd.add_argument("--output", type=Path, metavar="FOLDER", help="write the patches there")
     cmd = _add(commands, "next", "show the next pieces of work with their evidence, the gravest first",
                lambda a: upcoming.upcoming(a.config, limit=a.limit, after=a.after, kinds=a.kind, typed=_typed(a), state_dir=a.state_dir), shared=True)
+    _allows(cmd)
     cmd.add_argument("--limit", type=int, default=upcoming.SHOWN, metavar="N", help=f"pieces shown at once, at most {upcoming.MOST}. Default is {upcoming.SHOWN}")
     cmd.add_argument("--after", metavar="ID", help="go on after this piece")
     cmd.add_argument("--kind", action="append", default=[], choices=upcoming.KINDS, help="only this kind, repeatable")
     cmd = _add(commands, "inbox", "show everything that waits for somebody, by the people who own it", lambda a: inbox.inbox(a.config, owner=a.owner, typed=_typed(a), state_dir=a.state_dir), shared=True)
+    _allows(cmd)
     cmd.add_argument("--owner", metavar="NAME", help="only what waits for this owner of sources, this side or this person")
     cmd = _add(commands, "dashboard", "write one page about the state, the work that waits and the history",
                lambda a: dashboard.dashboard(a.config, output=a.output, languages=a.languages, show=a.open, state_dir=a.state_dir), shared=True)
@@ -595,6 +638,7 @@ def register(commands) -> None:
     cmd.add_argument("--open", action="store_true", help="show the page in your browser")
     cmd = _add(commands, "explain", "show passages, evidence, alternatives and history of one statement",
                lambda a: auditing.explain(a.config, a.id, as_of=a.as_of, state_dir=a.state_dir), shared=True)
+    _allows(cmd)
     cmd.add_argument("id", help="claim, occurrence, decision or finding")
     _moment(cmd, actor=False)
     cmd = _add(commands, "report", "write the result of the last evaluation, or of a baseline, for people and programs",
@@ -683,6 +727,7 @@ def register(commands) -> None:
     cmd = _add(commands, "import", "stage, reconcile and activate an earlier audit or a portable export",
                lambda a: importing.run_import(a.config, a.archive, mapping=_pairs(a.map, "--map"), name=a.name, dry_run=a.dry_run,
                                               keep_local=a.keep_local, state_dir=a.state_dir, actor=a.actor))
+    _allows(cmd)
     cmd.add_argument("archive", type=Path, help="directory or ZIP file, opened read-only")
     cmd.add_argument("--map", action="append", default=[], metavar="NAME=SOURCE",
                      help="which source holds the documents, the evidence or a citation prefix of the earlier audit, repeatable. Use Help/=guide for all paths that begin with Help/, if the source holds them without it, and Help/=guide/old/ if they lie in a folder of the source")
@@ -712,6 +757,13 @@ def register(commands) -> None:
     cmd.add_argument("--edit", metavar="JSON", help="show what a change would cover, without writing. The form is the one of settings change")
     cmd.add_argument("--was", metavar="DIGEST", help="only if the project file still has this digest")
     cmd.add_argument("--dry-run", action="store_true", help="with --take or --none, check everything without writing")
+    cmd = _add(group, "languages", "show documents that KazProof took for another language than theirs, and with which main language most pages find their counterpart", lambda a: tongues.languages(a.config, permissions=a.permissions, state_dir=a.state_dir, read=a.read, main=a.main, order=a.order, was=a.was, dry_run=a.dry_run))
+    _permissions(cmd, "says where the folders outside of the project lie")
+    cmd.add_argument("--read", action="append", default=[], type=_spoken, metavar="SOURCE/PATH=TAG", help="read this document in this language from now on, repeatable. This changes the project file")
+    cmd.add_argument("--main", metavar="TAG", help="make this the main language, in which every document without a sign is read. The former one keeps the documents whose names tell it. This changes the project file too")
+    cmd.add_argument("--order", action="append", default=[], metavar="TAG", help="with --main: all languages of the project, if some are new or leave, repeatable")
+    cmd.add_argument("--was", metavar="DIGEST", help="only if the project file still has this digest")
+    cmd.add_argument("--dry-run", action="store_true", help="with --read or --main: only say what would change")
 
     group = commands.add_parser("agent", help="let an agent read the same results, without any right to change something",
                                 description="Connect agents that work beside this workspace.").add_subparsers(dest="action", required=True)
@@ -727,8 +779,8 @@ def register(commands) -> None:
     cmd = _add(group, "work", "print the prompt with which an agent checks documents and explains the result", _prompt_work, config=False)
     cmd.add_argument("project", type=Path, nargs="?", help="project file. Leave it out and name folders with --documents for a new check")
     cmd.add_argument("--task", choices=prompting.TASKS, default="first", help="first: a first check. explain: what the last check found and what waits for a person. earlier: take over an earlier audit, first as a trial run")
-    cmd.add_argument("--documents", type=Path, action="append", default=[], metavar="PATH", help="a folder with documents to check, repeatable")
-    cmd.add_argument("--decided-by", type=Path, action="append", default=[], metavar="PATH", help="a folder with documents that decide what is right, repeatable")
+    cmd.add_argument("--documents", type=starting.placed, action="append", default=[], metavar="PATH", help="a folder with documents to check, repeatable. Write ar=PATH if everything in it is in this language and its name does not say so")
+    cmd.add_argument("--decided-by", type=starting.placed, action="append", default=[], metavar="PATH", help="a folder with documents that decide what is right, repeatable")
     cmd.add_argument("--language", action="append", default=[], metavar="TAG", help="language of the documents such as en or ar, the main one first, repeatable")
     cmd.add_argument("--place", type=Path, metavar="FOLDER", help="the new folder that the agent makes for the check of --documents")
     cmd.add_argument("--earlier", type=Path, metavar="PATH", help="folder or ZIP file of the earlier audit, for --task earlier")

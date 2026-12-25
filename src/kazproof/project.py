@@ -1,7 +1,7 @@
 """Validate local workspace declarations without acquiring sources."""
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from .compare.translated import KINDS as DIFFERENCES
 from .domain.errors import InvalidInput
+from .domain.people import person, unseen
 from .domain.records import SEVERITIES
 from .domain.scope import Scope
 from .extract.html import Page
@@ -252,6 +253,17 @@ def _name(value, location):
     return value
 
 
+def _people(values, location):
+    """People and teams, in the letters of every script. Nobody may read a name that looks like another one, so it has no sign that is not seen."""
+    if not isinstance(values, list) or not values:
+        raise InvalidInput(f"{location} expected nonempty list")
+    if any(not isinstance(x, str) or not x[:1].isalnum() or x != " ".join(x.split()) or len(x) > 128 or not x.isprintable() or unseen(x) for x in values):
+        raise InvalidInput(f"{location} expected the name of a person or team, with letters, numbers and spaces")
+    if len(set(map(person, values))) != len(values):
+        raise InvalidInput(f"{location} duplicate name")
+    return tuple(values)
+
+
 def _names(values, location, allowed=None, what="source"):
     if not isinstance(values, list) or not values:
         raise InvalidInput(f"{location} expected nonempty list")
@@ -346,13 +358,13 @@ def _options(row, loc, languages):
         table = _table(row["locales"], f"{loc}.locales", (), languages)
         result["locales"] = {k: _patterns(v, f"{loc}.locales.{k}") for k, v in table.items()}
     if "owner" in row:
-        result["owner"] = _name(row["owner"], f"{loc}.owner")
+        result["owner"] = _people([row["owner"]], f"{loc}.owner")[0]
     if "approval" in row:
         if row["approval"] not in APPROVALS:
             raise InvalidInput(f"{loc}.approval expected approved, draft or unstated")
         result["approval"] = row["approval"]
     if "readers" in row:
-        result["readers"] = _names(row["readers"], f"{loc}.readers")
+        result["readers"] = _people(row["readers"], f"{loc}.readers")
     if row.keys() & {"scope", "effective_from", "effective_to"}:
         try:
             result["scope"] = Scope.written(row)
@@ -697,6 +709,11 @@ def _exceptions(rows, loc, languages):
             raise InvalidInput(f"{where}.kinds has no kind {min(unknown)}, expected one of {', '.join(DIFFERENCES)}")
         yield Exemption(row["id"], " ".join(row["reason"].split()), _patterns(row["pages"], f"{where}.pages") if "pages" in row else ("**",),
                         *(_texts(row[k], f"{where}.{k}") if k in row else () for k in ("headings", "texts")), _names(row["languages"], f"{where}.languages", languages, "language") if "languages" in row else (), kinds)
+
+
+def with_translations(project: Project, rows: Sequence[Mapping[str, Any]]) -> Project:
+    """The project as if these descriptions of versions stood in its file."""
+    return replace(project, translations=tuple(_translations({"translations": [dict(x) for x in rows]}, project.sources, project.languages, project.terms)))
 
 
 def _translations(data, sources, languages, terms):

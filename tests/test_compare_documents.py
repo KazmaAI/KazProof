@@ -396,6 +396,13 @@ class AgreementTests(unittest.TestCase):
             with self.subTest(text, governing=governing):
                 self.assertIn(self.kind([one(governing, tag=script(governing))], text), expected)
 
+    def test_a_rule_that_names_no_thing_of_its_own_disputes_nothing(self):
+        """`Notes` is a word that says little, so only `are kept` is left of the last rule. It is no second rule about posters."""
+        rules = [*page("# Things\n\nPosters are kept for 35 days.\n\nBadges are kept for 203 days.\n\nNotes are kept for 175 days.\n", path="a.md")]
+        self.assertEqual([self.kind(rules, x) for x in ("Posters are kept for 5 weeks.", "Badges are kept for 203 days.", "Posters are kept for 6 weeks.")], ["agrees", "same", "conflict"])
+        other = one("Posters are kept for 40 days.", path="b.md")
+        self.assertEqual(self.kind([*rules, other], "Posters are kept for 5 weeks."), "unclear")
+
     def test_rhythms_orders_and_last_days(self):
         for governing, text, expected in (
                 ("The evacuation is practised twice a year.", "We practise the evacuation once a year.", "conflict"),

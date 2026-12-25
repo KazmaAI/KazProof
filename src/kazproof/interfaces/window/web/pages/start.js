@@ -1,5 +1,5 @@
 // The first pages: projects, a new check in steps, a project that exists, an earlier audit, the example.
-import { button, card, confirm, el, field, head, input, link, muted, primary, program, row, select, sentence, state, tag, text, title } from "../parts.js";
+import { button, card, confirm, el, field, head, input, link, muted, primary, program, row, select, sentence, source as called_, state, tag, text, title } from "../parts.js";
 import { layouts, told as told_ } from "../pairs.js";
 import { clouded, plain, tidy, where, why } from "../picker.js";
 import { cause } from "./results.js";
@@ -8,7 +8,7 @@ const STEPS = ["documents", "decides", "languages", "pairs", "place", "summary"]
 const steps_ = () => STEPS.filter((x) => x !== "pairs" || draft.languages.length > 1); // One language needs no pairs.
 const MORE = ["fr", "de", "es", "it", "pt", "nl", "tr", "ru", "uk", "pl", "fa", "ur", "he", "hi", "id", "zh", "ja", "ko"]; // KazProof compares only figures, code and links in them.
 const FEW = 8; // projects that are shown at first
-const fresh = (own = document.documentElement.lang === "ar" ? "ar" : "en") => ({ folders: [], languages: [own], main: own, place: "", proposed: "", name: "", pairs: "", asked: "" }); // Most people read the window in the language of their documents.
+const fresh = (own = document.documentElement.lang === "ar" ? "ar" : "en") => ({ folders: [], languages: [own], main: own, place: "", proposed: "", name: "", pairs: "", asked: "", picked: false }); // Most people read the window in the language of their documents.
 let draft = fresh(); // stays while the person goes back and forth
 let done = null; // the check that was just made, and what its first run found
 
@@ -69,9 +69,11 @@ function projects(root, app) {
 
 // A new check -------------------------------------------------------------------------------
 
+// Folders in a chosen one whose names say that their documents are old or unfinished. A person says of each whether it is left out.
+const gone = (x) => (x.holds.old ?? []).filter((y) => x.old[y.path] === "out");
 const asked = (more = {}) => {
   const several = draft.languages.length > 1;
-  const part = (decides) => draft.folders.filter((x) => x.decides === decides).map((x) => ({ path: x.path, ...(several && x.language && draft.languages.includes(x.language) ? { language: x.language } : {}) }));
+  const part = (decides) => draft.folders.filter((x) => x.decides === decides).map((x) => ({ path: x.path, ...(several && x.language && draft.languages.includes(x.language) ? { language: x.language } : {}), ...(gone(x).length ? { without: gone(x).map((y) => y.path) } : {}) }));
   return { documents: part(false), deciding: part(true), ...more };
 };
 const spoken = () => [draft.main, ...draft.languages.filter((x) => x !== draft.main)];
@@ -88,7 +90,7 @@ function holds(app, x) {
   const n = (count) => app.number(count), lines = [];
   if (x.documents) lines.push(state("ok", app.t(x.more ? "start.holds.many" : "start.holds", { count: n(x.documents) })));
   else lines.push(state("warn", app.t(x.more ? "start.holds.large" : "start.holds.none")));
-  if (x.foreign) lines.push(state("warn", app.t("start.holds.foreign", { count: n(x.foreign) })));
+  if (x.foreign) lines.push([state("warn", app.t("start.holds.foreign", { count: n(x.foreign) })), el("ul", {}, x.unreadable.map((y) => el("li", {}, where(y)))), x.foreign > x.unreadable.length ? muted(app.t("start.done.more", { count: n(x.foreign - x.unreadable.length) })) : null]);
   if (x.more && x.documents) lines.push(state("warn", app.t("start.holds.large")));
   if (x.link) lines.push(muted(app.t("start.holds.link")));
   return lines.map((line) => el("div", {}, line));
@@ -107,7 +109,7 @@ const pages_ = {
       if (found.problem) { alert.replaceChildren(why(app, found.problem, path)); return; }
       if (draft.folders.some((x) => x.path === found.path)) { alert.replaceChildren(why(app, "twice", found.path)); return; }
       const own = ["en", "ar"].includes(found.language) && found.languages.every((x) => x === found.language) ? found.language : ""; // A folder called Arabic. The step about languages shows it, and it can be changed there.
-      draft.folders.push({ path: found.path, decides: false, language: own, holds: found });
+      draft.folders.push({ path: found.path, decides: false, language: own, holds: found, old: {} });
       for (const x of [...found.languages, ...(own ? [own] : [])]) if (!draft.languages.includes(x)) draft.languages.push(x); // Whoever does not want it takes the tick away.
       alert.replaceChildren();
       draw();
@@ -118,25 +120,50 @@ const pages_ = {
   },
   decides(app, body, alert) {
     const boxes = draft.folders.map((x) => { const box = el("input", { type: "checkbox", checked: x.decides, on: { change: () => { x.decides = box.checked; alert.replaceChildren(); } } }); return el("label", { class: "choice" }, box, where(x.path)); });
-    put(body, text(app.t("start.decides.text")), muted(app.t("start.decides.none")), el("fieldset", {}, el("legend", {}, app.t("start.decides.legend")), boxes), draft.folders.length < 2 ? muted(app.t("start.decides.one")) : null);
-    return () => { if (draft.folders.every((x) => x.decides)) { alert.replaceChildren(state("error", app.t("start.decides.all"))); return false; } return true; };
+    const old = draft.folders.flatMap((x) => (x.holds.old ?? []).map((y) => [x, y]));
+    const ask = ([x, y], n) => el("fieldset", { data: { old: y.path } }, el("legend", {}, where(inside(x.path, y.path)), " ", y.documents ? el("span", { class: "muted" }, app.t("start.old.holds", { count: app.number(y.documents) })) : null),
+      ["out", "in"].map((z) => el("label", { class: "choice" }, el("input", { type: "radio", name: `old-${n}`, value: z, checked: x.old[y.path] === z, on: { change: () => { x.old[y.path] = z; alert.replaceChildren(); } } }), app.t(`start.old.${z}`))));
+    put(body, text(app.t("start.decides.text")), muted(app.t("start.decides.none")), el("fieldset", {}, el("legend", {}, app.t("start.decides.legend")), boxes), draft.folders.length < 2 ? muted(app.t("start.decides.one")) : null,
+      old.length ? [head(app.t("start.old")), text(app.t("start.old.text")), old.map(ask)] : null);
+    return () => {
+      if (draft.folders.every((x) => x.decides)) { alert.replaceChildren(state("error", app.t("start.decides.all"))); return false; }
+      const open = old.findIndex(([x, y]) => !x.old[y.path]);
+      if (open >= 0) { alert.replaceChildren(state("error", app.t("start.old.missing"))); body.querySelector(`input[name=old-${open}]`).focus(); return false; }
+      return true;
+    };
   },
-  languages(app, body, alert) {
+  async languages(app, body, alert) {
+    let orders = {}, turn = 0, looking = Promise.resolve();
+    // With which main language most documents find their counterpart. The program proposes it, and whoever chooses another one is told what that costs.
+    const look = async () => {
+      const mine = ++turn, found = draft.languages.length > 1 ? (await app.ask("folders.pairs", { ...asked(), languages: spoken() })) : { orders: {}, first: "" };
+      if (mine !== turn) return;
+      orders = found.orders;
+      if (found.first && !draft.picked) draft.main = found.first;
+      if (body.childElementCount) draw();
+    };
+    const again = () => { looking = look().catch((problem) => console.warn(problem)); }; // The step can be answered without it.
+    const reason_ = () => {
+      const n = (x) => app.number(orders[x] ?? 0), best = draft.languages.reduce((x, y) => ((orders[y] ?? 0) > (orders[x] ?? 0) ? y : x), draft.main), least = Math.min(...draft.languages.map((x) => orders[x] ?? 0));
+      if (best !== draft.main) return state("warn", app.t("start.languages.better", { first: named(app, best), more: n(best), main: named(app, draft.main), count: n(draft.main) }));
+      return (orders[best] ?? 0) > least ? muted(app.t("start.languages.most", { language: named(app, best), count: n(best) })) : null;
+    };
     const draw = () => {
       const known = ["en", "ar", ...draft.languages.filter((x) => !["en", "ar"].includes(x))], several = draft.languages.length > 1;
-      const toggle = (x, on) => { draft.languages = known.filter((y) => (y === x ? on : draft.languages.includes(y))); if (!draft.languages.includes(draft.main)) draft.main = draft.languages[0] ?? ""; alert.replaceChildren(); draw(); };
-      const other = select([["", app.t("start.languages.add")], ...MORE.filter((x) => !draft.languages.includes(x)).map((x) => [x, named(app, x)])], "", { "aria-label": app.t("start.languages.add"), on: { change: (event) => { if (event.target.value) { draft.languages.push(event.target.value); draft.main ||= event.target.value; draw(); } } } });
+      const toggle = (x, on) => { draft.languages = known.filter((y) => (y === x ? on : draft.languages.includes(y))); if (!draft.languages.includes(draft.main)) draft.main = draft.languages[0] ?? ""; alert.replaceChildren(); draw(); again(); };
+      const other = select([["", app.t("start.languages.add")], ...MORE.filter((x) => !draft.languages.includes(x)).map((x) => [x, named(app, x)])], "", { "aria-label": app.t("start.languages.add"), on: { change: (event) => { if (event.target.value) { draft.languages.push(event.target.value); draft.main ||= event.target.value; draw(); again(); } } } });
       const parts = [text(app.t("start.languages.text")), el("fieldset", {}, el("legend", {}, app.t("start.languages.legend")), known.map((x) => el("label", { class: "choice" }, el("input", { type: "checkbox", value: x, checked: draft.languages.includes(x), on: { change: (event) => toggle(x, event.target.checked) } }), named(app, x))), other)], seen = draft.folders.flatMap((x) => x.holds.languages).filter((x, n, all) => all.indexOf(x) === n);
       if (seen.length) parts.push(muted(app.t("start.languages.seen", { languages: new Intl.ListFormat(app.language).format(seen.map((x) => named(app, x))) })));
       if (draft.languages.some((x) => !["en", "ar"].includes(x))) parts.push(state("warn", app.t("start.languages.few")));
-      if (several) parts.push(el("fieldset", {}, el("legend", {}, app.t("start.languages.main")), draft.languages.map((x) => el("label", { class: "choice" }, el("input", { type: "radio", name: "main", value: x, checked: draft.main === x, on: { change: () => { draft.main = x; } } }), named(app, x)))), head(app.t("start.languages.folders")), muted(app.t("start.languages.how")),
-        ...draft.folders.map((x) => { const choice = select([["", app.t("start.languages.names")], ...draft.languages.map((y) => [y, app.t("start.languages.all", { language: named(app, y) })])], draft.languages.includes(x.language) ? x.language : "", { on: { change: (event) => { x.language = event.target.value; } } }); const node = field("", choice); node.querySelector("label").append(where(x.path)); return node; }));
-      const focus = body.contains(document.activeElement) ? [document.activeElement.type, document.activeElement.value] : null;
+      if (several) parts.push(el("fieldset", {}, el("legend", {}, app.t("start.languages.main")), draft.languages.map((x) => el("label", { class: "choice" }, el("input", { type: "radio", name: "main", value: x, checked: draft.main === x, on: { change: () => { draft.main = x; draft.picked = true; draw(); } } }), named(app, x)))), el("div", { role: "status" }, reason_()), head(app.t("start.languages.folders")), muted(app.t("start.languages.how")),
+        ...draft.folders.map((x) => { const choice = select([["", app.t("start.languages.names")], ...draft.languages.map((y) => [y, app.t("start.languages.all", { language: named(app, y) })])], draft.languages.includes(x.language) ? x.language : "", { on: { change: (event) => { x.language = event.target.value; again(); } } }); const node = field("", choice); node.querySelector("label").append(where(x.path)); return node; }));
+      const focus = body.contains(document.activeElement) && document.activeElement.matches("input") ? [document.activeElement.type, document.activeElement.value] : null;
       body.replaceChildren(...parts);
       if (focus) [...body.querySelectorAll("input")].find((x) => x.type === focus[0] && x.value === focus[1])?.focus();
     };
+    await look().catch((problem) => console.warn(problem));
     draw();
-    return () => { if (!draft.languages.length) { alert.replaceChildren(state("error", app.t("start.languages.missing"))); return false; } return true; };
+    return async () => { await looking; if (!draft.languages.length) { alert.replaceChildren(state("error", app.t("start.languages.missing"))); return false; } return true; };
   },
   async pairs(app, body, alert) {
     const given = { ...asked(), languages: spoken() }, found = await app.ask("folders.pairs", given);
@@ -151,7 +178,8 @@ const pages_ = {
       put(body, text(app.t("start.pairs.none")), told_(app, found, called(app)), muted(app.t("start.pairs.none.next")), layouts(app));
       return () => true;
     }
-    put(body, text(app.t("start.pairs.text")), told_(app, found, called(app)),
+    const more = found.first ? { first: named(app, found.first), main: named(app, draft.main), more: app.number(found.orders[found.first]), count: app.number(found.orders[draft.main] ?? 0) } : null;
+    put(body, text(app.t("start.pairs.text")), more ? card(state("warn", app.t("start.languages.better", more)), row(button(app.t("start.pairs.first.do", more), () => { draft.main = found.first; app.go("/new/pairs"); }))) : null, told_(app, found, called(app)),
       el("fieldset", {}, el("legend", {}, app.t("start.pairs.legend")), ["yes", "no"].map((x) => el("label", { class: "choice" }, el("input", { type: "radio", name: "pairs", value: x, checked: draft.pairs === x, on: { change: () => { draft.pairs = x; alert.replaceChildren(); } } }), app.t(`start.pairs.${x}`)))), muted(app.t("start.pairs.later")));
     return () => { if (!draft.pairs) { alert.replaceChildren(state("error", app.t("start.pairs.missing"))); return false; } return true; };
   },
@@ -177,7 +205,7 @@ const pages_ = {
     const plan = await app.ask("projects.plan", whole());
     alert.replaceChildren(...plan.obstacles.map((x) => why(app, x.kind, x.path, x.other)));
     const names = spoken().map((x) => named(app, x));
-    put(body, card(head(app.t("start.summary.read")), muted(app.t("start.summary.allow")), draft.folders.map((x) => el("div", { class: "folder" }, tag(app.t(x.decides ? "start.decides.yes" : "start.decides.no"), x.decides ? "decide" : "info"), " ", where(x.path)))),
+    put(body, card(head(app.t("start.summary.read")), muted(app.t("start.summary.allow")), draft.folders.map((x) => el("div", { class: "folder" }, tag(app.t(x.decides ? "start.decides.yes" : "start.decides.no"), x.decides ? "decide" : "info"), " ", where(x.path), (x.holds.old ?? []).map((y) => el("div", { class: "muted" }, app.t(`start.summary.old.${x.old[y.path] ?? "in"}`), " ", where(y.path), y.documents ? [" · ", app.t("start.old.holds", { count: app.number(y.documents) })] : null))))),
       card(head(app.t("start.languages")), text(new Intl.ListFormat(app.language).format(names)), names.length > 1 ? muted(app.t(`start.summary.pairs.${draft.pairs || "none"}`)) : null),
       card(head(app.t("start.summary.made")), el("p", {}, where(plan.folder || inside(draft.place, draft.name))), muted(app.t("start.summary.note")), plan.permissions ? el("p", {}, where(plan.permissions)) : null),
       muted(app.t("start.summary.next")));
@@ -195,6 +223,7 @@ const pages_ = {
 async function first(app) {
   Object.assign(done, { found: null, failed: "" });
   try { done.found = (await app.start("projects.first", { project: done.id }, { title: app.t("start.running") })).result; } catch (problem) { done.failed = problem.code === 130 ? "stopped" : "failed"; done.why = problem.message; }
+  await app.names(done.id);
   app.go("/new/done");
 }
 
@@ -210,8 +239,8 @@ function finished(root, app) {
   const said = [...found.files.flatMap((x) => (x.why.length ? x.why : [{ reason: "" }])), ...found.gaps], misfit = said.some((x) => x.reason === "language"), others = said.some((x) => x.reason !== "language") || found.unread > found.files.length;
   const told = (x) => cause(app, { ...x, detail: plain(x.detail) });
   if (misfit) put(root, card(state("warn", app.t("start.done.language")), text(app.t("start.done.language.fix"))));
-  if (found.unread || found.gaps.length) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.files.map((x) => el("li", {}, where(`${x.source}/${x.path}`), " ", x.why.length ? [["missing", "picture"].includes(x.state) ? app.t(`results.state.${x.state}`) : null, x.why.map((y) => el("div", {}, told(y)))] : app.t(`results.state.${x.state}`))), found.gaps.map((x) => el("li", {}, where([x.source, x.subject].filter((y) => y && y !== "*").join(" ")), " ", told(x)))), found.unread > found.files.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.files.length) })) : null, others ? muted(app.t("start.done.fix")) : null));
-  const languages = () => app.go(`/project/${id}/settings/limits`), look = misfit || found.judge ? button : primary;
+  if (found.unread || found.gaps.length) put(root, card(head(app.t("start.done.gaps")), el("ul", {}, found.files.map((x) => el("li", {}, x.decides ? [tag(app.t("start.decides.yes"), "decide"), " "] : null, where(`${called_(x.source)}/${x.path}`), " ", x.why.length ? [["missing", "picture"].includes(x.state) ? app.t(`results.state.${x.state}`) : null, x.why.map((y) => el("div", {}, told(y)))] : app.t(`results.state.${x.state}`))), found.gaps.map((x) => el("li", {}, where([called_(x.source), x.subject].filter((y, n) => y && y !== "*" && !(n && y === x.source)).join(" ")), " ", told(x)))), found.unread > found.files.length ? muted(app.t("start.done.more", { count: app.number(found.unread - found.files.length) })) : null, others ? muted(app.t("start.done.fix")) : null));
+  const languages = () => app.go(`/project/${id}/settings/languages`), look = misfit || found.judge ? button : primary;
   if (found.judge) put(root, card(text(app.t("judge.found", { count: app.number(found.judge) })), muted(app.t("judge.next"))));
   put(root, foot(again, button(app.t("start.done.overview"), () => app.go(`/project/${id}`)), misfit ? primary(app.t("start.done.languages"), languages) : null, points ? look(app.t(found.differences ? "start.done.review" : "results.review"), () => app.go(`/project/${id}/review`)) : null, found.judge ? (misfit ? button : primary)(app.t("judge.next.go"), () => app.go(`/project/${id}/judge`)) : null));
   if (!points && !found.judge && !misfit) { const last = root.lastElementChild.lastElementChild; last.classList.add("primary"); }
@@ -254,7 +283,7 @@ async function folders(root, app, id) {
   if (outside.length) put(root, text(app.t("start.folders.text")), muted(app.t("start.documents.safe")));
   else if (!here.length) put(root, text(app.t("start.folders.none")));
   if (found.problem === "permissions") put(root, state("warn", app.t("start.state.permissions")), reason(found.detail));
-  const rows = outside.map((x) => { const label = `${app.t(x.decides ? "start.decides.yes" : "start.decides.no")} (${x.source})`; const path = chooser(app, label, x.path, { show: "folders", changed: () => alert.replaceChildren() }); return { x, path, node: card(path.node, x.problem ? state("warn", app.t(`start.why.${x.problem}`)) : state("ok", app.t("start.folders.there"))) }; });
+  const rows = outside.map((x) => { const label = `${app.t(x.decides ? "start.decides.yes" : "start.decides.no")} (${x.name})`; const path = chooser(app, label, x.path, { show: "folders", changed: () => alert.replaceChildren() }); return { x, path, node: card(path.node, x.problem ? state("warn", app.t(`start.why.${x.problem}`)) : state("ok", app.t("start.folders.there"))) }; });
   put(root, ...rows.map((x) => x.node), ...here.map((x) => card(state("error", app.t("start.folders.lost")), el("p", {}, where(x.path)))), alert);
   const act = async () => {
     const given = rows.filter((x) => x.path.value());
@@ -282,7 +311,7 @@ async function earlier(root, app, id) {
   const archive = chooser(app, app.t("start.import.where"), "", { show: "archives", titled: app.t("start.pick.archives"), hint: app.t("start.import.hint"), changed: () => again() });
   const draw = async () => {
     const { folders: rows, made } = await app.ask("projects.state", { project: into.value });
-    sources = rows.map((x) => [x.source, `${x.source} (${app.t(x.decides ? "start.decides.yes" : "start.decides.no")})`]);
+    sources = rows.map((x) => [x.source, `${x.name} (${app.t(x.decides ? "start.decides.yes" : "start.decides.no")})`]);
     divided.clear();
     parts.replaceChildren();
     maps = Object.fromEntries(["documents", "evidence"].map((space) => [space, select([["", app.t("start.import.nowhere")], ...sources], "", { on: { change: again } })]));
@@ -322,7 +351,7 @@ async function earlier(root, app, id) {
     return [state(!warning ? "ok" : proposal || warning !== "changed" ? "warn" : "off", t(warning ? "start.fit.few" : "start.fit.most")), el("dl", { class: "facts" }, [["found", statements], ...["changed", "absent", "unmapped", "unread"].filter((k) => found[k]).map((k) => [k, 0])].map(([k, whole]) => el("div", {}, el("dt", {}, t(`start.fit.${k}`)), el("dd", {}, whole ? share(found[k], whole) : app.number(found[k])))),
       places ? el("div", {}, el("dt", {}, t("start.fit.evidence")), el("dd", {}, share(evidence.found, places))) : null),
     warning && !proposal ? text(t(`start.fit.why.${warning}`)) : null, first ? el("p", { class: "muted" }, t("start.fit.example"), " ", where(first.path)) : null,
-    proposal ? el("div", { class: "card start-better" }, head(t("start.fit.better")), el("ul", {}, Object.entries(proposal.all).map(([name, source]) => el("li", {}, name === "documents" || name === "evidence" ? t(`start.import.${name}`) : el("bdi", { dir: "ltr" }, plain(name)), ": ", el("strong", {}, el("bdi", {}, source))))), text(t("start.fit.then", { share: share(proposal.found.found, statements) })), row(primary(t("start.fit.use"), use))) : null];
+    proposal ? el("div", { class: "card start-better" }, head(t("start.fit.better")), el("ul", {}, Object.entries(proposal.all).map(([name, source]) => el("li", {}, name === "documents" || name === "evidence" ? t(`start.import.${name}`) : el("bdi", { dir: "ltr" }, plain(name)), ": ", el("strong", {}, el("bdi", {}, sources.find(([id]) => id === source)?.[1] ?? source))))), text(t("start.fit.then", { share: share(proposal.found.found, statements) })), row(primary(t("start.fit.use"), use))) : null];
   };
   const attempt = (action, act) => app.attempt(async () => {
     if (!archive.value()) { alert.replaceChildren(state("error", app.t("start.import.missing"))); return; }

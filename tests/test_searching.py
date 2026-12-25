@@ -35,7 +35,7 @@ class SearchTests(DeskCase):
         with Store.open(load_project(self.config).state, readonly=True) as store:
             self.assertEqual({x["id"] for x in found["items"] if x["kind"] == "finding"}, {f.id for f in store.heads("finding")})
         self.assertEqual((found["found"], found["waiting"]), (len(listed) + 1,) * 2)
-        self.assertEqual([x["kind"] for x in found["items"]], ["finding", "undecided", *["comparison"] * 4, "unclassified"])
+        self.assertEqual([x["kind"] for x in found["items"]], ["finding", "comparison", "undecided", *["comparison"] * 3, "unclassified"])  # The contradiction with a document that decides stands before every question.
 
     def test_every_filter_and_what_it_leaves(self):
         texts = lambda *args: [x["text"] for x in self.search(*args)["items"]]  # noqa: E731

@@ -798,6 +798,8 @@ def _rival(best: Relation, found: Sequence[Relation], index: Index, around: Mapp
     for near in sorted(found, key=lambda x: (-x.score, x.governing.at)):
         if near.governing.id == best.governing.id or _columns(near.governing, best.governing) or _fits(near) == agreed or near.governing.scope.applies_to(best.governing.scope).state == "no":
             continue
+        if not near.governing.named and best.other.named & best.governing.words.keys() - near.governing.words.keys():
+            continue  # `Notes are kept for 5 days` names its thing with a word that says little, so it is no rule about the posters that the page and the other rule name.
         one, far = sorted((best.governing, near.governing), key=lambda p: p.at)
         clash = _disagree(one, far, round(index.score(one, far), 6), index.series)
         if clash is not None and any(d.aspect in ("value", "rate", "date", "currency") for d in clash.differences) and not any(_narrower(a, b, around) for a, b in ((one, far), (far, one))):

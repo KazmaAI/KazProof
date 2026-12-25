@@ -92,8 +92,10 @@ export const app = {
     const wanted = [...new Set(values.filter(Boolean))].slice(0, 500);
     if (app.language !== "ar" || !wanted.length) return () => "";
     const { found } = await app.ask("core.arabic", { texts: wanted });
-    return (value) => found[value] ?? "";
+    return (value) => parts.renamed(found[value] ?? "");
   },
+  // How the sources of a project are called on the pages. See `sources` in parts.js.
+  async names(project) { parts.sources(project ? (await app.ask("projects.names", { project }).catch(() => ({}))).names : {}); },
   // Long work: a box with time, last step and a way to stop. Resolves with the finished job. It goes on if the person opens another page or loads this one again.
   async start(name, body = {}, { title = app.t("app.working"), quiet = false } = {}) {
     const { job } = await call("POST", `/api/start/${name}`, body, { "X-KazProof-Title": encodeURIComponent(title), "X-KazProof-Place": encodeURIComponent(location.hash.slice(1) || "/") });
@@ -377,6 +379,8 @@ async function show(stay = false, given) {
   const late = setTimeout(arrive, 200);
   document.title = `${app.t(found?.[0].title ?? "app.nopage")} · KazProof`;
   try {
+    if (found?.[0].project) await app.names(app.project);
+    if (turn !== shown) return;
     if (found) await found[0].show(root, app, path.slice(found[1].length + 1));
     else root.append(parts.title(app.t(unknown ? "app.noproject" : "app.nopage")), parts.text(app.t(unknown ? "app.noproject.about" : "app.nopage.about")), parts.row(parts.primary(app.t("app.home"), () => app.go("/"))));
   } catch (problem) {

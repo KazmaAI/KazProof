@@ -30,7 +30,15 @@ const learnt = { places: new Map(), said: new Map() };
 export function learn(told) { for (const [kind, all] of Object.entries(learnt)) { if (all.size > 5000) all.clear(); for (const [name, value] of Object.entries(told?.[kind] ?? {})) all.set(name, value); } }
 const arabic = () => document.documentElement.lang === "ar";
 // A sentence of the program in the language of the window, as far as it has words there.
-export const sentence = (value) => { const known = learnt.said.get(value); return (arabic() && known?.[1]) || known?.[0] || value; };
+export const sentence = (value) => { const known = learnt.said.get(value), said = (arabic() && known?.[1]) || known?.[0]; return said ? renamed(said) : value; };
+// People know a source by its folder, and the program by an ID that it made. `sources` tells the window how each one of the open project is called. An address and a request keep the ID.
+let called = new Map();
+export function sources(names) { called = new Map(Object.entries(names ?? {}).filter(([id, name]) => id !== name)); }
+export const source = (id) => called.get(id) ?? id;
+// A place such as `governing/price-list.md:12`, with the folder in front.
+export const placed = (value) => { const at = value.indexOf("/"), name = at > 0 && called.get(value.slice(0, at)); return name ? name + value.slice(at) : value; };
+// The same in a sentence of the program. What stands in a quotation belongs to a document and stays.
+export const renamed = (value) => (called.size ? value.split(/(“[^”]*”|«[^»]*»)/).map((x, n) => (n % 2 ? x : x.replace(/(^|[\s\u2066\u2068])([A-Za-z0-9][\w.-]*)(?=\/)/g, (all, before, id) => (called.has(id) ? before + called.get(id) : all)))).join("") : value);
 // The direction of what is shown. A browser takes the first letter, also of a name or path that a sentence keeps apart, and an Arabic sentence that begins with one would run from the left.
 export const sense = (shown) => { const bare = String(shown ?? "").replace(/[\u2066-\u2068][^\u2069]*\u2069/g, ""); return bare !== shown && /[\u0600-\u06ff]/.test(bare) ? "rtl" : "auto"; };
 // The same with the English words below, for whoever has to help.
@@ -39,10 +47,10 @@ export const program = (value, given = {}) => { const known = learnt.said.get(va
 export const refusal = (value) => { const said = sentence(value); return el("div", {}, state("error", said), arabic() && said !== value ? el("p", { class: "muted", lang: "en", dir: "ltr" }, learnt.said.get(value)?.[0] ?? value) : null); };
 // Where something stands: the document and "page 3" or "paragraph 6". The exact place is its title. `line` is a line that the page knows by itself.
 export const known = (value) => learnt.places.has(value);
-export function spot(value, given = {}, line = null) {
+export function spot(value, given = {}, line = null, own = true) { // `own` is false for a place that an earlier audit wrote down in its own names
   const [file, ...said] = learnt.places.get(value) ?? [value], where = said[Number(arabic())], comma = arabic() ? "، " : ", ";
   const plain = (x) => x.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u061c\u2028-\u202e]/g, "\ufffd"); // A name with a hidden sign must not turn the rest around.
-  return el("span", { ...given, title: where ? value : undefined }, file ? el("bdi", { dir: "ltr" }, plain(file)) : null, where ? [file ? comma : "", el("bdi", {}, plain(where))] : null, line ? [comma, line] : null);
+  return el("span", { ...given, title: where ? value : undefined }, file ? el("bdi", { dir: "ltr" }, plain(own ? placed(file) : file)) : null, where ? [file ? comma : "", el("bdi", {}, plain(where))] : null, line ? [comma, line] : null);
 }
 export const text = (value, given = {}) => el("p", given, value);
 export const title = (value) => el("h1", {}, value);

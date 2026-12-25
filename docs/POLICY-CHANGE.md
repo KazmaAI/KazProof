@@ -52,21 +52,21 @@ $ kazproof statements project.toml --lacking agrees
 
 help/ar/returns.md
   5  checkable  تُدفع المبالغ المستردة خلال 10 أيام.
-      agrees with policy/returns-2026.md:10  Refunds are paid within 10 days.  comparison:154b8165b8a66c67a3e36cbd
-      claim:5d5a0d92f2c34fbdb0fb8876  waits for somebody who confirms it
+      agrees with policy/returns-2026.md:10  Refunds are paid within 10 days.
+      claim:5d5a0d92f2c34fbdb0fb8876  comparison:154b8165b8a66c67a3e36cbd, waits for somebody who compares both sentences
 
 help/returns.md
   5  checkable  We pay refunds within 10 days.
-      agrees with policy/returns-2026.md:10  Refunds are paid within 10 days.  comparison:d340ae1f8529f92eaac07860
-      claim:f9ceca6d095c41cfbac15132  waits for somebody who confirms it
+      agrees with policy/returns-2026.md:10  Refunds are paid within 10 days.
+      claim:f9ceca6d095c41cfbac15132  comparison:d340ae1f8529f92eaac07860, waits for somebody who compares both sentences
   7  checkable  You cannot return opened software.
-      agrees with policy/returns-2026.md:12  Opened software cannot be returned.  comparison:436ff146d02421f4fd22a0f3
-      claim:076de3fb9c20d154e4e2163d  waits for somebody who confirms it
+      agrees with policy/returns-2026.md:12  Opened software cannot be returned.
+      claim:076de3fb9c20d154e4e2163d  comparison:436ff146d02421f4fd22a0f3, waits for somebody who compares both sentences
 
 help/support.md
   3  checkable  We answer support requests within 2 days.
-      agrees with policy/support.md:8  Support requests are answered within 2 days.  comparison:3522559a4aafc3ffda8f5075
-      claim:60ff9ecd2b7844eb239df055  waits for somebody who confirms it
+      agrees with policy/support.md:8  Support requests are answered within 2 days.
+      claim:60ff9ecd2b7844eb239df055  comparison:3522559a4aafc3ffda8f5075, waits for somebody who compares both sentences
 
 $ kazproof review accept project.toml comparison:154b8165b8a66c67a3e36cbd comparison:3522559a4aafc3ffda8f5075 comparison:436ff146d02421f4fd22a0f3 comparison:d340ae1f8529f92eaac07860 --reason "Same subject" --actor mona
 accepted  comparison:154b8165b8a66c67a3e36cbd  help/ar/returns.md:5  تُدفع المبالغ المستردة خلال 10 أيام.

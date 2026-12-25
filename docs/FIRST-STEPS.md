@@ -135,7 +135,7 @@ not linked                       3
 agree, not confirmed             2
 statements waiting for a person  0
 points to review in documents    2  (qualifier 1, unclear 1)
-Statements that agree with a document that decides wait for somebody who confirms it. kazproof statements --lacking agrees shows both sentences. Confirm them with kazproof review accept and their IDs, or with --relation same if the words are equal
+Statements that agree with a document that decides wait for somebody who compares both sentences, because KazProof can be wrong. kazproof statements --lacking agrees shows both sentences, and kazproof review accept confirms the pairs that you name, or with --relation same all pairs with exactly the same words
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
@@ -147,16 +147,6 @@ One statement is contradicted now, one is supported, and one translation differs
 $ kazproof next project.toml --limit 2
 4 pieces of work, 2 pieces shown, 2 after them
 
-cause:f584ce4039c85eb83f23de9d  correct  High  for translation
-  The passage “Only librarians can delete a member account.” differs: the restriction is missing
-  Correct help/ar/account.md. help/en/account.md says the same as policy/lending.md:7, which decides.
-  help/ar/account.md  help/ar/account.md says the same in Arabic as help/en/account.md
-    The passage “Only librarians can delete a member account.” differs: the restriction is missing  E1
-    E1  help/en/account.md  Line 3: The passage “Only librarians can delete a member account.” differs: the restriction is missing
-  The evidence speaks against these places. Somebody writes a correction.
-  kazproof group confirm project.toml cause:f584ce4039c85eb83f23de9d --reason REASON --actor NAME
-  kazproof fix propose project.toml cause:f584ce4039c85eb83f23de9d --actor NAME
-
 cause:bca118cd6b8b512bdf28e8ca  correct  Medium  for docs
   Return a book within 30 days.
   State “A book is returned within 21 days.” in every place, or show why the statement is right.
@@ -167,8 +157,19 @@ cause:bca118cd6b8b512bdf28e8ca  correct  Medium  for docs
   kazproof group confirm project.toml cause:bca118cd6b8b512bdf28e8ca --reason REASON --actor NAME
   kazproof fix propose project.toml cause:bca118cd6b8b512bdf28e8ca --actor NAME
 
-Go on with --after cause:bca118cd6b8b512bdf28e8ca
-Waiting for somebody who confirms it: 2 statements in agreement with a document that decides. kazproof statements --lacking agrees lists them with both sentences
+cause:f584ce4039c85eb83f23de9d  correct  High  for translation
+  The passage “Only librarians can delete a member account.” differs: the restriction is missing
+  Correct help/ar/account.md. help/en/account.md says the same as policy/lending.md:7, which decides.
+  help/ar/account.md
+    The passage “Only librarians can delete a member account.” differs: the restriction is missing  E1
+    decides: policy/lending.md:7  “Only librarians can delete a member account.”
+    E1  help/en/account.md  Line 3: The passage “Only librarians can delete a member account.” differs: the restriction is missing
+  The evidence speaks against these places. Somebody writes a correction.
+  kazproof group confirm project.toml cause:f584ce4039c85eb83f23de9d --reason REASON --actor NAME
+  kazproof fix propose project.toml cause:f584ce4039c85eb83f23de9d --actor NAME
+
+Go on with --after cause:f584ce4039c85eb83f23de9d
+Waiting for somebody who compares both sentences: 2 statements that agree with a document that decides. kazproof statements --lacking agrees lists them with both
 Without evidence, but with a value, a denial or a duty: 3 statements. kazproof statements --lacking evidence shows them first, with the nearest one that decides
 Standing: 1 contradicted, 1 supported, 1 translation different, 1 translation as the original, 3 without evidence, 2 agreeing with a document that decides, 0 statements waiting for a person, 2 open findings (docs 1, translation 1), 2 points to review in documents
 ```
@@ -275,7 +276,7 @@ open findings                    0
 not linked                       5
 agree, not confirmed             2
 statements waiting for a person  0
-Statements that agree with a document that decides wait for somebody who confirms it. kazproof statements --lacking agrees shows both sentences. Confirm them with kazproof review accept and their IDs, or with --relation same if the words are equal
+Statements that agree with a document that decides wait for somebody who compares both sentences, because KazProof can be wrong. kazproof statements --lacking agrees shows both sentences, and kazproof review accept confirms the pairs that you name, or with --relation same all pairs with exactly the same words
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 
 $ kazproof baseline freeze project.toml --actor kim

@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Container, Iterable, Iterator, Mapping
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 from ..compare.values import show
 from ..domain import records as r
-from ..domain.errors import InvalidInput
+from ..domain.errors import InvalidInput, KazProofError
 from ..domain.wire import digest
 from ..evidence import judged
 from ..evidence.links import PAIRED, decisions
@@ -104,7 +104,17 @@ def named(evidence: Iterable[r.Evidence], finding: r.Finding | None = None, answ
     return [(e, p) for e in evidence if isinstance(e.observed, Mapping) and "points" in e.observed for p in points_of(e.observed) if members is None or key(p)[:16] in members]
 
 
-def _pages(store: Any, answer: r.Decision, finding: r.Finding | None = None) -> dict[str, Any]:
+def at_line(current: Callable[[str], Any], source: str, path: str, line: int | None) -> str:
+    """Where a difference of two pages stands. Nobody finds line 32 of a PDF, so its page is named. `current` gives the newest capture of a source, which a list reads only once."""
+    if not line or (view := current(source)) is None or path not in view.entries:
+        return ""
+    try:
+        return view.at_line(path, line)
+    except KazProofError:  # What was read may not be shown any more.
+        return ""
+
+
+def pages_of(store: Any, today: present.Today, answer: r.Decision, finding: r.Finding | None = None) -> dict[str, Any]:
     """What the first difference of two pages shows on both sides."""
     found = named([store.get(e) for e in answer.evidence], finding, answer.id)
     if not found:
@@ -113,12 +123,13 @@ def _pages(store: Any, answer: r.Decision, finding: r.Finding | None = None) -> 
     said = first.kind != "unread"  # That tells what was not compared, and neither page says it.
     selector = store.get(one.selector)
     source, path = selector.source.partition(":")[2], (one.locator.path if one.locator else None) or selector.path
+    at = at_line(today.view, selector.source, path, first.line)
     return {"page": True, "aspects": list(dict.fromkeys(p.kind for _, p in found)), "shown": first.shown if said else "",
-            "against": {"source": source, "path": path, "language": "", "text": first.text if said else "", "place": f"{source}/{path}{f':{first.line}' if first.line else ''}"}}
+            "against": {"source": source, "path": path, "language": "", "text": first.text if said else "", "place": f"{source}/{path}{'' if at.startswith(':') or not at else ' '}{at}"}}
 
 
 def _entry(kind: str, ident: str, side: Mapping[str, Any], *, state: str, status: str, question: str | None, reason: str, documents: Iterable[tuple[str, str]] = (), **more: Any) -> dict[str, Any]:
-    return {"id": ident, "kind": kind, "relation": None, "state": state, "status": status, "severity": None, "owner": None, **side, "question": question, "reason": reason, "against": None, "places": 1, "suggestions": 0, "disputed": False, "by": None, "at": None, "page": False, "earlier": False, "number": None, "became": None, "said": "", "today": "", "aspects": [], "shown": "", "judged": None, "doubted": False,
+    return {"id": ident, "kind": kind, "relation": None, "state": state, "status": status, "severity": None, "owner": None, **side, "question": question, "reason": reason, "against": None, "places": 1, "suggestions": 0, "disputed": False, "by": None, "at": None, "page": False, "earlier": False, "number": None, "became": None, "said": "", "today": "", "aspects": [], "shown": "", "stage": "question", "judged": None, "doubted": False,
             "documents": list(dict.fromkeys([f"{side['source']}/{side['path']}", *(f"{s}/{p}" for s, p in documents)])), **more}
 
 
@@ -151,8 +162,8 @@ def _finding(store: Any, item: r.Finding, today: present.Today, judge: bool = Tr
     told = next((a for a in answers if a.id == first), answers[0])
     side = _side(store, r.split_ref(told.occurrence)[0])
     whole = store.get(side["occurrence"]).method in PAIRED  # Such a finding is about a difference of two pages, and nobody wrote the statement that they agree.
-    return _entry("finding", item.id, {**side, **({"text": item.title} if whole or item.origin else {})}, state=FINDINGS[item.status], status=item.status, question=told.question, reason=item.actual or told.reason, judged=judged.by(item, answers), doubted=judged.doubted(item, answers, judge), severity=item.severity, owner=item.owner, **(_became(store, today, item, answers) if item.origin else {}),
-                  places=len({r.split_ref(a.occurrence)[0] for a in answers}), documents=[*_read_from(store, told), *((s["source"], s["path"]) for a in answers for s in [_side(store, r.split_ref(a.occurrence)[0])])], **(_pages(store, told, item) if whole else {"against": _said_by(store, told)}))
+    return _entry("finding", item.id, stage=upcoming.finding_stage(store, today, item), side={**side, **({"text": item.title} if whole or item.origin else {})}, state=FINDINGS[item.status], status=item.status, question=told.question, reason=item.actual or told.reason, judged=judged.by(item, answers), doubted=judged.doubted(item, answers, judge), severity=item.severity, owner=item.owner, **(_became(store, today, item, answers) if item.origin else {}),
+                  places=len({r.split_ref(a.occurrence)[0] for a in answers}), documents=[*_read_from(store, told), *((s["source"], s["path"]) for a in answers for s in [_side(store, r.split_ref(a.occurrence)[0])])], **(pages_of(store, today, told, item) if whole else {"against": _said_by(store, told)}))
 
 
 def _now(store: Any, today: present.Today, place: str) -> dict[str, Any]:
@@ -171,8 +182,8 @@ def _question(store: Any, ident: str, row: Mapping[str, Any], today: present.Tod
         more = {"relation": pair["relation"], "against": {k: other[k] for k in ("source", "path", "language", "text")} | {"place": comparing.at(other)} if other else None, "documents": [(s["source"], s["path"]) for s in sides], "aspects": list(dict.fromkeys(d["aspect"] for d in pair["differences"]))}
     elif row["question"]:
         found = store.find(reviewing.decision_id(row["occurrence"], row["question"]))
-        more = {"documents": list(_read_from(store, found)) if found else [], **(_pages(store, found) if found and store.get(side["occurrence"]).method in PAIRED else {})}
-    return _entry(row["kind"], ident, side, state="waiting", status="open", question=row["question"], reason=row["reason"], suggestions=len(row["suggestions"]), disputed=row["disputed"], by=row["decided_by"], **_now(store, today, row["occurrence"]), **more)
+        more = {"documents": list(_read_from(store, found)) if found else [], **(pages_of(store, today, found) if found and store.get(side["occurrence"]).method in PAIRED else {})}
+    return _entry(row["kind"], ident, side, stage=upcoming.row_stage(row), state="waiting", status="open", question=row["question"], reason=row["reason"], suggestions=len(row["suggestions"]), disputed=row["disputed"], by=row["decided_by"], **_now(store, today, row["occurrence"]), **more)
 
 
 def _answered(store: Any, known: Container[str], today: present.Today) -> Iterator[dict[str, Any]]:
@@ -196,14 +207,14 @@ def _moment(store: Any, ident: str) -> int:
 
 
 def entries(store: Any, worker: Any, judge: bool = True) -> list[dict[str, Any]]:
-    """Everything that waits, the gravest findings first and the questions in the order of `review list`, and then everything that somebody answered, the newest first."""
+    """Everything that waits, first what is sure, see `upcoming.STAGES`, there what only rules found after the rest, the gravest findings first and the questions in the order of `next`, and then everything that somebody answered, the newest first."""
     today = present.newest(store)
     found = [_finding(store, f, today, judge) for f in store.heads("finding")]
-    found.sort(key=lambda x: (r.SEVERITIES.index(x["severity"]), r.OWNERS.index(x["owner"]), x["place"], x["id"]))
+    found.sort(key=lambda x: (x["doubted"], r.SEVERITIES.index(x["severity"]), r.OWNERS.index(x["owner"]), x["place"], x["id"]))
     questions = [_question(store, ident, row, today) for ident, row in upcoming.queue_rows(store, worker)]
     waiting = {x["id"] for x in questions} | {reviewing.decision_id(x["occurrence"], x["question"]) for x in questions if x["kind"] == "recheck" and x["question"]}
     said = sorted(_answered(store, waiting, today), key=lambda x: (_moment(store, x["id"]), x["at"], x["id"]), reverse=True)  # Times are whole seconds, and two people can answer in one of them.
-    return [_sort(store, x, judge) for x in (*sorted((*found, *questions), key=lambda x: STATES.index(x["state"])), *said)]
+    return [_sort(store, x, judge) for x in (*sorted((*found, *questions), key=lambda x: (STATES.index(x["state"]), upcoming.STAGES.index(x["stage"]))), *said)]
 
 
 def _values(item: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
@@ -294,4 +305,4 @@ def search(config: Path, *, kinds: Iterable[str] = (), severities: Iterable[str]
 def _told(item: Mapping[str, Any]) -> list[str]:
     short = lambda x: " ".join(x.split())[:160]  # noqa: E731
     grave, more = f"  {item['severity']}" if item["severity"] else "", f" and {count(item['places'] - 1, 'more place')}" if item["places"] > 1 else ""
-    return ["", f"{item['id']}  {item['relation'] or item['kind']}{grave}  {item['status']}{'  judged by AI' if item['judged'] == judged.AI else '  found by rules, not judged yet' if item['doubted'] else ''}", f"  {short(item['text'])}", f"  {item['place']}{more}", *([f"  {item['number']} of the earlier audit. {TOLD[item['became']]}"] if item["number"] else [f"  {TOLD[item['became']]}"] if item["became"] else []), *([f"  against {item['against']['place']}  {short(item['against']['text'])}"] if item["against"] else [])]
+    return ["", f"{item['id']}  {item['relation'] or item['kind']}{grave}  {item['status']}{'  judged by AI' if item['judged'] == judged.AI else '  found by rules, not judged yet' if item['doubted'] else ''}", f"  {short(item['text'])}", f"  {item['place']}{more}", *([f"  {item['number']} of the earlier audit. {TOLD[item['became']]}"] if item["number"] else [f"  {TOLD[item['became']]}"] if item["became"] else []), *([f"  against {item['against']['place']}" + (f"  “{short(item['against']['text'])}”" if item["against"]["text"] else "")] if item["against"] else [])]

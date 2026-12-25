@@ -205,7 +205,7 @@ statements waiting for a person       1
 statements that were not found again  1
 statements that nobody classified     1
 pages read in part                    1
-Statements that agree with a document that decides wait for somebody who confirms it. kazproof statements --lacking agrees shows both sentences. Confirm them with kazproof review accept and their IDs, or with --relation same if the words are equal
+Statements that agree with a document that decides wait for somebody who compares both sentences, because KazProof can be wrong. kazproof statements --lacking agrees shows both sentences, and kazproof review accept confirms the pairs that you name, or with --relation same all pairs with exactly the same words
 Incomplete: help handbook.pdf (unrecognized) 1 picture of text in it was not recognized
 Incomplete: help (recognition) recognizing text in pictures needs a permission file with a table [[recognition]], name it with --permissions
 Incomplete: help handbook.pdf page 3 box 60 82 460 142 (unsupported) the text of this picture was not recognized
@@ -239,7 +239,7 @@ occ:e2aa004be56da8dd97ce68e3  unclassified  api/openapi.yaml:9
   no rule recognizes a statement
   Nobody knows yet whether this sentence needs evidence. A person says what it is.
   kazproof review classify project.toml claim:950abb9039749e336ab4d675 --as KIND --reason REASON --actor NAME
-Waiting for somebody who confirms it: 3 statements in agreement with a document that decides. kazproof statements --lacking agrees lists them with both sentences
+Waiting for somebody who compares both sentences: 3 statements that agree with a document that decides. kazproof statements --lacking agrees lists them with both
 Without evidence, but with a value, a denial or a duty: 6 statements. kazproof statements --lacking evidence shows them first, with the nearest one that decides
 Standing: 1 contradicted, 6 without evidence, 3 agreeing with a document that decides, 1 statement waiting for a person, 1 open finding (docs 1, 1 to verify), 1 page read in part
 ```

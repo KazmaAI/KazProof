@@ -122,6 +122,19 @@ def weigh(store: Store, original: tuple[str, str], version: tuple[str, str], poi
     return Settled(one["original"], one["version"], tuple(f"{o.source.partition(':')[2]}/{o.locator.label()}" for o in named_), tuple(dict.fromkeys(o.source.partition(":")[2] for o in named_)))
 
 
+def rules(store: Store, item: r.Finding) -> list[dict[str, str]]:
+    """The words of the documents that decide which of two languages is right. Whoever reads “Correct this page” has to see the rule beside it, because KazProof can be wrong."""
+    found = []
+    for label in ((item.extra or {}).get(MARK) or {}).get("governing", ()):
+        source, _, rest = label.partition("/")
+        path = max((x for x in (rest, *(rest[:n] for n, c in enumerate(rest) if c in ": "))  if store.lookup("path", f"{r.named_id('source', source)} {x}", kind="occurrence")), key=len, default="")
+        for one in map(store.get, store.lookup("path", f"{r.named_id('source', source)} {path}", kind="occurrence") if path else ()):
+            if one.state != "removed" and one.locator.label() == rest and one.method not in PAIRED:
+                found.append({"place": label, "text": store.get(one.claim).text, "language": one.language})
+                break
+    return found
+
+
 def sentence(settled: Settled, original: str, version: str) -> str:
     """What to correct, in words. A page is only named as wrong if something decides that."""
     by = settled.governing[0]

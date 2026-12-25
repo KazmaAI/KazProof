@@ -224,8 +224,8 @@ SENTENCES: dict[str, tuple[str, str]] = {
         "- Exit code 0 means that nothing speaks against the documents in what was checked, 1 that there are findings, 3 that the command worked and the check is incomplete. With 3 there can be findings as well. After 0, 1 and 3, go on with the next step. After 3, tell me at the end what is missing. 2 means that the command was refused, 4 that KazProof stopped with a fault. After 2 or 4, stop and tell me. Never tell me 2, 3 or 4 as a success.",
         "- رمز الخروج 0 يعني أنه لا شيء يخالف المستندات فيما فُحص، و1 أن هناك ملاحظات، و3 أن الأمر نُفّذ وأن الفحص غير مكتمل. وقد توجد ملاحظات مع 3 أيضًا. بعد 0 و1 و3 تابع الخطوة التالية. وبعد 3 أخبرني في النهاية بما ينقص. أما 2 فيعني أن الأمر رُفض، و4 أن KazProof توقف بسبب خلل. بعد 2 أو 4 توقف وأخبرني. لا تعرض عليّ 2 أو 3 أو 4 على أنه نجاح."),
     "work.other": (
-        "- If a command is refused or something is unclear, stop and ask me. Do not look for a way around it.",
-        "- إذا رُفض أمر أو كان شيء غير واضح، فتوقف واسألني. لا تبحث عن طريقة للالتفاف عليه."),
+        "- If a command is refused or something is unclear, stop and ask me. Do not look for a way around it. A step below can allow something, and then only that.",
+        "- إذا رُفض أمر أو كان شيء غير واضح، فتوقف واسألني. لا تبحث عن طريقة للالتفاف عليه. وقد تسمح خطوة أدناه بشيء، فيجوز ذلك الشيء وحده."),
     "work.shell": (
         "The commands are for PowerShell.",
         "هذه الأوامر مكتوبة لـ PowerShell."),
@@ -235,12 +235,24 @@ SENTENCES: dict[str, tuple[str, str]] = {
     "work.more": (
         "Every command shows its options with `--help`, and most give the whole result with `--json`. These are all commands:",
         "يعرض كل أمر خياراته مع `--help`، ويعطي معظمها النتيجة كاملة مع `--json`. وهذه هي الأوامر كلها:"),
+    "do.trial": (
+        "Try it first. This command writes nothing. Its output is about these folders, and I answer what it asks. If it names a folder that looks old or unfinished, ask me whether its documents count, and after my yes to leaving it out add `--exclude` with the path that it prints. If it says that more documents find their counterpart with another main language, ask me which one is right. If it shows documents that belong together in two languages, show me the numbers and the examples, and add `--pairs yes` or `--pairs no` as I say. Then try again until nothing is open.",
+        "جرّبه أولًا. لا يكتب هذا الأمر شيئًا. تتحدث نتيجته عن هذه المجلدات، وأنا أجيب عما تسأل عنه. إذا ذكر مجلدًا يبدو قديمًا أو غير مكتمل، فاسألني هل مستنداته سارية، وإذا وافقت على استثنائه فأضف `--exclude` مع المسار الذي يعرضه. إذا ذكر أن مستندات أكثر تجد مستندًا مقابلًا مع لغة رئيسية أخرى، فاسألني أي لغة هي الصحيحة. إذا عرض مستندات متقابلة بلغتين، فاعرض عليّ الأعداد والأمثلة، وأضف `--pairs yes` أو `--pairs no` بحسب جوابي. ثم أعد التجربة حتى لا يبقى سؤال."),
     "do.new": (
-        "Make the folder for the check. If it exists already, the command is refused. Then ask me.",
-        "أنشئ مجلد الفحص. إذا كان موجودًا من قبل، فسيُرفض الأمر. اسألني عندئذ."),
+        "Make the folder for the check, with the same options as in the trial that I agreed with. If it exists already, the command is refused. Then ask me.",
+        "أنشئ مجلد الفحص بالخيارات نفسها التي وافقت عليها في التجربة. إذا كان موجودًا من قبل، فسيُرفض الأمر. اسألني عندئذ."),
     "do.init": (
         "Prepare the place where KazProof keeps its notes, the folder .kazproof beside the project file. If it exists already, nothing happens.",
         "جهّز المكان الذي يحفظ فيه KazProof ما يدوّنه، وهو المجلد .kazproof بجانب ملف المشروع. إذا كان موجودًا من قبل، فلن يحدث شيء."),
+    "do.pairs": (
+        "See which documents belong together in two languages. KazProof only proposes that by their names. Show me the numbers and some examples, and ask me whether that is right. Run the second command only after my yes. It writes the pairs into the project file and keeps the version before.",
+        "تعرّف على المستندات المتقابلة بلغتين. لا يفعل KazProof إلا أن يقترح ذلك حسب أسمائها. اعرض عليّ الأعداد وبعض الأمثلة، واسألني هل هذا صحيح. لا تشغّل الأمر الثاني إلا بعد موافقتي. فهو يكتب المستندات المتقابلة في ملف المشروع ويحتفظ بالنسخة السابقة."),
+    "do.languages": (
+        "See whether documents were read in the wrong language. Nothing in them was compared then. If the first command names some, tell me which ones, and ask me in which language they are. After my answer, run the second one with the document in place of SOURCE/PATH and the sign of the language, such as `en`, in place of LANGUAGE. Then check again with `compare` and `audit` as above. If no document is named, leave the second command out.",
+        "تعرّف على المستندات التي قُرئت بلغة غير لغتها. ففي هذه الحالة لم يُقارن شيء فيها. إذا ذكر الأمر الأول بعضها، فأخبرني بها واسألني بأي لغة كُتبت. وبعد جوابي شغّل الأمر الثاني، واكتب المستند مكان SOURCE/PATH ورمز اللغة، مثل `en`، مكان LANGUAGE. ثم أعد الفحص بالأمرين `compare` و`audit` كما سبق. إذا لم يُذكر مستند، فاترك الأمر الثاني."),
+    "do.agrees": (
+        "Look at the statements that seem to say the same as a document that decides. KazProof can be wrong about them. Compare both sentences of each pair: the numbers, a “not”, the conditions and what they speak about. Tell me which pairs do not say the same, and why. Never confirm one for me, also not if all of them look right. A long list goes on with the option that its last line names.",
+        "اطّلع على العبارات التي يبدو أنها تقول ما يقوله مستند مرجعي. وقد يخطئ KazProof فيها. قارن بين الجملتين في كل زوج: الأرقام والنفي والشروط وما تتحدثان عنه. أخبرني أي الأزواج لا تقول الشيء نفسه، ولماذا. لا تؤكد زوجًا نيابة عني أبدًا، حتى إذا بدت كلها صحيحة. تستمر القائمة الطويلة بالخيار الذي يذكره سطرها الأخير."),
     "do.check": (
         "Compare the documents and evaluate the result. This can take some minutes.",
         "قارن المستندات وقيّم النتيجة. قد يستغرق ذلك بضع دقائق."),
@@ -257,8 +269,8 @@ SENTENCES: dict[str, tuple[str, str]] = {
         "See whether the files are still those of the last check. This only looks and stores nothing. If files differ, or if a source was not looked at, begin your report with that: the date of the results, how many files changed since then, that a mistake below may be corrected already, and that new mistakes are missing. Then offer me a new check, and do not run it yourself.",
         "تحقق مما إذا كانت الملفات ما زالت كما كانت في آخر فحص. هذا الأمر ينظر فقط ولا يحفظ شيئًا. إذا اختلفت ملفات أو لم يُنظر في أحد المصادر، فابدأ تقريرك بذلك: تاريخ النتائج، وعدد الملفات التي تغيّرت منذ ذلك الحين، وأن خطأ مذكورًا أدناه ربما صُحح، وأن الأخطاء الجديدة غير مذكورة. ثم اعرض عليّ فحصًا جديدًا، ولا تشغّله بنفسك."),
     "do.look": (
-        "Look at what waits for me and at every finding, also at those on which somebody decided already. A long list goes on with the option that its last line names.",
-        "اطّلع على ما ينتظرني وعلى كل ملاحظة، وكذلك ما اتخذ فيه شخص قرارًا من قبل. تستمر القائمة الطويلة بالخيار الذي يذكره سطرها الأخير."),
+        "Look at what waits for me and at every finding, also at those on which somebody decided already. The first ones seem to contradict a document that decides, so begin there. These lists come in parts. Repeat each command with the option that its last line names, such as `--after` or `--skip`, until no such line comes any more. If that is too much for one answer, tell me how many you have read and how many are left.",
+        "اطّلع على ما ينتظرني وعلى كل ملاحظة، وكذلك ما اتخذ فيه شخص قرارًا من قبل. يبدو أن الأولى منها تخالف مستندًا مرجعيًا، فابدأ بها. تأتي هذه القوائم على أجزاء. أعد كل أمر بالخيار الذي يذكره سطره الأخير، مثل `--after` أو `--skip`، حتى لا يظهر سطر كهذا. إذا كان ذلك كثيرًا على إجابة واحدة، فأخبرني كم قرأت وكم بقي."),
     "do.why": (
         "Look at the evidence before you explain a finding. The output of `next` holds it for each piece of work. For a code that begins with `finding:`, `occ:` or `decision:` this command shows more, with the code in place of ID. It takes no other codes, such as `comparison:` and `cause:`. If there is no code that it takes, leave this step out.",
         "اطّلع على الأدلة قبل أن تشرح ملاحظة. تعرضها نتيجة `next` لكل بند. إذا بدأ الرمز بـ `finding:` أو `occ:` أو `decision:`، فهذا الأمر يعرض المزيد، ويُكتب الرمز مكان ID. ولا يقبل رموزًا أخرى مثل `comparison:` و`cause:`. إذا لم يوجد رمز يقبله، فاترك هذه الخطوة."),
@@ -274,6 +286,12 @@ SENTENCES: dict[str, tuple[str, str]] = {
     "do.map": (
         "   `sources` in the result says which source of the project each name of the earlier audit means. `fit` says whether they are the right ones: `found` counts how many of the old sentences are still in these sources. If there is a `warning`, most of them are not. `proposal.all` then names the sources that fit better, if there are some. Try again with `import … --map NAME=SOURCE` for each of them. A name such as `Help/` stands for all paths that begin with it. Ask me if you are not sure.",
         "   يبيّن `sources` في النتيجة أي مصدر في المشروع يقصده كل اسم في التدقيق السابق. ويبيّن `fit` هل هي المصادر المناسبة: يعدّ `found` العبارات القديمة التي ما زالت في هذه المصادر. إذا ظهر `warning`، فمعظمها غير موجود فيها. عندها يذكر `proposal.all` المصادر الأنسب إن وُجدت. أعد التجربة بالشكل `import … --map NAME=SOURCE` لكل منها. ويشمل اسم مثل `Help/` كل المسارات التي تبدأ به. واسألني إذا لم تكن متأكدًا."),
+    "do.convert": (
+        "   If the trial run is refused because the earlier audit has another form, you may prepare it, and only after my yes. Read it, and write what it says into new files in the form that KazProof asks for, in a new folder beside the project file. Leave the old files as they are. Take over every finding with its old number and its own words, add nothing, and tell me what did not fit. Then try the new folder.",
+        "   إذا رُفضت التجربة لأن للتدقيق السابق صيغة أخرى، فيجوز لك أن تجهّزه، وبعد موافقتي فقط. اقرأه واكتب ما يقوله في ملفات جديدة بالصيغة التي يطلبها KazProof، في مجلد جديد بجانب ملف المشروع. اترك الملفات القديمة كما هي. انقل كل ملاحظة برقمها القديم وكلماتها نفسها، ولا تضف شيئًا، وأخبرني بما لم يناسب. ثم جرّب المجلد الجديد."),
+    "do.fill": (
+        "   Several folders belong to this project, so only the trial run can tell where the paths of the earlier audit lie. Put one option `--map` for each name in place of NAME=SOURCE, as in the trial run that fitted.",
+        "   تتبع هذا المشروع عدة مجلدات، لذلك لا تبيّن مواضع مسارات التدقيق السابق إلا التجربة. اكتب مكان NAME=SOURCE خيار `--map` لكل اسم، كما في التجربة التي ناسبت."),
     "do.ask": (
         "Tell me what would come in: how many statements and findings, and what KazProof noticed. Then ask me whether you may import it, and wait. Without my yes, end here.",
         "أخبرني بما سيدخل: عدد العبارات والملاحظات وما لاحظه KazProof. ثم اسألني هل يمكنك استيراده، وانتظر. من دون موافقتي توقف هنا."),
@@ -288,8 +306,8 @@ SENTENCES: dict[str, tuple[str, str]] = {
         "- Every finding of the earlier audit by its old number, with what became of it: still there, corrected since, no longer there, or not known. Say what this rests on, and call nothing corrected of which you only know that the words are gone.",
         "- كل ملاحظة من التدقيق السابق برقمها القديم وما آلت إليه: ما زالت موجودة، أو صُححت منذ ذلك الحين، أو لم تعد موجودة، أو غير معروف. اذكر ما يستند إليه ذلك، ولا تصف ملاحظة بأنها صُححت إذا كنت لا تعرف إلا أن كلماتها اختفت."),
     "hand.findings": (
-        "- Every finding, in the order of `next`: the document and the place in words with which I can find it, such as the heading and the sentence, the words that stand there, the words that would fit the evidence, and the evidence with its place. The new words are only a suggestion.",
-        "- كل ملاحظة بترتيب `next`: المستند والموضع بكلمات أستطيع بها العثور عليه، مثل العنوان والجملة، والكلمات الموجودة هناك، والكلمات التي توافق الأدلة، والدليل مع موضعه. الكلمات الجديدة اقتراح فقط."),
+        "- What KazProof found are proposals, and some of them can be wrong. Read both sides of each, and say which ones you think are wrong and why. For every other one, in the order of `next`: the document and the place in words with which I can find it, such as the heading and the sentence, the words that stand there, the words that would fit the evidence, and the evidence with its place. The new words are only a suggestion.",
+        "- ما وجده KazProof اقتراحات، وقد يكون بعضها خاطئًا. اقرأ الطرفين في كل منها، وبيّن أيها تراه خاطئًا ولماذا. ولكل ملاحظة أخرى بترتيب `next`: المستند والموضع بكلمات أستطيع بها العثور عليه، مثل العنوان والجملة، والكلمات الموجودة هناك، والكلمات التي توافق الأدلة، والدليل مع موضعه. الكلمات الجديدة اقتراح فقط."),
     "hand.judged": (
         "- What you judged: how many statements are right, wrong and not decided, how many questions are left for the judge, and where you say something else than the rules. Call nothing a mistake that only the rules found and nobody judged.",
         "- ما حكمت فيه: عدد العبارات الصحيحة والخاطئة وغير المحسومة، وعدد الأسئلة التي ما زالت تنتظر الحَكَم، والمواضع التي تخالف فيها القواعد. لا تصف بأنه خطأ ما وجدته القواعد وحدها ولم يحكم فيه أحد."),
@@ -297,8 +315,11 @@ SENTENCES: dict[str, tuple[str, str]] = {
         "- What was not read, not compared or not checked, and why.",
         "- ما لم يُقرأ أو لم يُقارن أو لم يُفحص، والسبب."),
     "hand.versions": (
-        "- This project does not describe which documents are language versions of each other. So a difference between two versions can be missed. Tell me that, and name the pairs that you see in the list of documents.",
-        "- لا يصف هذا المشروع أي المستندات نسخ لغوية بعضها من بعض. لذلك قد لا يظهر اختلاف بين نسختين. أخبرني بذلك، واذكر أزواج النسخ التي تراها في قائمة المستندات."),
+        "- If no documents are paired in two languages, a difference between two versions can be missed. Tell me that then, and name the pairs that you see in the list of documents.",
+        "- إذا لم تكن هناك مستندات متقابلة بلغتين، فقد لا يظهر اختلاف بين نسختين. أخبرني بذلك عندئذ، واذكر أزواج النسخ التي تراها في قائمة المستندات."),
+    "hand.agrees": (
+        "- How many statements only seem to say the same as a document that decides, and which of these pairs do not. I confirm them myself, in the window under “Seem to say the same”.",
+        "- عدد العبارات التي يبدو فقط أنها تقول ما يقوله مستند مرجعي، وأي هذه الأزواج ليس كذلك. أنا أؤكدها بنفسي، في النافذة تحت «يبدو أنها تقول الشيء نفسه»."),
     "hand.decisions": (
         "- The list of decisions that wait for me. For each one: the question, your recommendation, its reason, and the command or the place in the window where I decide it.",
         "- قائمة القرارات التي تنتظرني. لكل قرار: السؤال، وتوصيتك، وسببها، والأمر أو الموضع في النافذة الذي أقرر فيه."),

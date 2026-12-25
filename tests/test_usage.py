@@ -175,6 +175,14 @@ class SentenceTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(self.state(table.format(text), takes="text", meaning=help_, effect="read")[0], expected)
 
+    def test_half_of_a_sentence_of_the_program(self):
+        """`It needs nothing and only looks` is read as two statements, and each of them repeats the program."""
+        help_ = "the plan file. This command needs nothing from it and only looks whether it fits, so that all commands can have it"
+        table = "| Option | Meaning |\n| --- | --- |\n| `--days` | {} |\n"
+        for text, expected in (("This command needs nothing from it.", "agrees"), ("This command needs nothing from it and only looks whether it fits, so that all commands can have it.", "agrees"), ("This command needs much from it.", "unknown")):
+            with self.subTest(text):
+                self.assertEqual(self.state(table.format(text), takes="text", meaning=help_, effect="read")[0], expected)
+
     def test_a_description_that_denies_only_one_of_two_things(self):
         help_ = "show it to reviewers, but do not decide with it"
         for text, expected in (("`--days` shows it to reviewers.", "agrees"), ("`--days` does not show it to reviewers.", "disagrees"), ("`--days` decides with it.", "disagrees"), ("`--days` does not decide with it.", "agrees"),

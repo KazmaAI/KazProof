@@ -435,7 +435,7 @@ def _choices(said: _Sentence) -> list[tuple[str, str]]:
         return []
     names = {str(k).casefold(): str(k) for k in known}
     before = said.text[:marker.start()]
-    listed = [c for c in said.codes if c not in said.own and not c.startswith("-") and not _VARIABLE.fullmatch(c) and c not in before]
+    listed = [c for c in said.codes if c not in said.own and c != option.get("command") and not c.startswith("-") and not _VARIABLE.fullmatch(c) and c not in before]
     if not listed:
         words = re.findall(r"[\w.+-]*\w", said.plain[marker.end():])
         listed = [w for w in words if w.casefold() in names]
@@ -604,7 +604,8 @@ def _meaning(passage: Passage, option: Mapping[str, Any], good: list[str]) -> Ju
     # `needs a reason, the others do not` and `show it, but do not count it` deny only one of two things.
     parts = [p for p in _PART.split(folded(help_)[0]) if p.strip()] or [""]
     wholes = [x.rpartition("\u203a ")[2].partition(": ")[2] if passage.form == "cell" and "\u203a " in x else x for x in (said.folded, folded(passage.text)[0])]  # without the names of row and column, and also with the names that the help has too
-    if help_ and not {squash(x).rstrip(".") for x in wholes}.isdisjoint({squash(p).rstrip(".") for p in (*parts, *re.split(r"\.\s+", folded(help_)[0]), folded(help_)[0])}):
+    told, given = {squash(x).rstrip(".") for x in wholes} - {""}, {squash(p).rstrip(".") for p in (*parts, *re.split(r"\.\s+", folded(help_)[0]), folded(help_)[0])}
+    if help_ and any(p == x or p.startswith(f"{x} and ") or p.endswith(f" and {x}") for p in given for x in told):  # A sentence such as `it writes nothing and only looks` is read as two statements.
         return Judgment("agrees", f"the program describes {subject} the same way: “{help_}”", complete=True)
     part = max(parts, key=lambda p: len(_words(p, "en") & _spoken(said)))
     main, aside = (re.search(language("en").negation, x) is not None for x in (*_ASIDE.split(part, maxsplit=1), "")[:2])

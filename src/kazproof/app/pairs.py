@@ -12,7 +12,7 @@ from ..domain.errors import KazProofError
 from ..domain.records import named_id
 from ..evidence.view import View
 from ..extract.documents import DOCUMENTS, TRANSCRIBERS
-from ..project import Project, Source
+from ..project import Project, Source, with_translations
 from ..sources import files, naming, select
 from ..sources.manifest import media_type
 from ..sources.routes import LANG, PAGE, fields, fill
@@ -173,13 +173,34 @@ def proposed(project: Project, names: Names) -> naming.Found:
     return found
 
 
-def better_first(project: Project, names: Names) -> str:
-    """The language that has to be the main one so that names belong together, if they do not as it is. What has no sign counts as the main language, and with `x` and `ar/x` that is not Arabic."""
-    for tag in project.languages[1:]:
-        order = tuple(sorted(project.languages, key=lambda x: x != tag))
-        if proposed(replace(project, languages=order, sources=tuple(replace(s, locales={}) for s in project.sources), translations=()), names).rows:
-            return tag
-    return ""
+def _bare(project: Project, languages: Sequence[str]) -> Project:
+    """The same sources with the languages in another order, and without what somebody described for the present order."""
+    return replace(project, languages=tuple(languages), sources=tuple(replace(s, locales={}) for s in project.sources), translations=())
+
+
+def found_for(project: Project, names: Names, languages: Sequence[str]) -> naming.Found:
+    return proposed(_bare(project, languages), names)
+
+
+def orders(project: Project, names: Names) -> dict[str, int]:
+    """For each language how many pages have a counterpart by their names if it is the main one. What has no sign counts as the main language, so with `x` and `ar/x` that makes a difference, and with `en/x` and `ar/x` none."""
+    result = {}
+    for tag in project.languages:
+        languages = [tag, *(x for x in project.languages if x != tag)]
+        bare, found = _bare(project, languages), found_for(project, names, languages)
+        read = replace(bare, sources=tuple(s if s.language else replace(s, locales={x: (*usual(x), *found.locales.get(s.id, {}).get(x, ())) for x in languages[1:]}) for s in bare.sources))
+        result[tag] = len({x for row in covered(with_translations(read, found.rows), names) for x in row["_paired"]}) if found.rows else 0
+    return result
+
+
+def better(found: Mapping[str, int], main: str) -> str:
+    """The language with which more pages find their counterpart than with the present main one, or nothing."""
+    best = max(found, key=lambda x: (found[x], x == main), default=main)
+    return best if found.get(best, 0) > found.get(main, 0) else ""
+
+
+def better_line(orders: Mapping[str, int], main: str, better: str) -> str:
+    return f"With {better} as the main language, by their names {count(orders[better], 'page has', 'pages have')} a counterpart. With {main} it is {orders[main]}, because a page without a sign counts as the main language"
 
 
 def edits_of(project: Project, names: Names, found: naming.Found) -> list[dict[str, Any]]:

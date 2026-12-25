@@ -39,6 +39,7 @@ class Task:
     without: str | None  # who must not do it
     since: str
     commands: tuple[str, ...]
+    stage: str = "question"  # how sure it is, one of `upcoming.STAGES`
 
     def is_for(self, name: str) -> bool:
         return name.casefold() in {x.casefold() for x in (*self.owners, self.side, self.person or "")}

@@ -60,6 +60,9 @@ def plain_file(path: Path, limit: int) -> bytes:
 
 
 def language_of(source: Source, path: str, default: str) -> str:
+    """The whole path of a page says more than any pattern, wherever it stands."""
+    if named := next((k for k, patterns in source.locales.items() if path in patterns), None):
+        return named
     for language, patterns in source.locales.items():
         if select.first(patterns, path):
             return language
