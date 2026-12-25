@@ -241,7 +241,7 @@ class Held:
         reasons, a, b = [], then.occurrence, now.occurrence
         if then.claim.text == now.claim.text and then.claim.context != now.claim.context and not self.untouched(b.source, b.locator.path or b.path, event):
             reasons.append("the headings above the statement changed")
-        if plain(then.claim.scope) != plain(now.claim.scope):
+        if plain(then.claim.scope) != plain(now.claim.scope) and not (then.claim.text == now.claim.text and self.untouched(b.source, b.locator.path or b.path, event)):  # Whoever answered read the words. Another version can take more or less of them for the scope.
             reasons.append("the scope of the statement changed")
         if (a.source, a.edition, a.state) != (b.source, b.edition, b.state):
             reasons.append("the edition or the state of the page changed")
@@ -266,13 +266,17 @@ class Held:
             told = []
             if old.settings != new.settings or old.binding.role != new.binding.role or old.said != new.said:
                 told.append("the settings of the sources changed" if old.settings != new.settings else f"{_label(new)}: what it is used for changed")
-            if old.holds != new.holds:
+            if (scope_key(old.scope, new.at) if self._reader_alone(old, new, event) else new.holds) != old.holds:
                 told.append(f"{_label(new)}: what it holds for changed" if plain(old.scope) != plain(new.scope) else "the effective dates changed")
             if self._reads_alike(old, new, event):
                 same.add(r.make_id("evidence", ident))
             reasons += told
         reasons = [*self.changed(decision, now.claim, [x.evidence for x in now.rows if x.evidence is not None], same), *reasons]
         return tuple(dict.fromkeys(reasons))
+
+    def _reader_alone(self, old: Row, new: Row, event: int) -> bool:
+        """Whether only another version reads another scope in the same files."""
+        return plain(old.scope) != plain(new.scope) and plain(old.source.scope) == plain(new.source.scope) and self._unchanged_files(new, old, event)
 
     def _reads_alike(self, old: Row, new: Row, event: int) -> bool:
         """Whether somebody reads the same there, and in the same surroundings."""

@@ -31,6 +31,12 @@ def decisions(store: Store) -> list[r.Decision]:
     return [d for d in store.heads("decision", without=replaced(store)) if d.method != WITHDRAWN]
 
 
+def apart_from_itself(store: Store, decision: r.Decision) -> tuple[str, ...]:
+    """The evidence of an answer as somebody reads it. Where nothing decides between two statements, the sentence itself is stored as the one side, and it is no proof against itself."""
+    place = r.split_ref(decision.occurrence)[0]
+    return tuple(e for e in decision.evidence if store.get(store.get(e).selector).statement != place)
+
+
 def names_itself(text: str) -> bool:
     """`Length: Length`, the name of a row that a table without a name for this column repeats. Nothing in it can be right or wrong."""
     name, colon, same = text.partition(": ")

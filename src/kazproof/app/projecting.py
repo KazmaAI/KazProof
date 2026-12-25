@@ -14,7 +14,7 @@ from ..compare.values import key_unit
 from ..domain import records as r
 from ..domain.wire import utc_text
 from ..evidence import comparisons, judged
-from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs
+from ..evidence.links import PAIRED, SITE_PAGE, apart_from_itself, decisions, proofs
 from ..evidence.points import key, points_of, written
 from ..evidence.view import View
 from ..report import view as v
@@ -208,7 +208,7 @@ class Projection:
 
     def answer_row(self, item: r.Decision, before: Mapping[str, str]) -> v.Answer:
         return v.Answer(id=item.id, revision=item.rev, place=r.split_ref(item.occurrence)[0], question=item.question, verdict=item.verdict, basis=item.basis, method=item.method, actor=item.actor,
-                        decided_at=item.decided_at, expires_at=item.expires_at, policy=item.policy, reason=item.reason, evidence=item.evidence, rests_on=self.answer_rests(item),
+                        decided_at=item.decided_at, expires_at=item.expires_at, policy=item.policy, reason=item.reason, evidence=apart_from_itself(self.store, item), rests_on=self.answer_rests(item),
                         current=item.id in self.current, before=before.get(item.id), history=self._steps(item, "verdict"))
 
     def _differences(self, item: r.Finding) -> Iterator[v.Difference]:

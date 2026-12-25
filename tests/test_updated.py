@@ -10,9 +10,10 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from kazproof.app import auditing, baselines, searching, verifying, viewing
+from kazproof.app import auditing, baselines, extracting, searching, verifying, viewing
 from kazproof.app.workspace import open_store
 from kazproof.evidence import assess, held
+from kazproof.extract import statements
 from kazproof.project import load_project
 from kazproof.evidence.points import said_of
 from support.project import ProjectCase, source_toml
@@ -161,6 +162,43 @@ class EarlierTests(UpdatedCase):
 
 
 original = held.Seen.ruled
+
+
+class ScopeTests(PageCase):
+    """An earlier version did not see that a sentence names its own days. The judge read the words and not the scope."""
+
+    DATED = "Delivery is free of charge from 1 March 2026 until 1 March 2028."
+    PROOF = "Delivery is free of charge from 1 March 2026 until 1 March 2028 for everybody."
+
+    def setUp(self):
+        with patch.object(statements, "window", lambda text, tag: (None, None)), version(EARLIER.replace("3", "4")), patch.object(extracting, "VERSION", "an earlier one"):
+            super().setUp()
+            self.write("guide/returns.md", GUIDE + f"\n{self.DATED}\n")
+            self.write("rules/rules.md", RULES + f"\n{self.PROOF}\n")
+            self.cli("watch", self.config, code=None)
+            told = self.page()
+            self.give(self.reply(told, supported=[{"q": self.number("free of charge", told["text"]), "proof": [{"file": "rules/rules.md", "quote": self.PROOF}]}]))
+        self.said = self.scopes()
+
+    def scopes(self) -> dict[str, tuple]:
+        with open_store(load_project(self.config)) as store:
+            waits = {i.partition("@")[0] for p in store.heads("packet", status="open") for i in p.items}
+            found = [(store.get(store.get(d.occurrence.partition("@")[0]).claim), d) for d in store.heads("decision", basis="judged")]
+            return {c.text: (d.verdict, d.id in waits, c.scope.effective_from) for c, d in found}
+
+    def test_what_only_another_version_takes_for_the_scope(self):
+        self.assertEqual(self.said[self.DATED], ("supported", False, None))
+        for command in ("compare", "audit", "watch"):
+            self.cli(command, self.config, code=None)
+        verdict, waits, since = self.scopes()[self.DATED]
+        self.assertIsNotNone(since)  # Now it is read, so this test sees something.
+        self.assertEqual((verdict, waits), ("supported", False))
+        self.assertNotIn(self.DATED, self.page()["text"] if self.page()["package"] else "")
+
+    def test_other_days_on_the_page_are_another_scope(self):
+        self.write("guide/returns.md", GUIDE + f"\n{self.DATED.replace('2028', '2029')}\n")
+        self.cli("watch", self.config, code=None)
+        self.assertIn("2029", self.page()["text"])
 
 
 class SingleTests(ProjectCase):

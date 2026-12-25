@@ -358,7 +358,7 @@ class Book:
     def mark(self) -> str:
         """The same as long as these documents have the same words."""
         if self._mark is None:
-            self._mark = "D" + digest([["/".join(f), lines_of(self.maker.view(f[0]), f[1])] for f in self.deciding()[0]]).partition(":")[2][:12]
+            self._mark = "D" + digest([["/".join(f), lines_of(self.maker.view(f[0]), f[1])] for f in self.deciding()[0]])[:12]
         return self._mark
 
     def left_out(self) -> list[str]:

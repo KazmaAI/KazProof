@@ -121,9 +121,9 @@ def _same_words(store: Store, seen: Captures, known: r.Comparison, claims: Mappi
     event = store.order(known.ref)
     for ident in filter(None, (known.governing, known.other, known.also)):
         then, now = store.until(ident, event), claims.get(ident)
-        if then is None or now is None or (claim := store.get(then.claim)).text != now.text or plain(claim.scope.dims) != plain(now.scope.dims):
+        if then is None or now is None or (claim := store.get(then.claim)).text != now.text:
             return False
-        if claim.context != now.context and not _same_file(seen, then):
+        if (claim.context != now.context or plain(claim.scope.dims) != plain(now.scope.dims)) and not _same_file(seen, then):
             return False
     return True
 
