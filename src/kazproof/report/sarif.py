@@ -88,8 +88,8 @@ class Writer:
     def run(self) -> dict[str, Any]:
         report = self.report
         left = {"closedFindings": sum(f.status == "closed" for f in report.findings), "withdrawnFindings": sum(f.status == "withdrawn" for f in report.findings), "openQuestions": len(report.open)}
-        notes = [{"level": "warning", "message": message("The audit is incomplete. More may be wrong than these results show.")}] if not report.complete else []
-        about = {"moment": report.moment, "complete": report.complete, "baseline": report.baseline.id if report.baseline else None, "comparedWith": report.since.id if report.since else None, "selection": {k: list(x) for k, x in report.selection.items()},
+        notes = [{"level": "warning", "message": message("The audit is incomplete. More may be wrong than these results show.")}] if not report.whole else []
+        about = {"moment": report.moment, "complete": report.complete, **({"waiting": True} if report.waiting else {}), "baseline": report.baseline.id if report.baseline else None, "comparedWith": report.since.id if report.since else None, "selection": {k: list(x) for k, x in report.selection.items()},
                  "leftOutBySelection": dict(report.left_out), "notInThisFile": {k: n for k, n in left.items() if n}, "sources": [{"name": s.name, **({"revision": s.revision} if s.revision else {})} for s in report.sources],
                  **({"shownTo": list(report.shown_to)} if report.shown_to else {}), **({"audience": report.shared.audience, "leftOutForAudience": list(report.shared.hidden)} if report.shared else {})}
         used = dict.fromkeys(x.spot.source for f in self.shown for x in (*(self.places[p] for p in f.places), *(self.proofs[e] for a in f.answers for e in self.answers[a].evidence)))

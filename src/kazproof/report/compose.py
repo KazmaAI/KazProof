@@ -9,6 +9,7 @@ from typing import Any
 
 from ..domain.records import OWNERS, SEVERITIES
 from ..domain.scope import Scope
+from .advice import pages
 from .arabic import pieces
 from .document import Block, Card, Choice, Code, Document, Excerpt, Facts, Heading, Inline, Items, Link, Mark, Name, Paragraph, Quote, Row, Strong, Table, Text, drop
 from .places import inside
@@ -90,9 +91,10 @@ class Composer:
 
     def told(self, text: str) -> Text:
         """A sentence of the tool. It is shown as an English quotation if this language has no words for it."""
-        if self.language == "en":
-            return (Name(text),)
-        return pieces(text) or (Quote(text, "en"),)
+        told: Text = (Name(text),) if self.language == "en" else pieces(text) or (Quote(text, "en"),)
+        if (self.language == "en" or isinstance(told[0], Quote)) and (named := pages(text)):  # A reason that was stored earlier can name a command alone. Who reads it may only know the window.
+            return (*told, " (", *self.words("in the window", page=joined(((self.named("window", x),) for x in named), self.comma)), ")")
+        return told
 
     def command(self, typed: str, page: str) -> Text:
         """A command, and beside it where the window does the same. Who reads a report may never have seen a terminal."""
@@ -202,7 +204,7 @@ class Composer:
             chosen = joined(((w.name("property", k) or k, ": ", *joined(((self._choice(k, x),) for x in values), self.comma)) for k, values in report.selection.items()), self.semicolon)
             left = joined(((w.name("row", k) or k, " ", str(n)) for k, n in report.left_out.items()), self.comma) or w("nothing left")
             blocks.append(Paragraph(w("selected", selection=chosen, left=left), "warning"))
-        blocks.append(Paragraph(w("complete" if report.complete else "incomplete"), "plain" if report.complete else "warning"))
+        blocks.append(Paragraph(w("complete" if report.whole else "waiting" if report.complete else "incomplete"), "plain" if report.whole else "warning"))
         return blocks
 
     def rights(self) -> Paragraph:

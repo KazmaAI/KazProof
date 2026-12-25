@@ -91,21 +91,29 @@ async function list(root, app, query) {
     }
     more.hidden = MORE.every((x) => selects.get(x).parentNode.hidden);
     clear.hidden = !FILTERS.some((x) => chosen[x]);
+    const over = answer.diagnostics.some((x) => x.reason === "outdated" && /\bstatements\b/.test(x.detail)) && evaluated && !items.length && !waiting && !FILTERS.some((x) => chosen[x]); // Everything has a decision, and only a check tells what follows from it.
     notes.replaceChildren(...stale(app, answer, () => load()));
     first = items[0]?.id;
     end.hidden = !items.length;
     told.replaceChildren(evaluated ? el("span", {}, [t("review.found", { count: app.number(found) }), t("review.waiting", { count: app.number(waiting) }), t("review.checked", { date: evaluated.slice(0, 10) })].join(" · ")) : "");
-    lines.replaceChildren(items.length ? el("ul", { class: "rows", "aria-label": t("review.title") }, items.map((x) => el("li", {}, line(app, x, chosen)))) : none(evaluated, waiting, counts, standing));
+    lines.replaceChildren(items.length ? el("ul", { class: "rows", "aria-label": t("review.title") }, items.map((x) => el("li", {}, line(app, x, chosen)))) : none(evaluated, waiting, counts, standing, over));
     const step = (label, name, number, off) => (off ? el("span", { class: "muted" }, label) : to(name === "back" ? [icon(name, { turns: true }), label] : [label, icon(name, { turns: true })], listAt(app, { ...chosen, page: number > 1 ? String(number) : "" })));
     pages.hidden = last < 2;
     pages.replaceChildren(step(t("review.before"), "back", page - 1, page < 2), el("p", { class: "muted" }, t("review.page", { page: app.number(page), pages: app.number(last) })), step(t("review.after"), "next", page + 1, page >= last));
   }
-  function none(evaluated, waiting, counts, standing) {
+  // A confirmed difference is a finding only after a check. This begins one and ends where that finding is corrected, so nobody has to look for it.
+  function settled() {
+    return empty(t("review.none"), t("review.none.next"), primary(t("review.none.go"), app.attempt(async () => {
+      await app.start("review.check", { project: app.project }, { title: t("review.checking") });
+      if (root.isConnected) app.go(`/project/${app.project}/correct`);
+    })), to(t("review.overview"), `/project/${app.project}`));
+  }
+  function none(evaluated, waiting, counts, standing, over) {
     if (!evaluated) return empty(t("review.never"), t("review.never.about"), to(t("review.overview"), `/project/${app.project}`));
     if (waiting || FILTERS.some((x) => chosen[x])) return empty(t("review.nofit"), t("review.nofit.about"), button(t("review.clear"), () => clear.click()));
     const later = counts.state?.confirmed ?? 0, open = [["unlinked", standing?.unlinked], ["unproven", (standing?.verdicts?.insufficient ?? 0) + (standing?.verdicts?.partial ?? 0) - (standing?.undecided ?? 0)], ["unread", (standing?.unread_pages ?? 0) + (standing?.partial_pages ?? 0)], ["confirmed", later]].filter(([, n]) => n);
     const lead = { unlinked: "evidence", unproven: "proof" };
-    return el("div", {}, empty(t("review.none"), t("review.none.about"), to(t("review.overview"), `/project/${app.project}`), later ? to(t("review.tocorrect"), `/project/${app.project}/correct`) : null),
+    return el("div", {}, over ? settled() : empty(t("review.none"), t("review.none.about"), to(t("review.overview"), `/project/${app.project}`), later ? to(t("review.tocorrect"), `/project/${app.project}/correct`) : null),
       open.length ? [head(t("review.open")), facts(open.map(([name, n]) => [lead[name] ? to(t(`review.open.${name}`), lackAt(app, { lack: lead[name] })) : t(`review.open.${name}`), app.number(n)]))] : null);
   }
 }

@@ -17,6 +17,7 @@ from ....domain.errors import InvalidInput, KazProofError
 from ....permissions import Permissions, load_permissions
 from ....project import Project, load_project
 from ....storage import database
+from .. import clouds
 from . import IDENT, PROJECT, Action, Context, name, option, words
 
 SHOWN = 1000  # entries of one folder
@@ -142,6 +143,8 @@ def _listed(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     if not path.is_absolute():
         return {**told, "problem": "relative"}
     found = starting.reached(path)
+    if given.get("near") and isinstance(found, starting.Obstacle) and found.kind == "missing":
+        found = next((x for x in map(starting.reached, path.parents) if isinstance(x, Path)), found)
     if isinstance(found, starting.Obstacle) and found.kind == "file" and path.suffix.lower() in endings:
         told["chosen"], found = str(path), starting.reached(path.parent)
     if isinstance(found, starting.Obstacle):
@@ -177,6 +180,14 @@ def _entry(item: os.DirEntry[str], endings: tuple[str, ...]) -> dict[str, Any] |
     hidden = item.name.startswith(".") or bool(marks & (stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM)) or any("\ud800" <= c <= "\udfff" for c in item.name)
     project = folder and not link and ".toml" in endings and (Path(item.path) / starting.FILE).is_file()
     return {"name": item.name, "path": item.path, "kind": "folder" if folder else "file", "link": link, "project": project, "hidden": hidden}
+
+
+def _results(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Where the results of a check can lie, and which service copies the folder that somebody chose for them."""
+    home, place = _usual()["home"], given.get("place", "")
+    known = clouds.known(home)
+    found = clouds.proposed(home, [x for x in map(Path, given.get("folders", ())) if x.is_absolute()], Path(last) if (last := context.home.results) else None, known)
+    return {"place": str(found or ""), "cloud": clouds.service(Path(place), known) if Path(place).is_absolute() else ""}
 
 
 def _look(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -242,7 +253,7 @@ def _new(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
         raise InvalidInput(str(found[0]) if found else "name the place of the new folder")
     context.home.set_aside(folder / starting.FILE)  # Left over from a project that lay here before.
     context.run(*_command(context, given, folder, context.home.permissions_place(folder / starting.FILE)))
-    return context.home.remember(folder / starting.FILE)
+    return context.home.remember(folder / starting.FILE, folder.parent)
 
 
 def _first(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -291,8 +302,9 @@ ACTIONS = (
     Action("projects.plan", "What speaks against a new check. Nothing is written", NEW, _planned),
     Action("projects.new", "Make the folder of a new check and remember it", NEW, _new, ("place", "name"), long=True),
     Action("projects.first", "Compare and evaluate the documents for the first time", IDENT, _first, ("project",), long=True),
-    Action("folders.list", "The folders in a folder, and the files that can be chosen. Nothing is read in them", {"path": words("whole path, or nothing for the own folder"), "show": {"type": "string", "enum": list(ENDINGS)}}, _listed),
+    Action("folders.list", "The folders in a folder, and the files that can be chosen. Nothing is read in them", {"path": words("whole path, or nothing for the own folder"), "show": {"type": "string", "enum": list(ENDINGS)}, "near": {"type": "boolean", "description": "begin in the nearest folder that is there"}}, _listed),
     Action("folders.look", "How many documents a folder holds, by the names of its files", {"path": words("whole path of the folder")}, _look, ("path",)),
+    Action("folders.results", "A place for the results of a check, and whether a cloud service copies the one that was chosen", {"folders": {"type": "array", "description": "whole paths of the folders with documents", "items": words("whole path")}, "place": words("whole path that somebody chose")}, _results),
     Action("folders.permit", "Say where the sources outside of a project lie", {**IDENT, "folders": {"type": "array", "description": "folders with their sources", "items": {
         "type": "object", "properties": {"source": words("ID of the source"), "path": words("whole path")}, "additionalProperties": False, "required": ["source", "path"]}}}, _permit, ("project", "folders"), long=True),
     Action("import.try", "What an earlier audit would bring. Nothing is written", EARLIER, lambda context, given: _import(context, given, "--dry-run"), ("project", "archive"), long=True),

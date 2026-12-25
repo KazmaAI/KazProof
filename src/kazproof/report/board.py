@@ -251,7 +251,7 @@ class BoardComposer(Composer):
         rows = [self.task(x, commands) for x in tasks[:MOST]]
         blocks.append(Table((w("severity"), w("to do"), w("statement"), w("who acts"), w("waiting for"), *((w("command"),) if commands else ())), tuple(rows)))
         if len(tasks) > MOST:
-            blocks.append(Paragraph(w("waits more", number=str(len(tasks) - MOST), command=Code("kazproof inbox")), "note"))
+            blocks.append(Paragraph(w("waits more", number=str(len(tasks) - MOST), command=self.command("kazproof inbox", "review")), "note"))
         return blocks
 
     def task(self, item: Task, commands: bool) -> Row:

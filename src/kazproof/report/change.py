@@ -130,7 +130,7 @@ class Note:
 def write(report: Report, about: Checked, language: str) -> str:
     """Markdown with nothing in it that a service would act on. Rows go if it would get too long."""
     note = Note(report, about, language)
-    title = "".join(x if isinstance(x, str) else x.text for x in note.words("check", project=Name(report.project)))
+    title = "".join(x if isinstance(x, str) else x.text for x in note.words("check", project=Name(report.title)))
     for rows in range(ROWS, -1, -1):
         text = markdown.write(Document(language, title, True, tuple(note.blocks(rows))))
         if len(text) <= SIZE:

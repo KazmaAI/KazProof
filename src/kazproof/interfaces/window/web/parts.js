@@ -219,7 +219,7 @@ export function paged({ rows, load, draw, heads, size = 25, label, none }) {
       earlier.disabled = !from;
       later.disabled = from + size >= total;
       if (moved) { words.tell(told.textContent); if (lost()) (later.disabled ? earlier : later).focus(); }
-    } catch (problem) { if (mine === turn) list.replaceChildren(state("error", problem.message), row(button(t("app.again"), () => show(from)))); }
+    } catch (problem) { if (mine === turn) list.replaceChildren(state("error", sentence(problem.message)), row(button(t("app.again"), () => show(from)))); }
     finally { if (mine === turn) node.removeAttribute("aria-busy"); }
   }
   node.again = (from = at) => show(from);
@@ -319,7 +319,7 @@ export function steps(root, all, { data = {}, done, cancel, label = t("app.steps
       if (gap) return missing.replaceChildren(state("error", gap));
       if (at + 1 < all.length) await go(at + 1);
       else await done?.(data);
-    } catch (problem) { console.warn(problem); missing.replaceChildren(state("error", problem.message)); }
+    } catch (problem) { console.warn(problem); missing.replaceChildren(state("error", sentence(problem.message))); }
     finally { next.disabled = false; back.disabled = !at && !cancel; if (lost()) next.focus(); }
   }
   async function go(to_, quiet = false) {
@@ -339,7 +339,7 @@ export function steps(root, all, { data = {}, done, cancel, label = t("app.steps
     back.textContent = at ? t("app.back") : t("app.cancel");
     if (!quiet) { heading.focus({ preventScroll: true }); window.scrollTo(0, 0); }
     try { await all[at].show(inside, data, me); }
-    catch (problem) { console.warn(problem); inside.replaceChildren(state("error", problem.message), row(button(t("app.again"), () => go(at)))); }
+    catch (problem) { console.warn(problem); inside.replaceChildren(state("error", sentence(problem.message)), row(button(t("app.again"), () => go(at)))); }
   }
   const me = { data, go, next: forward, primary: next, get at() { return at; } };
   me.ready = go(0, true);

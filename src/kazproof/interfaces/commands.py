@@ -103,6 +103,9 @@ def captures(cmd: argparse.ArgumentParser, told: str) -> None:
     _permissions(cmd)
 
 
+ELSEWHERE = "says where folders outside of the project lie, so that nothing is written among their documents"
+
+
 def _permissions(cmd: argparse.ArgumentParser, told: str = "what this run may do beyond reading local files, such as asking a published site") -> None:
     cmd.add_argument("--permissions", type=Path, metavar="FILE", help=f"{told}. The file lies outside of the project")
 
@@ -205,8 +208,9 @@ def register(commands) -> None:
     _add(group, "upgrade", "migrate the state format after a backup",
          lambda a: workspace.upgrade(a.config, state_dir=a.state_dir))
     cmd = _add(group, "backup", "write a verified copy to a new directory",
-               lambda a: workspace.back_up(a.config, a.target, state_dir=a.state_dir))
+               lambda a: workspace.back_up(a.config, a.target, state_dir=a.state_dir, permissions=a.permissions))
     cmd.add_argument("target", type=Path, help="new directory for the copy")
+    _permissions(cmd, ELSEWHERE)
     cmd = _add(group, "restore", "rebuild missing state from a backup",
                lambda a: workspace.recover(a.config, a.source, aside=a.aside, state_dir=a.state_dir))
     cmd.add_argument("source", type=Path, help="directory of a backup")
@@ -652,8 +656,9 @@ def register(commands) -> None:
     cmd.add_argument("--keep-local", action="store_true", help="skip records that were reviewed here since the last import")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who runs this, for the history")
     cmd = _add(commands, "export", "write all history and content to one portable ZIP file",
-               lambda a: importing.export(a.config, a.target, state_dir=a.state_dir))
+               lambda a: importing.export(a.config, a.target, state_dir=a.state_dir, permissions=a.permissions))
     cmd.add_argument("target", type=Path, help="new ZIP file")
+    _permissions(cmd, ELSEWHERE)
     group = commands.add_parser("settings", help="show or change the project file without an editor",
                                 description="The project file says what is checked. It is checked itself before anything is written.").add_subparsers(dest="action", required=True)
     cmd = _alone(group, "show", "show what the project file says, what it cannot allow itself and which earlier versions are kept", lambda a: settings.show(a.config, permissions=a.permissions, earlier=a.earlier))

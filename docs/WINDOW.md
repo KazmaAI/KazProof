@@ -69,7 +69,7 @@ If you want to write nothing, choose **Try an example** on the page **Projects**
 5. **Folder for the results**: give the new folder a name, such as `Library check`. Choose **Next**.
 6. **Summary of your choice**: read which folders KazProof may read and what it writes. Choose **Create and check**.
 
-Your two documents stay where they are. The new folder holds the results, your decisions and the text that was read. Protect it as you protect your documents. A service such as OneDrive copies its folders to the internet. If nothing may leave your computer, choose a place outside of them.
+Your two documents stay where they are. The new folder holds the results, your decisions and the text that was read. Protect it as you protect your documents. KazProof proposes a folder `KazProof` on the drive of your documents, and the next time the place that you chose last. It never proposes a folder that OneDrive, Dropbox, Google Drive or iCloud copies to the internet. If you choose such a folder, the page tells you. It does not know every service, so look yourself if nothing may leave your computer.
 
 After a few seconds the page **First check finished** appears. KazProof read two statements and found one difference.
 
@@ -126,7 +126,7 @@ The first three are always there. The next eight belong to the open project.
 
 ### Work with an agent
 
-**Work with an agent** holds two texts for an agent, a program such as a chat with an AI that can work on this computer. One text asks it to install KazProof on another computer or in another account. The other one asks it to check documents: choose the documents and the **Task**, then **Copy the text for the work** and paste it into an agent that you trust. KazProof starts no agent and sends the text nowhere. The text asks the agent to read, to check and to explain, and to leave every decision to you. [Begin with an agent](AGENT-START.md) says more.
+**Work with an agent** holds two texts for an agent, a program such as a chat with an AI that can work on this computer. One text asks it to install KazProof on another computer or in another account. The other one asks it to check documents: the project that is open is chosen already, or choose others under **Documents**. Choose the **Task**, then **Copy the text for the work** and paste it into an agent that you trust. KazProof starts no agent and sends the text nowhere. The text asks the agent to read, to check and to explain, and to leave every decision to you. [Begin with an agent](AGENT-START.md) says more.
 
 ### Overview
 
@@ -138,7 +138,7 @@ The first three are always there. The next eight belong to the open project.
 
 ### Review
 
-**Review** shows what waits for a decision, one piece after the other. You confirm a finding, choose **Postpone** or choose **Accept for a time**. **Other decisions** and **Not possible now** show the rest, with the reasons. Each decision needs a reason and stays in the history. Under **Show or change the evidence** you see what a statement rests on, name more or remove it. Your documents stay as they are.
+**Review** shows what waits for a decision, one piece after the other. You confirm a finding, choose **Postpone** or choose **Accept for a time**. **Other decisions** and **Not possible now** show the rest, with the reasons. Each decision needs a reason and stays in the history. After the last one, **Check and show corrections** begins the check that takes your decisions into account, and leads to what has to change. Under **Show or change the evidence** you see what a statement rests on, name more or remove it. Your documents stay as they are.
 
 ### Corrections
 
@@ -150,7 +150,7 @@ The first three are always there. The next eight belong to the open project.
 
 ### Care of the project
 
-**Care of the project** is about the data that KazProof stored. Choose **Make a backup** after every day with decisions, best on another disk. The backup holds decisions, history and the text that was read. It does not hold your documents and the project file. **Restore a backup** tries it in a separate folder first. **History** shows who changed what, and when. [Keep an audit running](OPERATIONS.md#2-save-it-and-bring-it-back) says more.
+**Care of the project** is about the data that KazProof stored. Choose **Make a backup** after every day with decisions, best on another disk. The backup holds decisions, history and the text that was read. It does not hold your documents and the project file. **Restore a backup** tries it in a separate folder first. **Make an exchange file** writes the history into one file, for KazProof on another computer or for another program. To be safe, take the backup, because only that one brings this project back. **History** shows who changed what, and when. [Keep an audit running](OPERATIONS.md#2-save-it-and-bring-it-back) says more.
 
 ### Reports
 
@@ -207,6 +207,7 @@ Some steps need a second person. Whoever wrote a correction can neither approve 
 | The page says that it belongs to an earlier start | Close it, and use the window that opened last |
 | No statement was found | Look whether the folders and the languages fit. A document in Arabic that is read as English gives no statements |
 | Documents were not read | Look at **What was not read** on the page **Overview**. The reason stands beside each file |
+| A PDF file was not written | A font with the letters of the report is missing. Choose **Show the needed parts** and follow what stands there |
 | A folder was moved | Choose **Choose the folders** on the page **Projects** and show where it is now |
 | A step is closed to you | You wrote a part of the correction or froze the state. [Another person](#6-two-people-and-one-project) does this step |
 | **Read the documents again** says **The old words are still in the documents** | Look whether you saved the document, and whether it is the one in the folder that you chose |
@@ -249,5 +250,6 @@ The buttons run the commands of the console, so both give the same answers and f
 | **Freeze this state** | `kazproof baseline freeze` |
 | **Make the report** | `kazproof report` |
 | **Make a backup** | `kazproof workspace backup` |
+| **Make the exchange file** | `kazproof export` |
 
 One thing differs. The window knows the permission file of each project, and in the console you name it with `--permissions`. The page **Permissions** shows where it lies. [Your first audit](FIRST-STEPS.md) goes the whole way in the console, and [Every command](COMMANDS.md) lists the rest.

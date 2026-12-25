@@ -13,7 +13,7 @@ from ..project import Project, load_project
 from ..sources.manifest import Manifest
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, extracting, linking, listing, observing, upcoming
-from .auditing import incomplete, never_read, standing
+from .auditing import never_read, reach, standing
 from .capture import completeness, manifest_of, take
 from .following import last_evaluation
 from .listing import CHANGES, CHECKS, NOT_ASKED, SHOWN, STATES, TOLD, File, Open, counts_line
@@ -104,15 +104,16 @@ def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
     state, waits, reports = listing.once("standing", store, standing), listing.waiting(store, project), take(store, project, project.sources, actor="", capture=False)
     corrected = sum(p.kind == "finding" and p.status == "awaiting_verification" for p in waits.points)  # Counted apart from what is still wrong, as `kazproof review search` does.
     severity, relations = waits.grades("finding", r.SEVERITIES), waits.grades("comparison", comparing.WORK)
+    came = reach(state, completeness(reports)) if done else ""
     return {"begun": store.count("snapshot") > 0, "compared": store.ran("compare"), "check": _run(done[-1]) if done else None, "before": _run(done[-2]) if len(done) > 1 else None, "runs": [_run(x) for x in reversed(done[-RUNS:])],
             "interrupted": {**_run(halted), "under_way": store.under_way(halted.operation)} if halted else None, "outdated": upcoming.stale(store, project, last_evaluation(store)) if done else [],
             "since": _since(store, done[-2], done[-1]) if len(done) > 1 else None, "standing": state, "never_read": never_read(store, [s.id for s in project.sources]),
-            "complete": bool(done) and not incomplete(state) and completeness(reports) == "complete",
+            "complete": came in ("complete", "waiting"), "reach": came,
             "waiting": {"total": sum(waits.kinds.values()), "decide": waits.decide, "correct": len(waits.points) - waits.decide - corrected, "kinds": waits.kinds, "findings": sum(severity.values()), "severity": severity, "relations": relations,
                         "corrected": corrected}}, waits
 
 
-NOTHING: Mapping[str, Any] = {"begun": False, "compared": False, "check": None, "before": None, "runs": [], "interrupted": None, "outdated": [], "since": None, "standing": None, "never_read": [], "complete": False,
+NOTHING: Mapping[str, Any] = {"begun": False, "compared": False, "check": None, "before": None, "runs": [], "interrupted": None, "outdated": [], "since": None, "standing": None, "never_read": [], "complete": False, "reach": "",
                               "waiting": {"total": 0, "decide": 0, "correct": 0, "kinds": {}, "findings": 0, "severity": {}, "relations": {}, "corrected": 0}}
 
 
@@ -142,7 +143,7 @@ def status(config: Path, *, compare: bool = False, state_dir: Path | None = None
     else:
         result |= _seen(None, project, clock() if compare else None)
     result["next"] = _next(result)
-    current = result["complete"] and not result["outdated"] and not result["interrupted"] and not (result["now"] and result["now"]["files"])
+    current = result["reach"] == "complete" and not result["outdated"] and not result["interrupted"] and not (result["now"] and result["now"]["files"])
     return Outcome("status", result, _lines(result), "findings" if result["waiting"]["total"] else "ok", completeness="unknown" if result["check"] is None else "complete" if current else "partial",
                    run=result["check"]["run"] if result["check"] else None)
 
@@ -169,6 +170,6 @@ def _lines(result: Mapping[str, Any]) -> list[str]:
     lines += [f"  {x['source']}/{x['path']}  {TOLD[x['state']]}" + (f", {x['why'][0]['detail'] or x['why'][0]['reason']}" if x["why"] else "") for x in result["listed"]]
     if result["unread"] > len(result["listed"]):
         lines.append(f"  {result['unread'] - len(result['listed'])} more, see kazproof documents {' '.join(f'--state {x}' for x in TROUBLE)}")
-    if check and not result["complete"]:
+    if check and result["reach"] != "complete":
         lines.append("Incomplete. Something was not read, could not be compared, or waits for a person")
     return [*lines, f"Next: {STEPS[result['next']]}"]

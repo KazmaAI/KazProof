@@ -20,7 +20,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import sample, starting
 from kazproof.domain.errors import Cancelled, InvalidInput
 from kazproof.interfaces import cli
-from kazproof.interfaces.window import home, server
+from kazproof.interfaces.window import clouds, home, server
 from kazproof.interfaces.window.actions import PROJECT, Context, option, start
 from kazproof.permissions import load_permissions
 from kazproof.project import load_project
@@ -567,6 +567,85 @@ class FolderTests(PageCase):
             self.assertTrue(path.is_absolute())
 
 
+class ResultsTests(PageCase):
+    """The results hold the text of the documents, so their place is never proposed where a service copies it to the internet."""
+
+    def setUp(self):
+        super().setUp()
+        self.cloud = self.base / "Copied"
+        stand = patch.dict(os.environ, {"OneDrive": str(self.cloud)})
+        stand.start()
+        self.addCleanup(stand.stop)
+
+    def proposed(self, *folders: Path) -> Path:
+        return Path(self.ask("folders.results", folders=[str(x) for x in folders])["place"])
+
+    def cloudy(self, path: object) -> str:
+        return self.ask("folders.results", place=str(path))["cloud"]
+
+    def test_the_usual_place_is_no_copied_one(self):
+        """Windows moves the folder for documents into OneDrive when somebody agrees once. That one is not proposed, and nothing in it."""
+        with patch.object(start, "_usual", lambda: {"home": self.mine, "documents": self.cloud / "Documents"}):
+            (self.cloud / "Documents").mkdir(parents=True)
+            self.assertEqual(self.proposed(self.docs), self.mine / "KazProof")
+            self.assertEqual(self.proposed(self.cloud / "Documents"), self.mine / "KazProof")
+        with patch.object(start, "_usual", lambda: {"home": self.cloud}):  # The whole folder of this person is copied. The drive of the documents still has a place.
+            self.assertEqual(self.proposed(self.docs), clouds._root(self.docs) / "KazProof" if clouds._root(self.docs) else Path())
+
+    def test_a_place_on_the_drive_of_the_documents(self):
+        far = self.base / "far"
+        with patch.object(clouds, "_together", lambda one, other: one != self.docs), patch.object(clouds, "_root", lambda path: far):
+            self.assertEqual(self.proposed(self.docs, self.rules), far / "KazProof")
+        with patch.object(clouds, "_together", lambda one, other: False), patch.object(clouds, "_root", lambda path: None):  # A drive that can be taken out, or one that nobody may write on.
+            self.assertEqual(self.proposed(self.docs), self.mine / "KazProof")
+
+    def test_never_among_the_documents(self):
+        with patch.object(clouds, "_root", lambda path: None):
+            self.assertEqual(self.ask("folders.results", folders=[str(self.mine)])["place"], "")
+        with patch.object(clouds, "_root", lambda path: self.base / "far"):
+            self.assertEqual(self.proposed(self.mine), self.base / "far/KazProof")
+
+    def test_the_last_choice_counts(self):
+        chosen = self.base / "Checks"
+        self.made(place=str(chosen))
+        self.assertEqual(self.proposed(self.docs), chosen)
+        self.assertEqual(home.Home(self.home.place).results, str(chosen))  # Also in the next window.
+        self.assertEqual(self.proposed(chosen), self.mine / "KazProof")
+        self.made(place=str(self.cloud))  # Somebody can want it. It is still not proposed.
+        self.assertEqual(self.proposed(self.docs), self.mine / "KazProof")
+        self.made(place=str(chosen), name="Another")
+        shutil.rmtree(chosen)
+        self.assertEqual(self.proposed(self.docs), self.mine / "KazProof")
+
+    def test_which_service_copies_a_folder(self):
+        for path, service in ((self.cloud, "OneDrive"), (self.cloud / "a/b", "OneDrive"), (f"{self.cloud}-not", ""), (self.mine, ""), (self.base / "OneDrive - Company/x", "OneDrive"), (self.base / "Dropbox (Personal)", "Dropbox"), (self.base / "dropbox", "Dropbox"),
+                              (self.base / "My Drive/x", "Google Drive"), (self.base / "Library/CloudStorage/GoogleDrive-kim@example.org/x", "Google Drive"), (self.base / "iCloudDrive", "iCloud"), (self.base / "Mobile Documents/x", "iCloud"), (self.base / "Dropboxes", ""), ("here", ""), ("", "")):
+            with self.subTest(path):
+                self.assertEqual(self.cloudy(path), service)
+        self.write("Kim/.dropbox/info.json", json.dumps({"personal": {"path": str(self.base / "Box of Kim")}, "other": 1}))
+        self.assertEqual((self.cloudy(self.base / "Box of Kim/x"), self.cloudy(self.mine)), ("Dropbox", ""))
+        self.write("Kim/.dropbox/info.json", "[")
+        self.assertEqual(self.cloudy(self.base / "Box of Kim/x"), "")
+
+    def test_a_link_into_a_copied_folder(self):
+        self.cloud.mkdir()
+        if not link(self.cloud, self.base / "Harmless"):
+            self.skipTest("no links here")
+        self.assertEqual(self.cloudy(self.base / "Harmless/new"), "OneDrive")
+
+    def test_what_windows_knows_about_other_services(self):
+        with patch.object(clouds, "_windows", lambda: iter([(str(self.base / "Company cloud"), "Nextcloud"), ("", "x")])):
+            self.assertEqual(clouds.service(self.base / "Company cloud/x", clouds.known(self.mine, {}, "win32")), "Nextcloud")
+        if WINDOWS:
+            for path, name in clouds._windows():  # Their names stay here.
+                self.assertTrue(path and name)
+
+    def test_a_chosen_place_that_is_not_there_yet(self):
+        """The proposed folder is made with the check. Whoever wants another one begins in the nearest folder that is there."""
+        self.assertEqual(self.ask("folders.list", path=str(self.mine / "KazProof/deep"))["problem"], "missing")
+        self.assertEqual(self.ask("folders.list", path=str(self.mine / "KazProof/deep"), near=True)["path"], str(self.mine))
+
+
 class EarlierTests(PageCase):
     def setUp(self):
         super().setUp()
@@ -671,7 +750,9 @@ class BrowserTests(PageCase):
         self.at("/new/languages")
         self.press("next")
         self.at("/new/place")
-        self.assertEqual(self.value(".path input"), str(self.base / "Company"))
+        self.assertEqual(self.value(".path input"), str(self.mine / "KazProof"))
+        self.page.fill(".path input", str(self.base / "OneDrive"))
+        self.says("place.cloud", service="OneDrive")
         self.page.fill(".path input", str(self.mine))
         self.press("next")
         self.at("/new/summary")
@@ -692,6 +773,22 @@ class BrowserTests(PageCase):
         self.fine()
         self.press("done.review")
         self.page.wait(f"location.hash === '#/project/{self.home.projects()[0]['id']}/review'")
+
+    def test_other_documents_bring_another_place_until_somebody_chooses_one(self):
+        """The proposal goes with the drive of the documents. What the person typed stays, also after a way back."""
+        self.open()
+        self.begin()
+
+        def place(proposed: str) -> str:
+            with patch.object(clouds, "proposed", lambda *given: self.base / proposed):
+                self.page.js("location.hash = '/new/languages'")
+                self.at("/new/languages")
+                self.press("next")
+                self.at("/new/place")
+                return Path(self.value(".path input")).name
+        self.assertEqual([place(x) for x in ("one", "two")], ["one", "two"])
+        self.page.fill(".path input", str(self.mine))
+        self.assertEqual(place("three"), self.mine.name)
 
     def test_a_drive_keeps_its_letter_first(self):
         """Between Arabic words `C:` would turn into `:C`."""

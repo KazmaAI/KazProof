@@ -50,7 +50,7 @@ function named(app, file) {
 // What is not in the files. A person must not take a part for the whole.
 function missing(app, about, made, wish) {
   const said = [], told = made.report.result, whole = made.kind === "dashboard" ? about : told;
-  if (!about.complete) said.push(app.t("reports.left.incomplete"));
+  if (!about.complete || about.waiting) said.push(app.t(about.waiting ? "reports.left.waiting" : "reports.left.incomplete"));
   const unread = whole.not_read ?? {}, others = Object.entries(unread).filter(([k]) => k !== "withheld").reduce((n, [, x]) => n + x, 0);
   if (unread.withheld) said.push(app.t("reports.left.withheld"));
   if (others) said.push(app.t("reports.left.unread", { n: app.number(others) }));
@@ -108,7 +108,9 @@ async function make(root, app, about, wish) {
   try { done = await app.start("reports.make", given, { title: app.t("reports.making") }); }
   catch (problem) {
     if (elsewhere(problem)) throw problem;
-    const why = app.parts.el("div", { class: "refused", tabindex: "-1", role: "alert" }, app.parts.el("p", {}, app.parts.state("error", app.t(wish.keep ? "reports.failed.keep" : "reports.failed"))), program(app, problem.message));
+    const nofont = problem.message.startsWith("no font was found"); // Then no other choice helps, and the page with the needed parts says how to get one.
+    const why = app.parts.el("div", { class: "refused", tabindex: "-1", role: "alert" }, app.parts.el("p", {}, app.parts.state("error", app.t(nofont ? "reports.nofont" : wish.keep ? "reports.failed.keep" : "reports.failed"))),
+      nofont ? app.parts.row(app.parts.button(app.t("reports.nofont.go"), () => app.go("/needs/font"))) : null, program(app, problem.message));
     if (wish.keep) root.prepend(why); else root.replaceChildren(why); // A former result would look like the answer.
     why.focus();
     return;
@@ -141,7 +143,7 @@ function narrowed(app, about, wish) {
 }
 
 async function show(root, app) {
-  const { el, field, head, muted, primary, select, state, title } = app.parts;
+  const { button, el, field, head, muted, primary, row, select, state, title } = app.parts;
   root.classList.add("reports");
   const about = await app.ask("reports.about", { project: app.project });
   root.append(title(app.t("reports.title")), muted(app.t("reports.intro")));
@@ -152,7 +154,8 @@ async function show(root, app) {
   }
   const wish = wishes.get(app.project) ?? { kind: "html", language: app.language, readers: [], only: {}, baseline: "", compared: "", audience: "" };
   wishes.set(app.project, wish);
-  root.append(el("section", { class: "card" }, el("p", {}, state(about.complete ? "ok" : "warn", app.t(about.complete ? "reports.complete" : "reports.incomplete", { n: app.number(about.open) }))),
+  root.append(el("section", { class: "card" }, el("p", {}, state(about.complete && !about.waiting ? "ok" : "warn", app.t(about.waiting ? "reports.waiting" : about.complete ? "reports.complete" : "reports.incomplete", { n: app.number(about.open) }))),
+    about.waiting ? row(button(app.t("reports.tocheck"), () => app.check())) : null,
     el("p", { class: "muted" }, app.t("reports.about", { day: day(about.moment), n: app.number(about.outstanding) }))));
   const language = field(app.t("reports.language"), select(["en", "ar", "both"].map((x) => [x, app.t(`reports.in.${x}`)]), wish.language, { on: { change: (e) => { wish.language = e.target.value; } } }), app.t("reports.language.hint"));
   const more = narrowed(app, about, wish), made = el("section", { class: "result", "aria-live": "off" });

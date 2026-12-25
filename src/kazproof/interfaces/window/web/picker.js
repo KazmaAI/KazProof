@@ -1,6 +1,6 @@
 // A dialog to choose a folder or a file of this computer. Any area can open it: `await app.pick({ show: "folders", title, path })` is a path, or null if the person changed their mind.
-// `show` is folders, projects (also project files) or archives (also ZIP files). The server names folders and such files and reads nothing in them.
-import { button, code, el, field, input, primary, row, state, tag } from "./parts.js";
+// `near` begins in the nearest folder that is there, for a path that will only be made. `show` is folders, projects (also project files) or archives (also ZIP files). The server names folders and such files and reads nothing in them.
+import { button, code, el, field, input, primary, row, sentence, state, tag } from "./parts.js";
 
 // What Windows copies as a path stands in quotation marks.
 export const tidy = (text) => { const found = text.trim(); return found.length > 1 && found.startsWith('"') && found.endsWith('"') ? found.slice(1, -1) : found; };
@@ -10,7 +10,17 @@ export const plain = (text) => text.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u
 export const where = (path) => { const node = code(""); node.append(...plain(path).split(/(?<=[\\/])/).flatMap((x) => [el("wbr"), x])); return node; };
 export const why = (app, kind, path = "", other = "") => el("div", { class: "why" }, state("error", app.t(`start.why.${kind}`)), path ? el("p", {}, where(path)) : null, other ? el("p", {}, where(other)) : null);
 
-export function pick(app, { title = "", show = "folders", path = "" } = {}) {
+// Says why a folder is a bad place for results, if a service copies it to the internet. It forbids nothing.
+export function clouded(app) {
+  const node = el("div", { role: "status" });
+  let turn = 0;
+  return { node, look: app.attempt(async (path) => {
+    const mine = ++turn, { cloud } = path ? await app.ask("folders.results", { place: path }) : {};
+    if (mine === turn) node.replaceChildren(cloud ? el("p", {}, state("warn", app.t("start.place.cloud", { service: cloud }))) : "");
+  }) };
+}
+
+export function pick(app, { title = "", show = "folders", path = "", near = false } = {}) {
   return new Promise((done) => {
     const box = el("dialog", { class: "picker", "aria-labelledby": "pick-title" });
     const end = (answer) => { box.close(); box.remove(); done(answer); };
@@ -22,10 +32,10 @@ export function pick(app, { title = "", show = "folders", path = "" } = {}) {
     const entry = (x) => el("li", {}, el("button", { type: "button", tabindex: "-1", on: { click: () => (x.kind === "folder" && !x.project ? go(x.path) : end(x.path)) } },
       el("span", { class: "sign", "aria-hidden": "true" }, x.kind === "folder" ? "▸" : "·"), el("bdi", {}, plain(x.name)), x.project ? tag(app.t("start.pick.project"), "good") : null, x.link ? tag(app.t("start.pick.link")) : null));
 
-    async function go(to) {
+    async function go(to, close = false) {
       const mine = ++turn, before = typed.value;
       let found;
-      try { found = await app.ask("folders.list", { show, ...(to ? { path: to } : {}) }); } catch (problem) { said.replaceChildren(state("error", problem.message)); return false; }
+      try { found = await app.ask("folders.list", { show, ...(to ? { path: to } : {}), ...(close ? { near: true } : {}) }); } catch (problem) { said.replaceChildren(state("error", sentence(problem.message))); return false; }
       if (mine !== turn) return false;
       if (found.chosen) { end(found.chosen); return false; }
       if (!places.childElementCount) places.append(...found.places.map((x) => button(x.kind === "drive" ? el("bdi", { dir: "ltr" }, plain(x.name)) : app.t(`start.pick.${x.kind}`), () => go(x.path))));
@@ -57,6 +67,6 @@ export function pick(app, { title = "", show = "folders", path = "" } = {}) {
     take.disabled = true;
     document.body.append(box);
     box.showModal();
-    go(path);
+    go(path, near && path !== "");
   });
 }

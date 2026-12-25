@@ -439,7 +439,8 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | --- | --- |
 | `check`, `before` | The last check that reached its end, and the one before it. `null` if there is none |
 | `interrupted` | Work that did not reach its end. `under_way` says that another program still does it |
-| `complete` | `true` only if everything was read and no question is open. It never says that the documents are right |
+| `complete` | `true` only if no question is open in what was checked. It never says that the documents are right |
+| `reach` | How far the check came, decided in one place for every command, page and report: `complete`, `waiting` if every question has an answer but there are documents that nobody has read yet, `partial` if something is open, or empty before the first check |
 | `waiting` | What waits for a person, counted by kind of work, severity and relation. `decide` counts what nobody has decided yet, `correct` the findings that somebody confirmed and that wait for their correction, `corrected` those that the last check found no more and that nobody has verified |
 | `since` | Files and points that came, changed or went between the two checks |
 | `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason |
@@ -514,7 +515,7 @@ The flat ledger from the [preview](PREVIEW.md) is accepted too. It does not say 
 
 ## Portable export, schema 1
 
-`kazproof export` writes one ZIP file with every revision in the order it was written, the event log, finished runs, all needed content and `export.json` with sizes and digests. Equal states give identical bytes. `kazproof import` loads it into a fresh workspace of the same project and keeps every ID and revision. The original event log is stored as content, and the new workspace records its own import event. Use `workspace backup` to keep the event chain itself.
+`kazproof export` writes one ZIP file with every revision in the order it was written, the event log, finished runs, all needed content and `export.json` with sizes and digests. Equal states give identical bytes. `kazproof import` loads it into a fresh workspace of the same project and keeps every ID and revision. The original event log is stored as content, and the new workspace records its own import event. Use `workspace backup` to keep the event chain itself. The file is refused in a folder that is read as a source, because its text would become a document. Only the permission file says where a folder outside of the project lies, so name it with `--permissions`. The same holds for `workspace backup`. An export only goes into a project with the same history or with none, and `--dry-run` says so too. In the window, **Make an exchange file** in the care of the project writes it.
 
 ## Statements read from pages
 
@@ -688,7 +689,7 @@ YAML is read as a documented subset: block and flow collections, quoted and plai
 | `related` | Groups of statements that share a text, translation, cause, parent or subject with a direct effect. They were not rechecked |
 | `undocumented` | Public names that are in no document since this run, with `mentioned`, the lines that contain the name without a statement about it |
 | `never_read` | Captured sources of which no statement is known, because nobody used `kazproof extract` or named one in a claims file. If this holds for all of them, nothing was examined, and the command ends with 3 instead of 0 |
-| `standing` | Totals of the current state. `undocumented`, `unread` and `duties` count public names without a statement, incomplete inventories and duties that nobody compared. `unread_pages` counts pages that could not be read. As long as there is one, the command ends with 3 instead of 0. `partial_pages` counts pages with a part that could not be read, such as an embedded video. `audit` is incomplete then, `watch` only tells their number |
+| `standing` | Totals of the current state. `undocumented`, `unread` and `duties` count public names without a statement, incomplete inventories and duties that nobody compared. `unread_pages` counts pages that could not be read. As long as there is one, the command ends with 3 instead of 0. `waiting_pages` counts captured documents that nobody has read yet: no command read their statements, no person reviewed the whole page, and no comparison of whole pages looked at them. No report, no page and no `status` calls the check complete then. The exit code of `audit` does not change, because it speaks of the statements that somebody named. `partial_pages` counts pages with a part that could not be read, such as an embedded video. `audit` is incomplete then, `watch` only tells their number |
 
 `unexplained` is true for an answer that a full recheck changed although the incremental comparison saw no reason. The run is then reported as incomplete, corrects the answer and names the problem under `diagnostics`.
 
@@ -979,7 +980,8 @@ The workspace keeps the content of a correction as one file, `kazproof-fix` sche
 | `project`, `moment` | The project, and the time at which statements were judged |
 | `name` | What the folder of the project is called, only there if the project got its ID from a folder with letters that an ID cannot hold: «عملاء 2026» gives `2026`, and a folder without Latin letters or digits gives `check`. Titles show it in place of `project` |
 | `engine`, `release` | The rules that decided, and the release that wrote the report |
-| `complete` | Whether the audit examined everything that it had to. It speaks of the whole audit, also in a narrowed report |
+| `complete` | Whether the audit examined everything that it had to. It speaks of the whole audit, also in a narrowed report, and it is false exactly when `audit` ends with 3. With `waiting`, no report calls the audit complete |
+| `waiting` | True if every question has an answer, but there are documents that nobody has read yet. `kazproof compare` or **Check now** in the window reads them. The manifest and SARIF have it only then |
 | `baseline`, `since` | The frozen state that is shown, and the one that it is compared with. Null for the newest evaluation and for no comparison. `created_at` is the time when it was frozen. `approval` has `at`, `until`, `by`, `reason`, `revoked_at` and `standing`, which is `current`, `superseded` or `revoked`. It does not say `expired`, so that the same state always gives the same report |
 | `selection`, `left_out` | What the reader asked for, and how many rows of each table are missing because of it |
 | `sources` | Role, approval, scope, revision, capture time and completeness of each source |

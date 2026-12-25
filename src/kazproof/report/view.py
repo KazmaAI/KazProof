@@ -322,10 +322,16 @@ class Report(Structure):
     shared: Shared | None = None  # none if it holds everything
     shown_to: tuple[Text, ...] = ()  # the people or groups whose rights decided what was evaluated, or nobody in particular
     name: str = ""  # what people read in place of `project`, if that ID says nothing to them
+    waiting: bool = False  # whether there are documents that nobody has read yet, although every question has an answer
 
     @property
     def title(self) -> str:
         return self.name or self.project
+
+    @property
+    def whole(self) -> bool:
+        """Whether anybody may call the audit complete. `complete` alone speaks of the questions that were asked."""
+        return self.complete and not self.waiting
 
     def total(self, table: str, by: str) -> Tally:
         return next(t for t in self.totals if (t.table, t.by) == (table, by))

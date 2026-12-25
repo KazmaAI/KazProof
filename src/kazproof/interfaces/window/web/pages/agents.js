@@ -1,10 +1,10 @@
 // The two texts for an agent: one to install KazProof, one to work with it. This page only shows them. It sends them nowhere and starts no agent.
 import { busy, button, card, check, choose, copy, details, el, field, head, input, muted, program, row, select, state, text, title, words } from "../parts.js";
-import { plain, tidy, where } from "../picker.js";
+import { clouded, plain, tidy, where } from "../picker.js";
 
 const TASKS = ["first", "explain", "earlier"], FOLDERS = "folders"; // What stands in the list of projects for documents without one.
 const NEW = "KazProof-check"; // The new folder, the same in every language: in Arabic letters, its path would be shown in another order than it has.
-const draft = { release: "", project: null, task: "first", folders: [], languages: ["en"], place: "", name: "", earlier: "" }; // stays while the person looks at other pages
+const draft = { release: "", open: "", project: null, task: "first", folders: [], languages: ["en"], place: "", proposed: "", name: "", earlier: "" }; // stays while the person looks at other pages
 
 const list = (app, titled, names) => card(el("h3", {}, app.t(titled)), el("ul", {}, names.map((x) => el("li", {}, app.t(x)))));
 const both = (app, area, does, never) => el("div", { class: "cards" }, list(app, "agents.does", does.map((x) => `agents.${area}.does.${x}`)), list(app, "agents.never", never.map((x) => `agents.${area}.never.${x}`)));
@@ -39,9 +39,9 @@ function shown(app, name, area, ask) {
 }
 
 // A path to type or to choose.
-function path(app, label, value, { show, titled, hint, changed }) {
+function path(app, label, value, { show, titled, hint, near = false, changed }) {
   const typed = input(value, { dir: "ltr", spellcheck: "false", autocomplete: "off", on: { change: () => changed(tidy(typed.value)) } });
-  const open = button(app.t("agents.choose"), app.attempt(async () => { const found = await app.pick({ show, title: titled, path: tidy(typed.value) }); if (found !== null) { typed.value = found; changed(found); } }), { "aria-label": `${app.t("agents.choose")} ${label}` });
+  const open = button(app.t("agents.choose"), app.attempt(async () => { const found = await app.pick({ show, title: titled, path: tidy(typed.value), near }); if (found !== null) { typed.value = found; changed(found); } }), { "aria-label": `${app.t("agents.choose")} ${label}` });
   const node = field(label, typed, hint);
   typed.after(open);
   node.classList.add("path");
@@ -55,10 +55,11 @@ function install(app) {
     path(app, app.t("agents.release"), draft.release, { show: "folders", titled: app.t("agents.release.pick"), hint: app.t("agents.release.hint"), changed: (x) => { draft.release = x; told.again(); } }), told.node];
 }
 
-async function work(app, wanted, usual) {
+async function work(app, wanted) {
   const usable = app.projects.filter((x) => !x.problem), ids = [...usable.map((x) => x.id), FOLDERS];
-  draft.project = [wanted, draft.project, app.project, ids[0]].find((x) => ids.includes(x));
-  draft.place ||= usual;
+  const other = draft.open !== app.project; // Another project was opened since the last time, so that one is meant. A choice on this page holds until then.
+  draft.open = app.project;
+  draft.project = [wanted, other ? app.project : draft.project, draft.project, app.project, ids[0]].find((x) => ids.includes(x));
   draft.name ||= NEW;
   const about = el("div"), told = shown(app, "agents.work", "work", asked), begun = {};
   // Whether there is a check that could be explained.
@@ -73,8 +74,17 @@ async function work(app, wanted, usual) {
     if (draft.task === "earlier" && !draft.earlier) return app.t("agents.missing.earlier");
     return { task: draft.task, documents: part(false), deciding: part(true), languages: draft.languages, place: draft.place, name: draft.name, ...more };
   }
-  const changed = async () => { told.wait(); await learn(draft.project); draw(); await told.again(); };
+  // Other documents can lie on another drive. What the person chose stays.
+  async function propose() {
+    if (draft.project !== FOLDERS) return;
+    const { place } = await app.ask("folders.results", { folders: draft.folders.map((x) => x.path) });
+    if (!draft.place || draft.place === draft.proposed) draft.place = place;
+    draft.proposed = place;
+  }
+  const changed = async () => { told.wait(); await learn(draft.project); await propose(); draw(); await told.again(); };
   function folders() {
+    const copied = clouded(app);
+    copied.look(draft.place);
     const add = async () => { const found = await app.pick({ show: "folders", title: app.t("agents.folders.pick"), path: draft.folders.at(-1)?.path ?? "" }); if (found === null) return; if (!draft.folders.some((x) => x.path === found)) draft.folders.push({ path: found, decides: false }); await changed(); about.querySelector("[data-add]")?.focus(); };
     const decides = (x) => { const box = check(app.t("agents.folders.decides"), x.decides, (on) => { x.decides = on; told.again(); }); box.querySelector("input").setAttribute("aria-label", `${app.t("agents.folders.decides")}: ${plain(x.path)}`); return box; };
     const one = (x) => el("li", {}, row(where(x.path), decides(x), button(app.t("agents.remove"), async () => { draft.folders = draft.folders.filter((y) => y !== x); await changed(); about.querySelector("[data-add]")?.focus(); }, { class: "link", "aria-label": `${app.t("agents.remove")}: ${plain(x.path)}` })));
@@ -83,7 +93,7 @@ async function work(app, wanted, usual) {
     return [el("h3", {}, app.t("agents.folders")), draft.folders.length ? el("ul", { class: "rows" }, draft.folders.map(one)) : muted(app.t("agents.folders.none")), row(button(app.t("agents.folders.add"), app.attempt(add), { data: { add: "" } })),
       el("fieldset", { class: "choose" }, el("legend", {}, app.t("agents.languages")), ["en", "ar"].map(speaks)),
       field(app.t("agents.place.name"), input(draft.name, { dir: "auto", maxlength: 120, on: { change: (e) => { draft.name = e.target.value.trim(); told.again(); } } }), app.t("agents.place.about")),
-      path(app, app.t("agents.place"), draft.place, { show: "folders", titled: app.t("agents.place"), changed: (x) => { draft.place = x; told.again(); } })];
+      path(app, app.t("agents.place"), draft.place, { show: "folders", near: true, titled: app.t("agents.place"), changed: (x) => { draft.place = x; copied.look(x); told.again(); } }), copied.node];
   }
   function draw() {
     const tasks = TASKS.filter((x) => x !== "explain" || begun[draft.project]);
@@ -93,6 +103,7 @@ async function work(app, wanted, usual) {
   }
   const about_ = select([...usable.map((x) => [x.id, plain(x.folder)]), [FOLDERS, app.t("agents.project.none")]], draft.project, { on: { change: (e) => { draft.project = e.target.value; changed(); } } });
   await learn(draft.project);
+  await propose();
   draw();
   await told.again();
   return el("section", {}, head(app.t("agents.work")), text(app.t("agents.work.about")), field(app.t("agents.project"), about_), about, told.node, both(app, "work", ["read", "check", "tell"], ["decide", "change", "promise"]), muted(app.t("agents.border")));
@@ -101,7 +112,6 @@ async function work(app, wanted, usual) {
 export const pages = [
   { path: "/agents", title: "agents.title", icon: "agent", async show(root, app, rest) {
     root.classList.add("agents");
-    const { places } = await app.ask("folders.list"), usual = (places.find((x) => x.kind === "documents") ?? places[0]).path;
-    root.append(title(app.t("agents.title")), text(app.t("agents.lead")), muted(app.t("agents.trust")), await work(app, rest, usual), details(app.t("agents.install"), () => install(app)));
+    root.append(title(app.t("agents.title")), text(app.t("agents.lead")), muted(app.t("agents.trust")), await work(app, rest), details(app.t("agents.install"), () => install(app)));
   } },
 ];

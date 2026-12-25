@@ -253,7 +253,7 @@ class PageTests(unittest.TestCase):
 
     def test_what_does_not_fit_is_counted(self):
         text = written([task(n) for n in range(board.MOST + 7)], [board.Day(f"2027-01-{n:02}", 1, 0, n) for n in range(1, 32)] + [board.Day("2027-02-01", 0, 1, 30)])
-        self.assertIn("7 more pieces of work: kazproof inbox", plain(text))
+        self.assertIn("7 more pieces of work: kazproof inbox (in the window: the page “Review”)", plain(text))
         self.assertEqual(len(re.findall(r'<tr[^>]*data-id="cause:', text)), board.MOST)
         self.assertIn("2 earlier days are not listed.", plain(text))
         self.assertTrue(tile(text, "inbox").startswith(f"Waiting for somebody {board.MOST + 7} "))
