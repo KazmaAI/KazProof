@@ -18,7 +18,7 @@ from .quantities import PRICE, Fact, facts, label, rhythms
 from .regions import PROSE, Block, Document
 from .text import squash
 
-VERSION = f"6.{DOCUMENTS}.{commands.VERSION}"
+VERSION = f"7.{DOCUMENTS}.{commands.VERSION}"
 LONGEST = 4000  # characters of one sentence, longer ones are kept whole and stay unclassified
 _SPACE, _STEP = re.compile(r"\s*"), re.compile(r"\s*\d{1,3}")
 _END = re.compile(r"(?<![.!?؟。！？])[.!?؟。！？]+[\"'\u201d\u2019\u00bb)\]]*(?=\s|$)")

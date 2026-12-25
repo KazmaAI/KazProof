@@ -28,7 +28,7 @@ from .matching import measure
 from .published import SEVERE, Compared, Point, Unit, duty, gravity, lost_points, quote, tidy, written
 from .values import show
 
-VERSION = "4"
+VERSION = "5"
 KINDS = ("page", "draft", "missing", "section", "untranslated", "added", "value", "meaning", "scope", "term", "label", "code", "placeholder", "plural", "agreement", "order", "notice",
          "direction", "language", "title", "description", "image", "link", "stale", "twice")  # differences that a project can declare as intended
 MERGED = ((1, 1), (1, 2), (2, 1), (2, 2))  # how many sentences can stand for how many

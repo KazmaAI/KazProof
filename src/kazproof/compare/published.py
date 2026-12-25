@@ -19,7 +19,7 @@ from ..extract.quantities import facts
 from ..extract.regions import PROSE, Document
 from ..extract.text import squash
 
-VERSION = "3"
+VERSION = "4"
 SCREENS, PRINT, SETTING = "screens", "paper", "setting"  # conditions that the page itself has, beside the captured views
 SEVERE = ("warning", "danger", "caution", "important", "alert", "critical", "error", "attention")
 _QUOTES = str.maketrans({"\u201c": '"', "\u201d": '"', "\u201e": '"', "\u00ab": '"', "\u00bb": '"', "\u2018": "'", "\u2019": "'", "\u02bc": "'", "\u2013": "-", "\u2014": "-",

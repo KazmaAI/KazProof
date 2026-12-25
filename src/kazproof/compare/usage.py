@@ -16,7 +16,7 @@ from ..extract.text import blanked, squash
 from .matching import Passage, concepts
 from .values import Judgment, key_unit, show
 
-VERSION = "6"
+VERSION = "7"
 _OPTION = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*")
 _VARIABLE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 _SETTING = re.compile(r"[a-z][\w-]*(?:\.[\w-]+)+")

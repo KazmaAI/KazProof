@@ -277,6 +277,27 @@ class QuantityTests(unittest.TestCase):
                 with self.subTest(text):
                     self.assertEqual(" ".join(f"{f.value}{'?' if f.ambiguous else ''}" for f in facts(text, tag) if f.kind == "clock"), times)
 
+    def test_a_number_before_the_hour(self):
+        """`في القاعة 1 الساعة 09:30` was read as one hour, and two halls then contradicted each other by an hour."""
+        said = lambda text: ([(x.kind, sorted(x.names)) for x in numbered(text, "ar")], [(str(f.value), f.unit or f.kind) for f in facts(text, "ar")])  # noqa: E731
+        for text, name, values in (("يفتح المتجر في القاعة 1 الساعة 09:30.", ("hall", ["1"]), [("09:30", "clock")]), ("في الغرفة 3 الساعة 9 صباحًا", ("room", ["3"]), [("09:00", "clock")]), ("القاعة ١ الساعة ٠٩:٣٠", ("hall", ["1"]), [("09:30", "clock")]),
+                                   ("القاعة 1 والساعة 9 صباحًا", ("hall", ["1"]), [("09:00", "clock")]), ("في القاعة 1 الساعة التاسعة والنصف", ("hall", ["1"]), [("09:30", "clock")]), ("في القاعة 1 الساعة الواحدة ظهرًا", ("hall", ["1"]), [("13:00", "clock")]),
+                                   ("في القاعة 1 الساعة الحادية عشرة صباحًا", ("hall", ["1"]), [("11:00", "clock")])):
+            with self.subTest(text):
+                names, found = said(text)
+                self.assertEqual((names, [x for x in found if x[1] != "number"]), ([name], values))
+        for text, values in (("الطابق 2 الدقيقة 15", {"number"}), ("الطابق 2 الدقيقة الخامسة", {"number"}), ("الفصل 2 الأسبوع 3", {"number"}), ("يبدأ العرض بحضور 20 الساعة 8 مساءً", {"number", "clock"}), ("عام 2026 الساعة 9 صباحًا", {"period", "clock"}), ("القاعة ثلاثة الساعة 9 صباحًا", {"clock"})):
+            with self.subTest(text):
+                self.assertLessEqual({unit for _, unit in said(text)[1]}, values)
+
+    def test_an_amount_of_hours_stays_one(self):
+        """The other direction: these are spans of time, also with an article, a time or a number near them."""
+        for text, values in (("بعد 1 ساعة", ["1 hour"]), ("يستغرق 3 ساعات.", ["3 hour"]), ("خلال ٢٤ ساعة", ["24 hour"]), ("خلال 48 ساعة", ["48 hour"]), ("خلال الـ 24 ساعة القادمة", ["24 hour"]), ("خلال الـ24 ساعة القادمة", ["24 hour"]), ("خلال ال24 ساعة القادمة", ["24 hour"]), ("للـ48 ساعة التالية", ["48 hour"]),
+                             ("خلال 24 الساعة القادمة", ["24 hour"]), ("خلال 24 الساعة الأولى", ["24 hour"]), ("خلال 24 الساعة", ["24 hour"]), ("بعد 3 ساعات 20 دقيقة", ["3 hour", "20 minute"]), ("الفيلم 90 دقيقة الساعة 9 مساءً", ["90 minute", "21:00 None"]), ("القاعة 1 تُغلق بعد 3 ساعات", ["3 hour"])):
+            with self.subTest(text):
+                self.assertEqual([f"{f.value} {f.unit}" for f in facts(text, "ar") if f.unit or f.kind != "number"], values)
+        self.assertEqual([(f.value, f.unit) for f in facts("النموذج إل24 جديد", "ar")], [])  # A letter before a number still makes a code of it.
+
     def test_before_and_after(self):
         for tag, table in {
                 "en": {"before 2 pm": ("before", ""), "until 1 July 2027": ("until", ""), "from 1 July 2027": ("from", ""), "after 14 days": ("after", ""), "14 days before the end": ("", "before"), "14 days from the order": ("", "after"), "not before 1 July 2027": ("after", ""),

@@ -39,7 +39,7 @@ NUMBER = r"\d(?:[\d]|[.,\u066b\u066c\u00a0\u202f'](?=\d))*"
 _TOKEN = re.compile(rf"""(?P<iso>(?<![\w.])\d{{4}}-\d{{2}}-\d{{2}}(?![\w-]))
     |(?P<slash>(?<![\w./])\d{{1,2}}[/.]\d{{1,2}}[/.]\d{{4}}(?![\w/]))
     |(?P<version>(?<![\w.])[vV]\d+(?:\.\d+)*(?![\w])|(?<![\w.])\d+\.\d+\.\d+(?:\.\d+)*(?![\w]))
-    |(?P<number>(?:(?<![\w.])|(?<=\b[وبلف]))(?P<sign>[-\u2212+](?=[\d$€£]))?(?:(?P<symbol>[$€£¥₹﷼])\s?)?(?P<digits>{NUMBER}))
+    |(?P<number>(?:(?<![\w.])|(?<=\b[وبلف])|(?<=ل\u0640)|(?<=\bال))(?P<sign>[-\u2212+](?=[\d$€£]))?(?:(?P<symbol>[$€£¥₹﷼])\s?)?(?P<digits>{NUMBER}))
     |(?P<word>{WORD}(?:-{WORD})?)""", re.X)
 _AFTER = re.compile(r"[\s\u00a0-]*(?:(?P<mark>[%٪]|[$€£¥₹﷼]|[رد]\.[سإكبأقع](?!\w))|(?P<word>" + WORD + "))")
 _RANGE = re.compile(rf"\s*(?:[-\u2013\u2014]|to|إلى|الى)\s*(?P<symbol>[$€£¥₹﷼])?(?P<digits>{NUMBER})")
@@ -852,9 +852,26 @@ def _suffix(text: str, at: int, value: Decimal, unit: str | None, pack: Language
         if word.upper() in _CODES and word.isupper():
             name = word
         if name and (len(word) > 1 or attached and word not in ("D", "G") or word in ("s", "h", "d", "g", "l", "L")):  # `3D` is no duration, and `5G` no weight.
+            if UNITS.get(str(name), ("",))[0] in _TIMES and _when(text, after.end(), word, pack):
+                break
             return value, str(name), after.end()
         break
     return value, unit, at
+
+
+def _when(text: str, at: int, word: str, pack: Language) -> bool:
+    """`في القاعة 1 الساعة 09:30` and `الطابق 2 الدقيقة الخامسة`: a definite unit with its own number behind it says when, and the number before it belongs to something else. `24 الساعة الأولى`, the first 24 hours, has none."""
+    if not pack.article or not re.match(rf"و?{pack.article}", key(word)):
+        return False
+    if re.compile(r"[\s\u00a0]+\d").match(text, at):
+        return True
+    after = _FOLLOWED.match(text, at)
+    if not after:
+        return False
+    said = key(after[1])
+    bare = said.removeprefix(pack.article)
+    order = pack.ordinals.get(said) or pack.ordinals.get(bare) or 0
+    return said in pack.numbers or bare in pack.numbers or int(order) > 1 or bool(order and re.compile(pack.beyond_ten).match(folded(text[after.end():after.end() + 20])[0]))
 
 
 def _word(text: str, found: re.Match[str], pack: Language) -> Iterator[Fact]:
