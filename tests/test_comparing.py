@@ -7,6 +7,7 @@ import random
 import shutil
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
@@ -105,6 +106,10 @@ class ProposalTests(ComparingCase):
         self.assertIn("another document that decides says something else: 1", told)
         with Store.open(load_project(self.config).state, readonly=True) as store:
             self.assertEqual({c.id for c in store.heads("comparison") if c.status == "accepted"}, set(listed))
+            rows = list(store.heads("comparison"))
+            for order in (rows, rows[::-1]):  # One difference counts more than any agreement, whichever is stored first.
+                with patch.object(store, "heads", lambda kind, order=order, **_: iter(order)):
+                    self.assertEqual({store.get(store.get(k).claim).text: v.relation for k, v in comparing.beside(store).items()}[HELP[0]], "conflict")
         self.assertEqual(len(listed), 2)
 
     def test_a_contradiction_comes_before_what_is_only_unclear(self):

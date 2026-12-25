@@ -343,6 +343,9 @@ class SettledTests(ProjectCase):
         self.found()
         told = self.cli("report", self.config, "--as", "guest", "--format", "json", "--output", self.base / "out", code=None)
         self.assertNotIn("rules/", told + "".join(p.read_text(encoding="utf-8") for p in (self.base / "out").iterdir()))
+        self.cli("report", self.config, "--format", "json", "--output", self.base / "whole", code=None)
+        found, = (f for f in json.loads((self.base / "whole/report.json").read_text(encoding="utf-8"))["findings"] if f["type"] == "translation/value")
+        self.assertIn("rules", found["rests_on"], "what hides a part of a report from an audience goes by this")
 
     def test_a_missing_page_is_no_question_of_right_and_wrong(self):
         self.say(30, 14, 30)

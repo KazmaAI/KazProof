@@ -364,6 +364,28 @@ class PageTests(ReviewCase):
         standing = self.ask("results.status", project=self.project)["result"]["standing"]
         self.assertEqual((standing["agreeing"], standing["verdicts"]["supported"]), (0, 2))
 
+    def test_which_of_two_languages_is_right(self):
+        """Only if a document that decides speaks of what differs. A page that is missing is no such question."""
+        self.write("help/en/return.md", "# Return\n\nA book is returned within 14 days.\n\nA lost card costs 5 EUR.\n")
+        self.write("help/ar/return.md", "# الإرجاع\n\nيُعاد الكتاب خلال 21 يومًا.\n\nتكلف البطاقة المفقودة 9 يورو.\n")
+        self.config.write_text(self.config.read_text(encoding="utf-8") + '\n[[translations]]\nid = "help"\nsource = "help"\npages = [{from = "en/{page}.md", to = "ar/{page}.md"}]\n', encoding="utf-8")
+        self.job("results.check", project=self.project)
+        found = {}
+        for item in self.ask("review.list", project=self.project, kind=["finding"], limit=50)["result"]["items"]:
+            if item["question"] == "translation" and ("return.md" in item["path"] or "records.md" in item["path"]):
+                found["missing" if "records" in item["path"] else "settled" if "14 days" in item["text"] else "unknown"] = item["id"]
+        self.assertEqual(set(found), {"missing", "settled", "unknown"})
+        for language in ("en", "ar"):
+            shown = {}
+            for name, ident in found.items():
+                self.open(f"/finding/{ident}", language)
+                shown[name] = self.page.text("#page")
+            for name, texts in (("settled", ("right.one", "right.correct", "right.fits", "right.differs")), ("unknown", ("right.unknown",)), ("missing", ())):
+                for text in ("right.one", "right.correct", "right.fits", "right.differs", "right.unknown", "right.neither", "right.look"):
+                    self.assertEqual(say(text, language) in shown[name], text in texts, (name, text, language))
+            self.assertIn("help/en/return.md", shown["settled"].partition(say("right.correct", language))[2])
+        self.assertEqual(self.page.errors, [])
+
     def test_the_list_with_its_filters(self):
         self.open()
         self.assertEqual(len(self.texts()), self.search()["found"])
