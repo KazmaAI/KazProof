@@ -72,6 +72,19 @@ class SentenceTests(unittest.TestCase):
                            ("“Titles have at most 80 characters” differs in value: at most 90 characters instead of at most 80 characters", "تختلف هذه العبارة عن «Titles have at most 80 characters» في القيمة: 90 حرفًا كحد أقصى بدل 80 حرفًا كحد أقصى")):
             self.assertEqual(bare(sentence(text, True)), said)
 
+    def test_a_short_reason_of_a_person_is_no_refusal(self):
+        """`Missing signature` in a reason says nothing about a setting of that name. As a refusal it does."""
+        for text in ("missing signature", "missing reason", "unknown key", "unknown field work", "it became better", "It is stated", "There is no program for this", "There is no command here", "The model said no. It said: ask later", "permissions: ask Omar", "permissions: only for staff"):
+            self.assertIsNone(sentence(text, True), text)
+        self.assertEqual(bare(sentence("missing schema")), "ينقص الإعداد schema")
+        for text in ("missing internal[0].reason", "permissions: missing folder[0].path", "there is no command records export"):
+            self.assertIsNotNone(sentence(text, True), text)
+
+    def test_what_a_verification_found_begins_with_its_first_count(self):
+        found = "تبيّن عند التحقق ما يلي. المواضع الصحيحة الآن: 1. المواضع الباقية على حالها السابقة: 2."
+        self.assertEqual(bare(sentence("1 place is right now. 2 places still have the former state.", True)), found)
+        self.assertEqual(bare(sentence("Read both. 1 place is right now. 2 places still have the former state.", True)), f"Read both. {found}")
+
     def test_a_remedy_can_quote_the_statement_that_decides(self):
         self.assertEqual(bare(sentence("State “Refunds take 8 days.” in every place, or show why the statement is right.")), "اذكر «Refunds take 8 days.» في كل المواضع، أو بيّن لماذا العبارة هنا صحيحة.")
 
@@ -92,6 +105,8 @@ CONSOLE = {
 }
 TOLD = ("problem", "Note", "Malformed", "Gap", "_Gap", "Entry", "Unwritable", "Problem", "_tell", "Region", "Statement", "replace", "Point", "Judgment", "Part", "Ruling", "Resolution", "Found", "Edge", "Scan", "_fail", "_failed")
 STORED = ("reason", "reasons", "note", "notes", "detail", "why", "told", "limitations", "impact", "remark")
+COLLECTED = ("faults", "problems", "open", "notes", "gaps", "limitations", "reasons")  # lists that a rule fills, one sentence after the other
+RETURNING = {"app/authoring.py": None, "app/recognizing.py": None, "extract/pdf_objects.py": None, "app/comparing.py": "_silent"}  # Somebody else raises or stores what these give back, or what the one function gives back.
 EXPLAINING = [f"compare/{x}.py" for x in "catalogs figures published translated usage values".split()] + [f"evidence/{x}.py" for x in "assess authority interface points resolve site translation".split()] + [f"observe/{x}.py" for x in ("affected", "graph")] + ["app/proving.py", "assist/checks.py", "assist/prose.py", "domain/scope.py", "extract/commands.py"]
 # Not for people in the window, by the reason.
 ELSEWHERE = {x: why for why, found in {
@@ -99,7 +114,7 @@ ELSEWHERE = {x: why for why, found in {
                               "unknown task, there are {}", "a prompt is written in {}", "the example brings its own documents and languages, name nothing else for it"),
     "tells a programmer of a mistake in the program": ("two actions are called {}", "looking never starts {} {}", "this is no second start of KazProof", "unsupported annotation {}", "unsupported union {}", "{} is no field", "every question needs its words", "unsupported schema keyword {}", "the workspace was opened read-only"),
     "is caught where it is raised": ("another form", "too slow"),
-    "is no sentence": ("remaining work", "commit {}", "page {}", "a layout", "the file", "the request", "described for {}"),
+    "is no sentence": ("{} explain {} ID", "{}linked  {} more", "<p class=\"count\">{}: </p>", "exit code {}", "remaining work", "commit {}", "page {}", "a layout", "the file", "the request", "described for {}"),
     "belongs to a check of a change in a repository, for a job that nobody watches": ("base and head change the same lines, so there is no result to check until somebody merges them: {}", "base and head could not be merged for the check, which needs git 2.38 and the whole history. {}", "nothing is staged in this repository yet", "what is staged cannot be read, for example because of an unfinished merge. {}",
                               "the history between base and head is not complete here, fetch all of it first", "the path of the repository has signs that git cannot borrow objects through", "the path of the repository is not UTF-8"),
     "belongs to questions for a model, which only the console sends": ("no model is asked without a permission. Name a permission file with --permissions, it lies outside of the project", "stopped after {}, the answers so far are kept", "the environment variable {} holds no usable key", "the environment variable {}, which the permission file names for the key, is not set"),
@@ -116,6 +131,7 @@ ELSEWHERE = {x: why for why, found in {
 # Pieces that are only known together with what stands beside them, each with a whole sentence.
 WHOLE = {
     "{} It said {}.": "The answer cites E7, which it was not shown. It said contradicted.", "{} of {}, and max_age_days is {}": "the last capture is of 2027-01-01, and max_age_days is 30", "{} {}. Approve a state again, or name one with --with, such as {}": "baseline:a1 ended on 2027-01-01T00:00:00Z. Approve a state again, or name one with --with, such as baseline:a2",
+    "ended on {}": "baseline:a1 ended on 2027-01-01T00:00:00Z. Approve a state again, or name one with --with, such as baseline:a2", "was taken back by {}: {}": "baseline:a1 was taken back by Omar: it was wrong. Approve a state again, or name one with --with, such as baseline:a0", "{} and {} more changes": "The passage “A” differs: “b” became “c” and 2 more changes",
     "nothing was evaluated {}, run kazproof audit first": "nothing was evaluated yet, run kazproof audit first", "The verifier read {}, because no rule could judge {}": "The verifier read 2 places, because no rule could judge them", "an earlier audit": "an earlier audit found the mistake at 2 places, and no rule repeated that",
     "{} invalid relative directory, expected a folder below the project file such as docs/help{}": "sources[0].root invalid relative directory, expected a folder below the project file such as docs/help", "the permission file allows no execution{}": "the permission file allows no execution in local", "the permission file allows no model{}": "the permission file allows no model helper",
     "the permission file allows several models{}, name one of {}": "the permission file allows several models for judge, name one of a, b",
@@ -189,12 +205,18 @@ def written(path: str, code: str | None = None) -> set[str]:
             given = node.value.values
         elif isinstance(node, ast.Return) and isinstance(node.value, (ast.Tuple, ast.IfExp)) and path == "extract/statements.py":
             given = [z for x in ast.walk(node.value) if isinstance(x, ast.Tuple) for z in x.elts[1:]]
+        elif isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in (*STORED, "fault"):
+            given = [node.value]
+        elif isinstance(node, ast.FunctionDef) and path in RETURNING and RETURNING[path] in (None, node.name):
+            given = [x.value for x in ast.walk(node) if isinstance(x, ast.Return) and x.value is not None]
         elif isinstance(node, ast.Dict):
             given = [v for k, v in zip(node.keys, node.values, strict=True) if isinstance(k, ast.Constant) and k.value in STORED]
         elif isinstance(node, ast.Call):
             name = getattr(node.func, "id", getattr(node.func, "attr", ""))
             if name in TOLD and (name != "replace" or path == "extract/statements.py"):
                 given = [*node.args, *(k.value for k in node.keywords)]
+            elif name == "append" and getattr(node.func.value, "attr", getattr(node.func.value, "id", "")) in COLLECTED:
+                given = node.args
             else:
                 given = [k.value for k in node.keywords if k.arg in STORED]
         found.update(x for y in given for x in shapes(y))
@@ -230,6 +252,8 @@ class FixedTests(unittest.TestCase):
     def test_a_sentence_without_words_is_found(self):
         self.assertEqual(written("app/fixing.py", 'raise Conflict(f"{a} is blue")\nraise Conflict("nobody knows this" if a else f"{b} was lost")\nraise Conflict("--limit is wrong")'), {"{} is blue", "nobody knows this", "{} was lost", "--limit is wrong"})
         self.assertEqual(written("app/fixing.py", 'LOST = "all of it was lost"\nraise Conflict(LOST)'), {"all of it was lost"})
+        self.assertEqual(written("app/fixing.py", 'out.faults.append("a leaf was lost")\nlines.append("not a sentence for a person")\nreason = "all of it was sold"'), {"a leaf was lost", "all of it was sold"})
+        self.assertEqual(written("app/authoring.py", 'def _find():\n    return place, "missing", "the leaf was not found"'), {"the leaf was not found"})
         self.assertGreater(len(written("project.py")), 100)
         self.assertIn("{} counts in {}s", written("compare/usage.py"))
         self.assertNotIn("{} is blue", KNOWN)

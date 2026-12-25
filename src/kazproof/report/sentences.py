@@ -108,13 +108,13 @@ REFUSALS = {
     "removing a link needs a reason": "لم يُكتب سبب إزالة الدليل. اكتبه ثم حاول مرة أخرى.",
     "a withdrawal needs a reason": "لم يُكتب سبب السحب. اكتبه ثم حاول مرة أخرى.",
     "a removal needs a reason": "لم يُكتب سبب الإزالة. اكتبه ثم حاول مرة أخرى.",
-    "{id} has evidence and decisions, it cannot become {x}": "لهذه العبارة أدلة وقرارات، فلا يمكن تصنيفها هكذا.",
+    "{id} has evidence and decisions, it cannot become {word}": "لهذه العبارة أدلة وقرارات، فلا يمكن تصنيفها هكذا: {1}.",
     "{id} compares two whole pages and has no other evidence. Describe a deliberate difference with [[sites.omissions]] or [[translations.exceptions]] in the project file":
         "تُقارن هنا صفحتان كاملتان، ولا يمكن ربط دليل آخر. إن كان الاختلاف مقصودًا، فاذكره في إعدادات المشروع.",
     "unknown source {x}, configured sources are {x}": "لا يوجد مصدر باسم «{0}». مصادر المشروع: {1}",
     "nothing was captured from {x}, run kazproof snapshot first": "لم يُقرأ شيء من المصدر «{0}». ابدأ الفحص أولًا.",
     "{id} is corrected and waits for its verification. Use kazproof fix verify, or kazproof review withdraw if it was never wrong": "صُحّحت {0} وتنتظر التحقق. تحقق من التصحيح، أو اسحب الملاحظة إن لم تكن خطأً أصلًا.",
-    "{x} edited a correction of {id}, somebody else has to {x}": "شارك «{0}» في كتابة تصحيح لـ {1}. يجب أن يقرر ذلك شخص آخر.",
+    "{x} edited a correction of {id}, somebody else has to {x}": "شارك «{0}» في كتابة تصحيح يخص {1}. يجب أن يقرر ذلك شخص آخر.",
     "{id} has no such link": "لا يوجد هذا الدليل عند {0}.",
     "name a finding or a cause, {id} is a {kind}": "تلزم هنا ملاحظة أو سبب مشترك. والمذكور هو {1}.",
     "{day} is over": "انتهى الموعد {0}. اختر يومًا قادمًا.",
@@ -278,7 +278,7 @@ REFUSALS = {
 # Reasons that the program writes into the history and beside findings -------------------------------------------------
 REASONS = {
     "Evaluated at {day}": "قُيّمت المستندات على أساس {0}", "Compared at {day}": "قورنت المستندات على أساس {0}", "Configured sources": "مصادر المشروع",
-    "Read {n} pages of {name}": "قُرئت صفحات من المصدر «{1}»، وعددها: {0}", "Editions of {name}": "نسخ المصدر «{0}»", "Captured {name}": "قُرئ المصدر «{0}»", "{name} could not be read": "تعذّرت قراءة المصدر «{0}»",
+    "Read {n} pages of {name}": "قُرئت صفحات من المصدر «{1}»، وعددها: {0}", "Editions of {name}": "نسخ المصدر «{0}»", "Captured {name}": "قُرئ المصدر «{0}»", "Captured {name} with the permissions {at}": "قُرئ المصدر «{0}» حسب ملف الأذونات {1}", "{name} could not be read": "تعذّرت قراءة المصدر «{0}»",
     "Exceptions that ended before {day}": "استثناءات انتهت قبل {0}", "Statements that nobody makes any more": "عبارات لم تعد في أي مستند", "Statements about {x}": "عبارات عن {0}", "Pages of {name}": "صفحات {0}", "Pages that are no longer compared": "صفحات لم تعد تُقارن",
     "The next edition says the same": "تقول النسخة التالية الشيء نفسه", "Followed the corrected words": "تُتبّعت الكلمات المصحَّحة", "These pages have to follow the corrected words": "يجب أن تتبع هذه الصفحات الكلمات المصحَّحة",
     "Tried a correction": "جُرّب تصحيح", "Put a former state back": "أُعيدت بيانات سابقة", "Compared public names with the documents": "قورنت الأسماء العامة بالمستندات", "Froze the audit state": "جُمّدت الحالة",

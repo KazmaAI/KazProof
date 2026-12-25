@@ -210,7 +210,7 @@ RESULTS = {r"places? (?:is|are) right now": "المواضع الصحيحة ال�
            r"findings? about (?:a )?published pages? belongs? to another cause and still has to be settled": "ملاحظات عن صفحات منشورة تنتظر الحسم في سبب مشترك آخر", r"other findings? ha(?:s|ve) the same cause": "ملاحظات أخرى لها السبب المشترك نفسه",
            r"other documents? contradicts? the new words": "مستندات أخرى تخالف الكلمات الجديدة", r"new mistakes? stands? on the corrected pages": "أخطاء جديدة في الصفحات المصحَّحة"}
 _RESULT = rf"\d+ (?:{'|'.join(RESULTS)})"
-_FOUND = re.compile(rf"(?:(.+?)\. )?({_RESULT}(?:\. {_RESULT})*)\.", re.S)
+_FOUND = re.compile(rf"(?:(.+?)\. )??({_RESULT}(?:\. {_RESULT})*)\.", re.S)
 
 
 def _result(text: str) -> str:
@@ -358,7 +358,7 @@ class _Pattern:
     blanks: tuple[str, ...]
     said: str
     lossy: bool  # leaves out something that only this sentence says
-    vague: tuple[int, ...]  # blanks that take only a name in a stored reason, because the sentence has few words of its own
+    vague: tuple[int, ...]  # blanks that take only a name, or a sentence of the program, in a stored reason, because the sentence has few words of its own
     bare: tuple[int, ...]  # blanks that end with their sentence, because they do not stand in quotation marks
     program: bool  # about a command or an option, which reads like a sentence of a person if nothing stands before it
     sure: bool  # nobody but the program begins like this, so what follows is about a program or a file too
@@ -369,29 +369,30 @@ class _Pattern:
         for part in self.fixed:
             if (at := text.find(part, at) + 1) == 0:
                 return None
-        if stored and self.lossy or not (match := self.regex.fullmatch(text)) or stored and any(not _named(match[n + 1], place) for n in self.vague):
+        if stored and self.lossy or not (match := self.regex.fullmatch(text)) or stored and any(self.blanks[n] != "said" and not _named(match[n + 1], place) for n in self.vague):
             return None
         if any(match[n + 1].endswith(".") and not match[n + 1].endswith("..") or _goes_on(match[n + 1]) or (n == 0 or self.blanks[n] != "value") and len(_split(match[n + 1], ": ")) > 1 for n in self.bare):
             return None
-        if stored and self.blanks[0] == "at" and match[1].casefold() in ("it", "this", "that", "everything", "nothing"):  # A person speaks like this.
+        if stored and (self.blanks[0] in ("at", "value", "path") and match[1].casefold() in ("it", "this", "that", "everything", "nothing") or self.blanks[0] == "command" and match[1].casefold().partition(" ")[0] in _LINKING):  # A person speaks like this.
             return None
         if stored and self.program and not re.search(r"\A[-<]|[._/()]", match[1]) and not re.search(r"[./:<-]", place) or any(k == "value" and not _valued(x) for k, x in zip(self.blanks, match.groups(), strict=True)):
             return None
         if any(not _closed(x if k == "path" else x[1:-1]) for n, (k, x) in enumerate(zip(self.blanks, match.groups(), strict=True)) if k == "quoted" or k == "path" and n not in self.bare):
             return None
         inside, parts = _About(True, place or ("program:" if self.sure else ""), about.loose), []
-        for kind, x in zip(self.blanks, match.groups(), strict=True):
+        for n, (kind, x) in enumerate(zip(self.blanks, match.groups(), strict=True)):
             if kind == "changes":
                 known = [_one(y, inside) or (_same(y) if about.loose else None) for y in _split(x, BETWEEN)]
                 said = None if None in known else "، ".join(filter(None, known))
             else:
-                said = (_one(x, inside) or _several(x, inside) or (_same(x) if about.loose else None)) if kind == "said" else BLANKS[kind][1](x)
+                said = (_one(x, inside) or _several(x, inside) or (_same(x) if about.loose and not (stored and n in self.vague) else None)) if kind == "said" else BLANKS[kind][1](x)
             if said is None:
                 return None
             parts.append(said)
         return _filled(self.said, parts)
 
 
+_LINKING = ("for", "here", "that", "which", "to", "in", "with", "yet", "now", "this", "left", "of", "and", "or", "as", "at", "on")  # `There is no program for this` names none.
 _SIGN = re.compile("[\u2066-\u2069]")
 
 
@@ -422,7 +423,7 @@ def _patterns(which: str) -> list[_Pattern]:
             continue
         pieces, blanks = re.split(r"\{\w+\}", english), tuple(re.findall(r"\{(\w+)\}", english))
         short = len(re.findall("[A-Za-z]", "".join(pieces))) < 15 and (english in EXPLAINED or english in REFUSED)
-        vague = tuple(n for n, k in enumerate(blanks) if short and k in ("x", "path") and not pieces[n].endswith(("“", "`")))
+        vague = tuple(n for n, k in enumerate(blanks) if short and (k in ("x", "path") or english in REFUSED and k in ("at", "said")) and not pieces[n].endswith(("“", "`")))
         found.append(_Pattern(tuple(filter(None, pieces)), _compiled(english), blanks, said, (english in REFUSALS or english in REFUSED) and loses(english, said), vague,
                               tuple(n for n, k in enumerate(blanks) if k in ("path", "value", "list", "order", "at", "command", "language", "changes") and not pieces[n].endswith(("“", "`"))),
                               blanks[0] in ("at", "command") and not pieces[0] and english in EXPLAINED and len(re.findall("[A-Za-z]", "".join(pieces))) < 24, (english in EXPLAINED or english in REFUSED or english in REFUSALS) and english not in PERSONAL))
