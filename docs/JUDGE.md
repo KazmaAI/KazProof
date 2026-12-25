@@ -42,7 +42,7 @@ The first command lists what is installed here. The second one is your permissio
 `--model`, `--effort`, `--requests` (200), `--until` (90 days) and `--source` (all) change the permission. `--hide NAME` takes a name out of every text. `kazproof judge forbid project.toml --program claude` takes the permission back.
 
 - **It gets whole pages.** A request holds one page with its versions in other languages, the documents, code and settings that decide, mostly as whole files, the names of the other files, and what rules or an AI said about the sentences before. All of that comes only from the sources that the permission names. A page or document that may not be sent, or that speaks to a model, is left out, and `judge run` names it. `--dry-run` shows every word.
-- **A request is one page.** A page with code can need a second one, and one more at the end compares all pages. `judge run` asks about up to 100 pages (`--limit`), four at the same time (`--jobs`).
+- **A request is one page.** A page with code can need a second one, a page with a refused answer gets one more, and the last one compares all pages. `judge run` asks about up to 100 pages (`--limit`), four at the same time (`--jobs`).
 - **It gets one text and gives one answer.** The program runs in an empty folder, without tools, files and internet search, and without your settings, instructions and memory. Before KazProof uses an answer, it reads which tools the program says that it gave to the model. If there is one, or if the program does not say it, the answer is not used and the run ends.
 - **It uses your own plan.** A request has no price, so the limits count requests and tokens. KazProof cannot see how much of your plan is left. What the maker does with the texts follows from the terms and settings of your plan.
 - **It stops with a reason.** If the limit of your plan is reached, if you are not signed in or if the model is unknown, the run ends and says what to do. Every answer until then is kept, and the next run goes on there.
@@ -83,7 +83,7 @@ The agent answers with one JSON object for the whole page:
 kazproof judge record project.toml answer.json --agent "Agent and model"
 ```
 
-KazProof stores what stands up to its checks and refuses the rest with the reason, one by one. It names every sentence without an answer, and that sentence still waits. The agent corrects those and records again with the same `package`. Recording a file twice changes nothing.
+KazProof stores what stands up to its checks and refuses the rest with the reason, one by one. It names every sentence without an answer, and that sentence still waits. The agent corrects those and records again with the same `package`. A model that `judge run` asks is asked once more for these sentences alone, with each reason beside its sentence. What is refused then stays open until the next run. Recording a file twice changes nothing.
 
 | Place in the answer | Means |
 | --- | --- |
@@ -95,13 +95,13 @@ KazProof stores what stands up to its checks and refuses the rest with the reaso
 | `no_claim` | A heading, a step, advice, an example or history. Nothing in it can be right or wrong |
 | `undecided` | The agent looked, and nothing decides it. If one of the texts that it saw changes, the sentence waits again |
 
-If something is wrong, the answer says in `change` which page has to be corrected (its letter in the package), or `rule`, `code` or `none`, and how grave it is.
+If something is wrong, the answer says in `change` which page has to be corrected (its letter in the package, or several such as `A, B`), or `rule`, `code` or `none`, and how grave it is. These small fields never cost a verdict that has a proof. If one of them cannot be understood, or if a line number is wrong, the verdict is stored and a note says so.
 
 Nobody is asked whether a whole page says the same as its version in another language. That follows from the answers about the sentences.
 
 ### The last question
 
-A page alone cannot show that another page says something else, if no text decides it. So when no page waits any more, `judge next` gives all sentences that nothing decides, one line each, also advice, with one question: which of them contradict each other? The answer names them, and an empty list is a good answer:
+A page alone cannot show that another page says something else, if no text decides it. So when no page waits any more, or when `judge run` has asked about every page, one question is left. `judge next` gives all sentences that nothing decides, one line each, also advice, and asks: which of them contradict each other? The answer names them, and an empty list is a good answer:
 
 ```json
 {
@@ -120,7 +120,7 @@ A page with many sentences needs a long answer. If answers of a model end too ea
 
 ## 4. What KazProof checks
 
-- The quotation stands letter by letter in the captured version of the named file. Other spaces and line breaks are told and taken. Other words are refused, and the answer says what stands there instead.
+- The quotation stands letter by letter in the captured version of the named file. Other spaces and line breaks are told and taken. If the words stand there several times and the line does not say where, the closest place is taken, and that is told. Other words are refused, and the answer says what stands there instead.
 - A sentence is no proof of itself, and a part of a number is no quotation.
 - A verdict that needs a proof has one.
 - The page and its questions have not changed since the package was made. Otherwise the whole answer is refused, and the agent takes the package again.

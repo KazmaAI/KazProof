@@ -911,7 +911,7 @@ kazproof judge allow CONFIG --program VALUE --actor NAME [--state-dir PATH] [--j
 | `--program` | The program, as kazproof judge programs names it. Allowed: `claude`, `grok`, `opencode`, `codex`, `gemini` | required |
 | `--model` | The model. Default is the first one that kazproof judge programs names |  |
 | `--effort` | How long the model thinks. More takes longer and uses more of your plan. Allowed: `low`, `medium`, `high`, `xhigh`, `max` | none |
-| `--requests` | Most requests from now on. Each one holds one page, and a page with code can need a second one. Default is 200 | `200` |
+| `--requests` | Most requests from now on. Each one holds one page. A page with code can need a second one, and a page with a refused answer gets one more. Default is 200 | `200` |
 | `--until` | The last day, such as 2027-08-31. Default is 90 days from now |  |
 | `--source` | A source that it may see, repeatable. Default is every source of the project |  |
 | `--hide` | A name that nobody outside may read, repeatable. It is taken out of every text | none |
@@ -945,7 +945,7 @@ kazproof judge run CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--pr
 | `CONFIG` | Project configuration file | required |
 | `--permissions` | Names the models that may be asked, what they may see and what they may use. The file lies outside of the project | none |
 | `--provider` | Which of the permitted models, if there are several | none |
-| `--limit` | Most pages of this run. A page with code can need a second request, and one more at the end compares all pages. Default is 100 | `100` |
+| `--limit` | Most pages of this run. A page with code can need a second request, a page with a refused answer gets one more, and the last one compares all pages. Default is 100 | `100` |
 | `--jobs` | Requests at the same time, at most 16. The limits of the permission hold for all of them together. Default is 4 | `4` |
 | `--kind` | Only this kind. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement`, `across` | none |
 | `--dry-run` | Show word by word what would be sent. Nothing is | off |

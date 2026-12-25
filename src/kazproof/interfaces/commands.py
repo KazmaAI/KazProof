@@ -482,7 +482,7 @@ def register(commands) -> None:
     cmd.add_argument("--program", required=True, choices=known.NAMES, help="the program, as kazproof judge programs names it")
     cmd.add_argument("--model", metavar="NAME", help="the model. Default is the first one that kazproof judge programs names")
     cmd.add_argument("--effort", choices=EFFORTS, help="how long the model thinks. More takes longer and uses more of your plan")
-    cmd.add_argument("--requests", type=_most, default=permitting.REQUESTS, metavar="N", help=f"most requests from now on. Each one holds one page, and a page with code can need a second one. Default is {permitting.REQUESTS}")
+    cmd.add_argument("--requests", type=_most, default=permitting.REQUESTS, metavar="N", help=f"most requests from now on. Each one holds one page. A page with code can need a second one, and a page with a refused answer gets one more. Default is {permitting.REQUESTS}")
     cmd.add_argument("--until", metavar="DATE", help=f"the last day, such as 2027-08-31. Default is {permitting.DAYS} days from now")
     cmd.add_argument("--source", action="append", default=[], metavar="NAME", help="a source that it may see, repeatable. Default is every source of the project")
     cmd.add_argument("--hide", action="append", default=[], metavar="WORD", help="a name that nobody outside may read, repeatable. It is taken out of every text")
@@ -494,7 +494,7 @@ def register(commands) -> None:
     cmd = _add(group, "run", "let a permitted model judge. It gets the same pages, and its answers pass the same checks",
                lambda a: judge_run.run(a.config, permissions=_own_permission(a), provider=a.provider, limit=a.limit, jobs=a.jobs, kind=a.kind, dry_run=a.dry_run, state_dir=a.state_dir, actor=a.actor))
     _assistance(cmd, purpose=False)
-    cmd.add_argument("--limit", type=_most, default=judge_run.REQUESTS, metavar="N", help=f"most pages of this run. A page with code can need a second request, and one more at the end compares all pages. Default is {judge_run.REQUESTS}")
+    cmd.add_argument("--limit", type=_most, default=judge_run.REQUESTS, metavar="N", help=f"most pages of this run. A page with code can need a second request, a page with a refused answer gets one more, and the last one compares all pages. Default is {judge_run.REQUESTS}")
     cmd.add_argument("--jobs", type=int, default=judge_run.JOBS, metavar="N", help=f"requests at the same time, at most {judge_run.MOST_JOBS}. The limits of the permission hold for all of them together. Default is {judge_run.JOBS}")
     cmd.add_argument("--kind", choices=judge_queue.KINDS, help="only this kind")
     cmd.add_argument("--dry-run", action="store_true", help="show word by word what would be sent. Nothing is")

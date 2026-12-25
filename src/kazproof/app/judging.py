@@ -254,7 +254,7 @@ def recorded(command: str, told: list[dict[str, Any]], left: Mapping[str, int], 
         lines = [*(f"{page}: {', '.join(f'{len(names)} {verdict or state}' for (p, state, verdict), names in groups.items() if p == page)}" for page in dict.fromkeys(p for p, _, _ in groups)), *lines]
     else:
         lines = [*(f"{state}  {verdict or ('needs the files that you asked for' if state == 'open' else 'no answer yet')}: {', '.join(dict.fromkeys(names))}" for (_, state, verdict), names in groups.items()), *lines]
-    lines += [f"  note: {name(x)}: {n}" for x in told for n in x["notes"]]
+    lines += dict.fromkeys(f"  note: {name(x)}: {n}" for x in told for n in x["notes"])
     missing = f", {numbers['missing']} without an answer" if numbers["missing"] else ""
     lines += [f"{numbers['stored']} stored, {numbers['unchanged']} stored before, {numbers['refused']} refused{missing}. {count(left['total'], 'question')} left for the judge"]
     result = {"agent": agent, "stored": numbers["stored"], "unchanged": numbers["unchanged"], "refused": numbers["refused"], "missing": [name(x) for x in told if x["state"] == "missing"], "open": [name(x) for x in told if x["state"] == "open"], "items": told, "left": left, **more}

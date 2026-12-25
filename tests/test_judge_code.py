@@ -162,6 +162,18 @@ class RoundTests(CodeCase):
         self.assertNotIn('"look"', requests[1].instructions)
         self.assertEqual(self.run_json("judge", "answers", self.config, code=(0, 1, 3))["result"]["places"], 1)
 
+    def test_a_slip_in_the_second_round_is_asked_once_more_with_the_same_files(self):
+        def answer(request):
+            told = self.said(request)
+            for x in told["wrong"] if "not taken:" not in request.material else ():
+                x["proof"][0]["quote"] = "TRIES = 6"
+            return told
+        done, requests = self.go(answer)
+        self.assertEqual((len(requests), done["requests"], done["left"]["total"], done["refused"], done["open"]), (3, 3, 0, 0, []))
+        self.assertIn("“TRIES = 6” does not stand in product/limits.py", requests[2].material)
+        self.assertIn("TRIES = 5", requests[2].material.partition("=== THE SENTENCES TO JUDGE ===")[0])
+        self.assertNotIn('"look"', requests[2].instructions)
+
     def test_a_model_that_asks_for_nothing_useful_gets_no_second_round(self):
         done, requests = self.go(lambda request: self.said(request, ["guide/accounts.md", "project.toml", "../x"]))
         self.assertEqual((len(requests), done["left"]["total"]), (1, 0))

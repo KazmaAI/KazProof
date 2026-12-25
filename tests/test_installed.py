@@ -285,6 +285,17 @@ class AllowTests(Pretending, JudgeCase):
         self.assertEqual(len(self.starts("claude")), done["requests"])
         self.assertIn("--effort", self.starts("claude")[0]["words"])
 
+    def test_a_slip_is_asked_once_more_and_costs_no_verdict(self):
+        self.allow()
+        self.behave("claude", "slip")
+        done = self.run_json("judge", "run", self.config, code=None)["result"]
+        self.assertEqual((done["refused"], done["left"]["total"], done["stopped"], done["stored_then"] > 0), (0, 0, None, True), done["items"])
+        again = [x["material"] for x in self.starts("claude") if "not taken:" in x["material"]]
+        self.assertEqual((len(again), len(self.starts("claude"))), (1, done["requests"]))
+        self.assertIn("“within 15 days” does not stand in rules/rules.md", again[0])
+        found = self.run_json("judge", "answers", self.config, code=(0, 1, 3))["result"]
+        self.assertIn(("contradicted", "page"), [(x["verdict"], x["change"]) for g in found["groups"] for x in g["shown"]])
+
     def pages(self, number: int) -> None:
         for n in range(number):
             self.write(f"guide/more{n}.md", f"# More\n\nBox {n} holds {n + 2} cups.\n")

@@ -101,8 +101,8 @@ class Writer:
         sheet = self.book.sheet(name)
         return [n for n in range(len(sheet.parts)) if open_in(sheet, n, self.waits)]
 
-    def write(self, sheet: Sheet, part: int = 0, *, sources: Collection[str] | None = None, guarded: bool = False, files: Iterable[File] | None = None, only: Collection[str] | None = None) -> Package:
-        """`sources` are those that the reader may see. With `guarded` no text is shown that speaks to a model. `files` are those that the judge asked for, and `only` the sentences that it could not decide."""
+    def write(self, sheet: Sheet, part: int = 0, *, sources: Collection[str] | None = None, guarded: bool = False, files: Iterable[File] | None = None, only: Collection[str] | None = None, refused: Mapping[str, str] | None = None, ahead: Iterable[File] = ()) -> Package:
+        """`sources` are those that the reader may see. With `guarded` no text is shown that speaks to a model. `files` are those that the judge asked for, and `only` the sentences that it could not decide. `refused` are the only sentences that are asked once more, each with the reason, and `ahead` files that have to stand there then."""
         seen = lambda f: sources is None or f[0] in sources  # noqa: E731
         own, other = self.waits
         result = Package(sheet, part, sheet.package(part), sources=sources)
@@ -118,21 +118,24 @@ class Writer:
             result.pages.append(file)
             result.texts += [x.partition("| ")[2] for x in rows]
             body += [f"--- {sheet.letter(file)}: {'/'.join(file)}", *([f"({sheet.unread[file]})"] if file in sheet.unread else []), *([SPEAKS] if file in hostile else []), *rows]
+        only = refused if refused is not None else only
         for q in open_in(sheet, part, self.waits):
             if only is not None and q.name not in only:
                 continue
             if q.file in shown or q.occurrence is None and any(h.alone and (h.page in shown or h.other in shown) for h in q.hung):
                 result.asked.append(q)
-        body += self._deciding(result, seen, guarded, files)
-        body += ["", "=== THE SENTENCES TO JUDGE ===", *self._questions(result, {*shown, *result.whole}, own, other, hidden, guarded)]
+        body += self._deciding(result, seen, guarded, files, None if refused is None else [f for f in ahead if seen(f)])
+        body += ["", "=== THE SENTENCES TO JUDGE ===", *([judge_texts.AGAIN] if refused is not None else []), *self._questions(result, {*shown, *result.whole}, own, other, hidden, guarded, refused or {})]
         result.text = "\n".join(body)
         return result
 
     # The sentences ------------------------------------------------------------------------------------------------
 
-    def _questions(self, result: Package, shown: Collection[File], own: Mapping[str, Wait], other: Mapping[str, Wait], hidden: bool, guarded: bool) -> list[str]:
+    def _questions(self, result: Package, shown: Collection[File], own: Mapping[str, Wait], other: Mapping[str, Wait], hidden: bool, guarded: bool, refused: Mapping[str, str]) -> list[str]:
         rows, at = [], None
         quiet = lambda x: hidden or guarded and bool(prose.addressed(x))  # noqa: E731
+        unseen = [s for s in self.maker.roles if result.sources is not None and s not in result.sources]
+        untold = lambda x: guarded and bool(prose.addressed(x)) or hidden and ("“" in x or any(s in x for s in unseen))  # noqa: E731 - A reason can quote what may not be shown.
         asked, result.asked = result.asked, []
         for q in asked:
             passage = next((x.name for x in result.sheet.asked for h in x.hung if h.lacks and x is not q and q.name in h.related and h.wait in other), "")
@@ -154,7 +157,7 @@ class Writer:
             scope = self.maker.store.get(q.occurrence.claim).scope if q.occurrence is not None else None
             holds = canonical({k: v for k, v in scope.dims.items() if v}) if scope is not None and scope.dims else ""
             hints = [x for x in dict.fromkeys(hints) if x and not quiet(x)]
-            rows.append(f"[{q.name}] {q.line or '-'} \"{words}\"" + (f"  holds for {holds}" if holds else "") + (f"  beside {', '.join(x)}" if (x := [b for b in dict.fromkeys(beside) if b]) and not hidden else "") + (f"  same passage as {passage}" if passage and not hung else "") + (f"  hint: {' / '.join(hints)}" if hints else ""))
+            rows.append(f"[{q.name}] {q.line or '-'} \"{words}\"" + (f"  holds for {holds}" if holds else "") + (f"  beside {', '.join(x)}" if (x := [b for b in dict.fromkeys(beside) if b]) and not hidden else "") + (f"  same passage as {passage}" if passage and not hung else "") + (f"  hint: {' / '.join(hints)}" if hints else "") + (f"  not taken: {judge_texts.UNTOLD if untold(why) else why}" if (why := " ".join(refused.get(q.name, "").split())) else ""))
             result.texts.append(words)
         return rows
 
@@ -164,7 +167,8 @@ class Writer:
         """What a judge can ask for: everything that decides and does not stand in every package."""
         return Programs(self.maker, [s for s in self.maker.near.deciding if self.maker.roles.get(s) in PASSED or not self.book.deciding()[1]])
 
-    def _deciding(self, result: Package, seen: Any, guarded: bool, asked: Iterable[File] | None) -> list[str]:
+    def _deciding(self, result: Package, seen: Any, guarded: bool, asked: Iterable[File] | None, first: Collection[File] | None = None) -> list[str]:
+        """`asked` are the files of a second round, which stand there alone. `first` is given if refused sentences are asked once more: these files come before the others then, and nobody can ask for more."""
         files, small = self.book.deciding()
         body: list[str] = []
         page = set(result.sheet.files)
@@ -193,6 +197,8 @@ class Writer:
         chosen, others = self._passages(result, [[p for p in rows if not is_program(p)] for rows in columns] if asked is None else [])
         room = {"room": judge_code.EVERY, "large": judge_code.WANTED} if asked is not None else {"room": max(judge_code.LEAST, judge_code.ROOM - sum(len(x) + 1 for x in (*body, *chosen))), "large": judge_code.LARGE}
         order = [f for f in asked if seen(f) and programs.has(f)] if asked is not None else [f for f, _ in sorted(weights.items(), key=lambda x: (-x[1], x[0]))]
+        if first:
+            order, room = list(dict.fromkeys([*(f for f in first if programs.has(f)), *order])), {"room": judge_code.EVERY, "large": judge_code.WANTED}
         code = programs.show(order, lines_, speaks=_speaks, guarded=guarded, mark=SPEAKS, **room)
         result.kept_back = list(dict.fromkeys([*result.kept_back, *(s for s in programs.sources if not seen((s, ""))), *("/".join(f) for f in code.withheld)]))
         result.whole += code.whole
@@ -200,7 +206,7 @@ class Writer:
         result.texts += code.texts
         body += [*([judge_texts.SECOND] if asked is not None else []), *chosen, *code.rows]
         result.less = [*([] if small else [judge_texts.TOO_LARGE]), *([judge_texts.PASSAGES] if result.program else [])] if asked is None else []
-        listed = programs.listed(order, result.sources) if asked is None else []
+        listed = programs.listed(order, result.sources) if asked is None and first is None else []
         result.can_ask = bool(listed)
         lines = [*(["", "=== ALL FILES ===", *listed] if listed else []), "", "=== WHAT DECIDES ===", *(body or ["(No text that decides was found for this page.)"])]
         return lines + (["", "=== OTHER PLACES THAT RULES COMPARED, WHICH DO NOT DECIDE ===", *others] if others else [])

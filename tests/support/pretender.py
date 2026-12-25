@@ -24,6 +24,15 @@ def judged(material: str) -> str:
     return json.dumps({"answers": [{"id": x["id"], "reason": "Nothing in it can be wrong.", "verdict": "no_claim", "proof": [], "change": "none", "severity": "none", "cause": "", "parts": []} for x in items]})
 
 
+def slipped(material: str) -> str:
+    """The old period of the page is found, with a wrong quotation at first and with both letters where one is expected."""
+    told, old = json.loads(judged(material)), re.findall(r'(?m)^\[(Q\d+)\] \S+ "[^"]*30 days', material)
+    if old and "supported" in told:
+        told["no_claim"] = [q for q in told["no_claim"] if q not in old]
+        told["wrong"] = [{"q": old, "verdict": "contradicted", "reason": "The rules allow 14 days.", "proof": [{"file": "rules/rules.md", "line": 0, "quote": f"within {14 if 'not taken:' in material else 15} days"}], "change": "A and B", "severity": "High", "cause": "old period"}]
+    return json.dumps(told)
+
+
 def main() -> None:
     words, mode = sys.argv[1:], (HERE / "mode").read_text(encoding="utf-8").split()
     if words == ["--version"]:
@@ -42,7 +51,7 @@ def main() -> None:
         time.sleep(1)
     asked = of("-m" if name != "claude" else "--model")
     model = "another-model" if how == "other" else asked + ("-build" if name == "grok" else "")
-    text = {"around": f"Here is an example: {{\"answers\": 1}} and now the answer.\n```json\n{judged(material)}\n```\nDone.", "none": "I would rather talk about the weather.", "words": judged(material).replace("Nothing in it can be wrong.", "Usage limit reached is what the page says. Not logged in.")}.get(how, judged(material))
+    text = {"around": f"Here is an example: {{\"answers\": 1}} and now the answer.\n```json\n{judged(material)}\n```\nDone.", "none": "I would rather talk about the weather.", "slip": slipped(material), "words": judged(material).replace("Nothing in it can be wrong.", "Usage limit reached is what the page says. Not logged in.")}.get(how, judged(material))
     problem = {"limit": {"claude": "You've hit your session limit · resets 3:30pm", "grok": "Usage limit reached for this week", "opencode": "Free usage limit reached. Connect a provider."},
                "out": {"claude": "Not logged in · Please run /login", "grok": "Not signed in. To authenticate without a browser, run:\n  grok login --device-code", "opencode": "Invalid API key"},
                "model": {"claude": f"There's an issue with the selected model ({asked}). It may not exist or you may not have access to it.", "grok": f"Couldn't set model '{asked}': Invalid params: \"unknown model id\".", "opencode": f"Model unavailable: {asked}"},
