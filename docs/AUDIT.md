@@ -35,10 +35,17 @@ A governing statement that a person linked with `review accept` counts like any 
 | `conflict` | Equal authorities disagree. The project has to decide |
 | `partial` | The value holds, but a condition or exception was not tested. The parts are listed |
 | `insufficient` | Nothing applicable, or a place, unit, range or notation that leaves doubt |
+| `no_claim` | Only from the AI judge: nothing in the sentence can be right or wrong |
 
 A missing place never becomes a contradiction. If the words of a statement name another amount than the `value` that a list gives for it, the evidence decides nothing, because it would be compared with a value that no reader sees. Prose that does not mention a value is `insufficient`. Two currencies differ, a month and 30 days are not comparable.
 
 An imported verdict is carried with the basis `imported`. A statement without a checkable value needs a reviewer. When the evidence behind either changes, the decision is marked stale and a review packet is written. The old verdict is not replaced by a guess. An earlier decision never returns on its own, also not if the change is undone.
+
+### Who has the last word
+
+These verdicts come from rules. If [the judge](JUDGE.md) is on, they are proposals, and every output calls them "found by rules, not judged yet" until an AI agent or a person has looked. The verdict of the judge then replaces that of the rule, with the basis `judged`, and an answer of a person replaces both. If the statement, its evidence or the proof changes, the verdict of the judge waits for the judge again. It returns by itself only if everything that it rests on is as it was, for example after the judge was switched off and on. The exit codes do not depend on who judged.
+
+If the judge says that a finding of a rule was no mistake, and nothing changed since, the finding is `withdrawn`. If somebody corrected something, it becomes `awaiting_verification` as always, because only a person can confirm a correction.
 
 ## Findings
 

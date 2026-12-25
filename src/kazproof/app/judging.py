@@ -83,25 +83,35 @@ def _shown(side: Mapping[str, Any], indent: str) -> list[str]:
 
 
 def _lines(result: Mapping[str, Any], named: str) -> list[str]:
+    seen: dict[str, str] = {}  # Items of one page share their lines, and nobody has to read them twice.
+
+    def around(side: Mapping[str, Any], name: str) -> list[str]:
+        if not side["around"].strip() or side["around"].strip() == side["text"].strip():
+            return _shown({**side, "around": ""}, "    ")
+        if (known := seen.get(side["around"])) is not None:
+            return [f"  around it: the lines at {known}", *_shown({**side, "around": ""}, "    ")]
+        seen[side["around"]] = name
+        return ["  around it", *_shown(side, "    ")]
+
     left, package = result["left"], result["package"]
     lines = [f"{count(left['total'], 'question')} for the judge: {counts_line(left)}", "", *result["instructions"].splitlines(), "", "Answer with one JSON object in each line, such as", canonical(result["answer"]), f"Then run {result['record']}", "",
              "Where you can look yourself, seen from the folder of the project file", *(f"  {x['source']}  {x['role']}  {x['folder'] or 'not in a folder, use kazproof read ' + named + ' ' + x['source'] + ' PATH'}" for x in result["look"]),
-             f"A Word file, a PDF and the like: kazproof read {named} SOURCE PATH shows what KazProof reads in it. Copy the words from there", "",
+             f"A Word file, a PDF and the like: kazproof read {named} SOURCE PATH --json gives the whole text as KazProof reads it. Copy the words from there", "",
              f"This package: {count(len(result['items']), 'item')} from {package['file']}" + (f", {package['more_here']} more on this page" if package["more_here"] else "")]
     for item in result["items"]:
         side = item["statement"]
         lines += ["", f"id {item['id']}  revision {item['revision']}  kind {item['kind']}", f"statement  {_at(side)}  {side['language']}{'  under ' + ' > '.join(side['under']) if side['under'] else ''}", f"  {' '.join(side['text'].split())}"]
         if side["holds_for"]:
             lines.append(f"  holds for {canonical(side['holds_for'])}")
-        lines += ["  around it", *_shown(side, "    ")] if side["around"] else _shown(side, "    ")
+        lines += around(side, f"the statement of {item['id']}")
         if other := item.get("other"):
-            lines += [f"other  {_at(other)}  {other['language']}", f"  {' '.join(other['text'].split())}", *(["  around it", *_shown(other, "    ")] if other["around"] else _shown(other, "    "))]
+            lines += [f"other  {_at(other)}  {other['language']}", f"  {' '.join(other['text'].split()) or '(nothing)'}", *around(other, f"other of {item['id']}")]
         lines += [f"page  {item['page']}"] if "page" in item else []
         lines += [f"pages  {', '.join(item['pages'])}"] if "pages" in item else []
         for p in item["passages"]:
             under = f"  under {' > '.join(p['under'])}" if p["under"] else ""
             what = "decides" if p["decides"] else "does not decide"
-            lines += [f"{p['id']}  {_at(p)}  {p['role']}, {what}{', the rules compared this one' if p['chosen'] else ''}{', ' + p['why'] if 'why' in p else ''}{under}", *(f"  {x}" for x in p["text"].splitlines()), *([] if p["around"].strip() == p["text"].strip() else ["  around it", *_shown(p, "    ")])]
+            lines += [f"{p['id']}  {_at(p)}  {p['role']}, {what}{', the rules compared this one' if p['chosen'] else ''}{', ' + p['why'] if 'why' in p else ''}{under}", *(f"  {x}" for x in p["text"].splitlines()), *around(p, f"{p['id']} of {item['id']}")]
         lines += [f"question  {item['question']}", f"hint of {item['hint']['by']}: {item['hint']['says']}. {' '.join(item['hint']['why'].split())[:400]}"]
     return lines
 
@@ -181,16 +191,17 @@ def tally(store: Store, project: Project) -> dict[str, Any]:
     mine = [d for d in decisions(store) if d.basis == judged.BASIS]
     waits = {i for w in found for i in [w.id, *(d.id for d in w.decisions)]}
     fresh = [d for d in mine if d.id not in waits]
+    single = [d for d in fresh if "differences" not in (d.extra or {})]  # A whole page only sums up what was said about its differences.
     marked = [f for f in store.heads("finding") if judged.MARKED in (f.extra or {})]
     answered = [c for c in store.heads("comparison") if c.role == judged.ROLE]
-    by: Counter[str] = Counter([*(d.actor for d in fresh), *(f.extra[judged.MARKED]["by"] for f in marked), *(c.actor for c in answered if not any(c.id in ((d.extra or {}).get("comparisons") or ()) for d in fresh))])
+    by: Counter[str] = Counter([*(d.actor for d in single), *(f.extra[judged.MARKED]["by"] for f in marked), *(c.actor for c in answered if not any(c.id in ((d.extra or {}).get("comparisons") or ()) for d in fresh))])
     overruled = []
     for d in store.heads("decision", basis="reviewed"):
         before = next((x for x in reversed(store.history(d.id)[:-1]) if x.basis != "reviewed"), None)
         if before is not None and before.basis == judged.BASIS and before.verdict != d.verdict:
             overruled.append(d)
-    return {"on": project.judge, "judged": sum(by.values()), "waiting": judge_queue.counted(found), "refused": judge_answers.refused(store, found), "overruled": [_row(store, d) for d in overruled], "disagree": [_row(store, d) for d in fresh if _disagreed(d)],
-            "verdicts": dict(sorted(Counter([*(d.verdict for d in fresh), *(f.extra[judged.MARKED]["verdict"] for f in marked)]).items())), "agents": dict(sorted(by.items())), "kept": 0 if project.judge else sum(1 for _ in _silent(store))}
+    return {"on": project.judge, "judged": sum(by.values()), "waiting": judge_queue.counted(found), "refused": judge_answers.refused(store, found), "overruled": [_row(store, d) for d in overruled], "disagree": [_row(store, d) for d in single if _disagreed(d)],
+            "verdicts": dict(sorted(Counter([*(d.verdict for d in single), *(f.extra[judged.MARKED]["verdict"] for f in marked)]).items())), "agents": dict(sorted(by.items())), "kept": 0 if project.judge else sum(1 for _ in _silent(store))}
 
 
 def _silent(store: Store) -> Iterable[str]:

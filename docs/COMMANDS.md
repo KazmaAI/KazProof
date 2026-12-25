@@ -16,6 +16,7 @@ In the first line of each command, `[…]` is optional and `…` can be repeated
 - `workspace`: [check](#kazproof-workspace-check), [status](#kazproof-workspace-status), [tidy](#kazproof-workspace-tidy), [rebuild](#kazproof-workspace-rebuild), [upgrade](#kazproof-workspace-upgrade), [backup](#kazproof-workspace-backup), [restore](#kazproof-workspace-restore), [saved](#kazproof-workspace-saved), [repair](#kazproof-workspace-repair), [swap](#kazproof-workspace-swap)
 - `connector`: [status](#kazproof-connector-status), [check](#kazproof-connector-check)
 - `review`: [list](#kazproof-review-list), [search](#kazproof-review-search), [show](#kazproof-review-show), [earlier](#kazproof-review-earlier), [decide](#kazproof-review-decide), [accept](#kazproof-review-accept), [dismiss](#kazproof-review-dismiss), [classify](#kazproof-review-classify), [link](#kazproof-review-link), [unlink](#kazproof-review-unlink), [remove](#kazproof-review-remove), [triage](#kazproof-review-triage), [withdraw](#kazproof-review-withdraw)
+- `judge`: [next](#kazproof-judge-next), [record](#kazproof-judge-record), [status](#kazproof-judge-status), [run](#kazproof-judge-run), [on](#kazproof-judge-on), [off](#kazproof-judge-off)
 - `assist`: [check](#kazproof-assist-check), [show](#kazproof-assist-show), [run](#kazproof-assist-run), [list](#kazproof-assist-list), [accept](#kazproof-assist-accept), [dismiss](#kazproof-assist-dismiss), [usage](#kazproof-assist-usage)
 - `trial`: [lock](#kazproof-trial-lock), [run](#kazproof-trial-run), [score](#kazproof-trial-score)
 - `example`: [list](#kazproof-example-list), [show](#kazproof-example-show), [run](#kazproof-example-run)
@@ -806,6 +807,91 @@ kazproof review withdraw CONFIG ID… --reason TEXT --actor NAME [--state-dir PA
 | `ID` | Finding, or a cause for all of its findings | required |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
+
+## kazproof judge next
+
+Hand out the next package: statements of one page with everything that could decide them, the gravest first
+
+```sh
+kazproof judge next CONFIG [--state-dir PATH] [--json] [--limit N] [--kind VALUE]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--limit` | Items of one package, at most 50. Default is 15 | `15` |
+| `--kind` | Only this kind. contradiction: rules say it is wrong. pair: two texts differ. open: no rule could decide. unlinked: nothing was found that decides it. agreement: rules say it is right. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement` | none |
+
+## kazproof judge record
+
+Check the answers of an agent and keep those that stand up to it. Repeating a file changes nothing
+
+```sh
+kazproof judge record CONFIG [FILE] [--state-dir PATH] [--json] [--answers JSON] [--agent NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `FILE` | File with the answers as JSON, one object in each line or a list. - reads the standard input | none |
+| `--answers` | The answers themselves instead of a file | none |
+| `--agent` | Name of the agent and model that judged, for the history | `agent` |
+
+## kazproof judge status
+
+Tell what was judged and by whom, what waits, what was refused, and where a person or the rules say something else
+
+```sh
+kazproof judge status CONFIG [--state-dir PATH] [--json]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+
+## kazproof judge run
+
+Let a permitted model judge. It gets the same packages, and its answers pass the same checks
+
+```sh
+kazproof judge run CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--provider NAME] [--limit N] [--kind VALUE] [--dry-run] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--permissions` | Names the models that may be asked, what they may see and what they may use. The file lies outside of the project | none |
+| `--provider` | Which of the permitted models, if there are several | none |
+| `--limit` | Most requests of this run, each with up to 5 questions. Default is 20 | `20` |
+| `--kind` | Only this kind. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement` | none |
+| `--dry-run` | Show word by word what would be sent. Nothing is | off |
+| `--actor` | Who runs this, for the history | `operator` |
+
+## kazproof judge on
+
+Let the judge have the last word after the rules. Its former verdicts count again, as far as nothing changed since
+
+```sh
+kazproof judge on CONFIG [--state-dir PATH] [--json] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--actor` | Who switches, for the history | `operator` |
+
+## kazproof judge off
+
+Let rules and people decide alone. The verdicts of the judge are kept and stop counting
+
+```sh
+kazproof judge off CONFIG [--state-dir PATH] [--json] [--actor NAME]
+```
+
+| Argument or option | Meaning | Default |
+| --- | --- | --- |
+| `CONFIG` | Project configuration file | required |
+| `--actor` | Who switches, for the history | `operator` |
 
 ## kazproof assist check
 
@@ -1655,7 +1741,7 @@ kazproof agent prompt work [PROJECT] [--json] [--task VALUE] [--documents PATH�
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `PROJECT` | Project file. Leave it out and name folders with `--documents` for a new check | none |
-| `--task` | First: a first check. explain: what the last check found and what waits for a person. earlier: take over an earlier audit, first as a trial run. Allowed: `first`, `explain`, `earlier` | `first` |
+| `--task` | First: a first check. explain: what the last check found and what waits for a person. earlier: take over an earlier audit, first as a trial run. Allowed: `first`, `explain`, `earlier`, `judge` | `first` |
 | `--documents` | A folder with documents to check, repeatable | none |
 | `--decided-by` | A folder with documents that decide what is right, repeatable | none |
 | `--language` | Language of the documents such as en or ar, the main one first, repeatable | none |

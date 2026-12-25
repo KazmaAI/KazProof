@@ -29,3 +29,7 @@ controls = [
   { id = "wrong-format", replace = "--as csv", by = "--as cvs", because = ["invalid choice"] },
   { id = "no-data", without = "data.csv", because = ["No such file"] },
 ]
+
+# Here the rules decide alone, so that everybody sees the same. Without this table an AI agent judges, see docs/JUDGE.md.
+[judge]
+enabled = false

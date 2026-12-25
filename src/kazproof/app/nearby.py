@@ -179,6 +179,13 @@ class Nearby:
                 result.append((best[2], best[3]))
         return result
 
+    def about(self, texts: Iterable[tuple[str, str]], most: int) -> list[Place]:
+        """The best places for words of two languages, each with its language."""
+        words: dict[str, float] = {}
+        for text, tag in texts:
+            words |= {w: 1.0 for w in concepts(text, tag)[0]} | {n: 0.6 for n in _numbers(text)}
+        return self._best(words, ("", ""), most, set())
+
     # Answers -------------------------------------------------------------------------------------------------------
 
     def near(self, occurrence: r.Occurrence, claim: r.Claim, most: int, known: Iterable[tuple[str, str, int | None]] = ()) -> list[Place]:
@@ -186,8 +193,11 @@ class Nearby:
         words = _words(claim)
         for _, other in self.counterparts(occurrence, claim):
             words = {w: v * CARRIED for w, v in _words(other).items()} | words
-        taken, files, result = set(known), Counter(), []
-        for _, entry in self._rank(words, (occurrence.source.partition(":")[2], occurrence.locator.path or occurrence.path)):
+        return self._best(words, (occurrence.source.partition(":")[2], occurrence.locator.path or occurrence.path), most, set(known))
+
+    def _best(self, words: Mapping[str, float], besides: tuple[str, str], most: int, taken: set[tuple[str, str, int | None]]) -> list[Place]:
+        files, result = Counter(), []
+        for _, entry in self._rank(words, besides):
             place = entry.place
             if (place.source, place.path, place.line) in taken or files[place.source, place.path] == 2:
                 continue

@@ -473,7 +473,7 @@ class Writer:
             pair = wait.comparisons[0]
             return [(pair.governing if a.change == "other" else wait.occurrence, "publication" if pair.question == "translation" else pair.question)]
         if not questions:
-            roles = [s.role for p in a.proofs for s in self.project.sources if s.id == p.source]
+            roles = [s.role for name in (*(p.source for p in a.proofs), *(x for x, _ in a.looked)) for s in self.project.sources if s.id == name]
             questions = [next((QUESTION[x] for x in roles if x in QUESTION), "behavior")]
         return [(wait.occurrence, q) for q in questions]
 
@@ -609,7 +609,7 @@ class Writer:
             return
         wrong = [m for m in marks if m and m["verdict"] in ("different", "insufficient")]
         verdict = "contradicted" if wrong else "supported"
-        reason = ". ".join(m["reason"].rstrip(".") for m in (wrong or [m for m in marks if m]))[:2000] + "."
+        reason = ". ".join(dict.fromkeys(m["reason"].rstrip(".") for m in (wrong or [m for m in marks if m])))[:2000] + "."
         before = {"says": old.verdict, "by": judged.who(old)} if old.basis != judged.BASIS else plain((old.extra or {}).get("rules"))
         decision = replace(old, rev=old.rev + 1, occurrence=item.occurrence.ref, verdict=verdict, reason=reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE, actor=self.agent, decided_at=self.now, dependency_key=item.key, breakdown=(),
                            evidence=tuple(e.ref for e in item.records if e.kind == "evidence"), citations=tuple(dict.fromkeys(x for m in marks if m for x in m["proof"])), extra={"rules": before, "change": "none", "differences": [f.id for f in found]}, decision_owner=None)

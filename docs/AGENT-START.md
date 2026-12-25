@@ -24,7 +24,7 @@ If KazProof runs already, `kazproof agent prompt install FOLDER` prints the text
 
 ## 2. Let the agent work
 
-Ask the agent to open KazProof, and choose **Work with an agent**. There you choose the documents and one of three tasks, and copy the text. It is sent to nobody.
+Ask the agent to open KazProof, and choose **Work with an agent**. There you choose the documents and a task, and copy the text. It is sent to nobody.
 
 The console prints the same one. You need these commands only in a terminal:
 
@@ -32,10 +32,11 @@ The console prints the same one. You need these commands only in a terminal:
 | --- | --- |
 | Check the documents of a project | `kazproof agent prompt work project.toml` |
 | Check folders without a project | `kazproof agent prompt work --documents PATH --decided-by PATH --language en --place FOLDER` |
+| Judge what the rules found in the last check | `kazproof agent prompt work project.toml --task judge` |
 | Explain what the last check found, what changed since then and what waits for you | `kazproof agent prompt work project.toml --task explain` |
 | Take over an earlier audit, first as a trial run | `kazproof agent prompt work project.toml --task earlier --earlier PATH` |
 
-The agent reads, runs checks and explains. It hands over the findings with their places, what was not checked, and the decisions that wait for you, each with a recommendation. The text forbids it to decide, approve, verify, close or publish anything, and to change a document. KazProof itself refuses decisions under the name `agent`. An agent that takes another name is not stopped by that.
+The agent reads, runs checks, [judges what the rules found](JUDGE.md) and explains. For every verdict it needs a proof in your files, which KazProof checks letter by letter, and you can overrule it. With the task `explain`, or if the judge is off in the project, it only reads and explains. It hands over the findings with their places, what was not checked, and the decisions that wait for you, each with a recommendation. The text forbids it to approve, verify, close or publish anything, and to change a document. KazProof itself refuses decisions under the name `agent`. An agent that takes another name is not stopped by that.
 
 What an agent reads goes to whoever runs its model. Do not name documents that must not go there. If the agent should have no console at all, [connect it to the server](AGENT-ACCESS.md), which can only read.
 

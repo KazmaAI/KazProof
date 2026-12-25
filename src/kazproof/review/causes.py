@@ -15,6 +15,7 @@ from ..compare.values import key_unit, show
 from ..domain import records as r
 from ..domain.scope import Scope
 from ..domain.wire import digest, plain
+from ..evidence import judged
 from ..evidence.links import PAIRED, SITE_PAGE
 from ..evidence.points import Point, key, points_of
 from ..extract.text import squash
@@ -73,10 +74,21 @@ def mechanism(store: Store, found: r.Finding) -> Mechanism:
     """The best explanation that the records give. A finding without any stands alone."""
     decisions = [store.get(d) for d in found.decisions]
     occurrence = store.get(decisions[0].occurrence)
+    if (named := _named(found, decisions)) is not None:
+        return named
     if occurrence.method in PAIRED:
         return _pages(store, found, decisions, occurrence)
     first, *others = (stated(store, found, d) for d in decisions)
     return first if all(x.key == first.key for x in others) else _alone(found)
+
+
+def _named(found: r.Finding, decisions: list[r.Decision]) -> Mechanism | None:
+    """The judge read all places and gave each mistake a name. Places with one name and one side that acts belong together."""
+    mark = (found.extra or {}).get(judged.MARKED)
+    names = {" ".join(x.split()) for x in ([mark["cause"]] if mark else [(d.extra or {}).get("cause") or "" for d in decisions if d.basis == judged.BASIS])}
+    if len(names) != 1 or not mark and any(d.basis != judged.BASIS for d in decisions) or not (name := names.pop()):
+        return None
+    return Mechanism(digest(["judge", name.casefold(), found.owner]), name[:300], mark["reason"] if mark else decisions[0].reason, found.suggested_fix or _remedy(found, ()), Scope())
 
 
 def stated(store: Store, found: r.Finding, first: r.Decision) -> Mechanism:

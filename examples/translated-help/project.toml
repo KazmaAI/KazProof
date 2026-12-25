@@ -38,3 +38,7 @@ id = "app"
 source = "app"
 languages = ["ar"]
 catalogs = [{ from = "{lang}.json", to = "{lang}.json" }]
+
+# Here the rules decide alone, so that everybody sees the same. Without this table an AI agent judges, see docs/JUDGE.md.
+[judge]
+enabled = false
