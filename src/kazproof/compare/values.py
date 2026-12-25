@@ -33,7 +33,7 @@ _MANY = {"copy": "copies", "foot": "feet", "inch": "inches"}
 _BOUND = {"le": ("max", "maximum", "limit", "limits", "cap", "quota", "quotas"), "ge": ("min", "minimum")}
 _LIMIT = {"maximum": "le", "minimum": "ge"}
 _SHOWN = {"workday": "business day", "workhour": "working hour"}
-_PRICED = {"0": "no charge", "0.5": "half the price", "1": "the full price"}
+_PRICED = {"0": "free of charge", "0.5": "half the price", "1": "the full price"}
 _SIGNED = {"celsius": "°C", "fahrenheit": "°F"}
 
 
