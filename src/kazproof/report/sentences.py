@@ -128,6 +128,7 @@ REFUSALS = {
     "nobody has looked at the evidence and found that {id} is right. Use kazproof review decide first": "لم يقارن أحد {0} بالأدلة ويجدها صحيحة. قرر ذلك أولًا.",
     "{x} decided that the statement is right, somebody else has to withdraw the finding": "قرر «{0}» أن العبارة صحيحة. يجب أن يسحب الملاحظة شخص آخر.",
     "the statement is still in its document. Only one that kazproof watch could not find any more can be removed": "ما زالت العبارة موجودة في مستندها. لا تُزال إلا عبارة لم يعد الفحص يجدها.",
+    "{id} is about a difference that these pages no longer have": "الاختلاف الذي تتحدث عنه {0} لم يعد موجودًا بين الصفحتين.", "{id} rests on several answers, name one of {list}": "تستند {0} إلى عدة إجابات. اختر واحدة منها: {1}.",
     "{id} has no evidence for {x}": "لا يوجد دليل لـ {0} عن هذا السؤال.",
     "name a finding, comparison, decision, statement or recheck, {id} is a {kind}": "تعذّر عرض هذا هنا، لأنه {1}.",
     "{id} stands in no document any more": "لم تعد {0} موجودة في أي مستند.",

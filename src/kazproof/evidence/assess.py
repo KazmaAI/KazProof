@@ -24,7 +24,8 @@ from .authority import VERSION as AUTHORITY
 from .authority import Authority, Candidate, Ruling, scope_key, statement_time, weigh
 from .links import PAIRED, WITHDRAWN
 from .past import Past, past_of
-from .points import Comparison, judge, news, points_of
+from .points import ANSWERS, Comparison, judge, news, points_of, said_of
+from .points import key as mark
 from .resolve import Prior, Resolution, cut, quotes, resolve, wording
 from .stated import Glossary, passage_of
 from .view import Unreadable, View
@@ -73,6 +74,9 @@ def answer(store: Store, ident: str) -> r.Decision:
     return newer if newer is not None and newer.supersedes and r.split_ref(newer.supersedes)[0] == decision.id else decision
 
 
+APART = "apart"  # in `extra` of a withdrawn decision, that the page is still there and only its comparison is gone
+
+
 class Assessor:
     def __init__(self, store: Store, sources: Iterable[r.SourceRecord], rules: Iterable[Any], moment: str, *,
                  current: Callable[[str], View | None], older: Callable[[str], View], reuse: bool = False, looked: Mapping[str, str] | None = None, since: int = 0, max_age: int | None = None,
@@ -91,6 +95,7 @@ class Assessor:
         self._comparisons: dict[tuple[str, str], Comparison] = {}
         self._past = past or (lambda source: past_of(store, source))
         self._looked, self._order, self._since = dict(looked or {}), {}, since
+        self.said: dict[str, Mapping[str, Any]] = {}  # by decision, what a person is about to say about single differences of two pages
         self.lost: set[str] = set()  # earlier snapshots that cannot be read any more
         self.now = utc_text(store.clock())
         self.confirmed: frozenset[tuple[str, str]] = frozenset()  # source and revision name that the current view was taken at
@@ -404,7 +409,7 @@ class Assessor:
             return values.Judgment("unknown", f"the recorded run {run['name']} tested another revision than the captured product")
         return judgment
 
-    def candidates(self, claim: r.Claim, bindings: list[r.Binding], target: r.SourceRecord) -> tuple[list[Candidate], list[Any], list[r.Evidence]]:
+    def candidates(self, claim: r.Claim, bindings: list[r.Binding], target: r.SourceRecord, said: Mapping[str, Any] = {}) -> tuple[list[Candidate], list[Any], list[r.Evidence]]:
         found, key, records = [], [], []
         for binding in sorted(bindings, key=lambda b: b.selector):
             selector, evidence, why = self.evidence(binding.selector)
@@ -429,7 +434,7 @@ class Assessor:
             if evidence is not None and evidence.status == "resolved" and selector.form == "statement":
                 judgment = self._compared(claim, selector, binding, (scope, claim.scope.inherit(target.scope)))
             elif evidence is not None and selector.form == "counterpart":
-                judgment = judge(evidence.observed)
+                judgment = judge(evidence.observed, said)
             elif evidence is not None and evidence.status == "resolved" and selector.form in PROGRAM:
                 judgment = usage.judge(passage_of(claim.id, claim, Glossary(()), source="", path=""), evidence.observed) if evidence.observed is not None else \
                     values.Judgment("unknown", f"{selector.key} is too large to compare")
@@ -458,7 +463,7 @@ class Assessor:
         occurrence, note = self.locate(stored, claim)
         if occurrence.state == "removed":
             known = [d for d in self.store.referrers(ident, kind="decision", role="occurrence")] if occurrence.method in PAIRED else []
-            return [self._withdrawn(occurrence, claim, d.question, "Kazproof no longer compares this page. It was removed, or the project describes its counterpart differently.") for d in known]
+            return [self._withdrawn(occurrence, claim, d.question, "Kazproof no longer compares this page. It was removed, or the project describes its counterpart differently.", self._there(occurrence)) for d in known]
         moved = [occurrence] if occurrence is not stored else []
         by_question: dict[str, list[r.Binding]] = {}
         for binding in self.store.referrers(claim.id, kind="binding"):
@@ -487,14 +492,14 @@ class Assessor:
         products = [s.scope for _, s in sorted(self.sources.items()) if s.role == "behavior" and "version" in s.scope.dims] if target.role == "obligation" else []
         if imported is None and all(b.role == "none" for b in bindings):
             return self._withdrawn(occurrence, claim, question)
-        candidates, parts, records = self.candidates(claim, [b for b in bindings if b.role != "none"], target)
+        prior = self.store.find(name := decision_id(occurrence.id, question))
+        said = self.said.get(name, said_of(prior)) if occurrence.method in PAIRED else {}
+        candidates, parts, records = self.candidates(claim, [b for b in bindings if b.role != "none"], target, said)
         unsure = doubtful(occurrence, records, {c.ref for c in candidates})
         statement = [claim.text, *(plain(getattr(claim, n)) for n in r.MATERIAL), list(claim.context), occurrence.source, occurrence.edition,
                      occurrence.state]
         key = digest([ENGINE, statement, question, self.authority.key(claim, question), [target.name, target.role, plain(target.scope)],
                       parts, imported.ref if imported else None, *([[plain(s) for s in products]] if products else []), *([["unsure", *unsure]] if unsure else [])])
-        name = decision_id(occurrence.id, question)
-        prior = self.store.find(name)
         ruling = weigh(claim, occurrence, target, question, candidates, self.authority, self.moment, products)
         result = Assessment(occurrence, claim, question, prior, "fresh", records=list(records), ruling=ruling, key=key)
         if prior is not None and prior.dependency_key == key:
@@ -502,6 +507,8 @@ class Assessor:
         common = dict(id=name, rev=1, project=self.store.project, occurrence=occurrence.ref, question=question, dependency_key=key,
                       expires_at=ruling.expires_at)
         proof = tuple(e.ref for e in records)
+        there = {mark(p)[:16] for e in records if isinstance(e.observed, Mapping) and "points" in e.observed for p in points_of(e.observed)} if said else set()
+        kept = {ANSWERS: held} if (held := {k: plain(v) for k, v in said.items() if k in there}) else {}  # A difference that is gone needs no answer, and another one has none.
         compared = any(c.form in ("statement", *PROGRAM) or c.form == "receipt" and claim.predicate is None for c in candidates)
         settled = any(c.judgment.state != "unknown" for c in ruling.used if c.judgment is not None) or occurrence.method in PAIRED
         if not unsure and (settled or claim.predicate is not None and not compared):
@@ -509,7 +516,7 @@ class Assessor:
                                   evidence=tuple(c.ref for c in ruling.used if c.ref) or proof, policy=self._policy(claim, question, target),
                                   breakdown=ruling.breakdown, decision_owner=ruling.owner,
                                   supersedes=imported.ref if imported else None,
-                                  extra={"replaces_review": prior.ref} if prior and prior.basis == "reviewed" else None, **common)
+                                  extra={**({"replaces_review": prior.ref} if prior and prior.basis == "reviewed" else {}), **kept} or None, **common)
         elif prior is not None and prior.basis in ("reviewed", "imported") and (imported is None or prior.supersedes == imported.ref):
             result.state, result.reasons = "stale", self._differences(prior, claim, records)
             return result
@@ -533,14 +540,19 @@ class Assessor:
         result.records.append(decision)
         return result
 
-    def _withdrawn(self, occurrence: r.Occurrence, claim: r.Claim, question: str, why: str = "The statement no longer says anything about the evidence it was linked to.") -> Assessment:
+    def _there(self, occurrence: r.Occurrence) -> bool:
+        """Whether a page that is no longer compared still exists, also if the project leaves it out now."""
+        view = self.view(occurrence.source)
+        return view is None or occurrence.path in view.entries or any(occurrence.path == x.path or occurrence.path.startswith(f"{x.path.rstrip('/')}/") for x in view.manifest.ignored)
+
+    def _withdrawn(self, occurrence: r.Occurrence, claim: r.Claim, question: str, why: str = "The statement no longer says anything about the evidence it was linked to.", there: bool = False) -> Assessment:
         """The statement was reworded and says nothing about this question any more."""
         prior = self.store.find(decision_id(occurrence.id, question))
         result = Assessment(occurrence, claim, question, prior, "fresh")
         if prior is not None and prior.method != WITHDRAWN:
             result.decision = r.Decision(id=prior.id, rev=prior.rev + 1, project=self.store.project, occurrence=occurrence.ref, question=question, verdict="insufficient",
                                          reason=why, method=WITHDRAWN, actor="kazproof",
-                                         decided_at=self.now, dependency_key=digest([ENGINE, WITHDRAWN, claim.id]))
+                                         decided_at=self.now, dependency_key=digest([ENGINE, WITHDRAWN, claim.id]), extra={APART: True} if there else None)
             result.state, result.reasons = "revised", ("the statement changed",)
             result.records = [result.decision]
         return result

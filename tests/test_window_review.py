@@ -426,6 +426,14 @@ class PageTests(ReviewCase):
                 for text in ("right.one", "right.correct", "right.fits", "right.differs", "right.unknown", "right.neither", "right.look"):
                     self.assertEqual(say(text, language) in shown[name], text in texts, (name, text, language))
             self.assertIn("help/en/return.md", shown["settled"].partition(say("right.correct", language))[2])
+        pair = self.looked(found["settled"])["decision"]
+        self.open(f"/decision/{pair}")
+        self.assertIn(say("settles.every", count=2), self.page.text("#page"))  # An answer about both pages says how much it answers.
+        self.open(f"/finding/{found['settled']}")
+        self.assertNotIn(say("settles.every", count=2), self.page.text("#page"))
+        self.decide("supported", "Another rule holds for the Arabic branch", button="save.stay")
+        self.ready("document.querySelector('.review-note')")
+        self.assertEqual([self.looked(found[x])["state"] for x in ("settled", "unknown")], ["corrected", "waiting"], "the other difference of this page has no answer yet")
         self.assertEqual(self.page.errors, [])
 
     def test_the_list_with_its_filters(self):

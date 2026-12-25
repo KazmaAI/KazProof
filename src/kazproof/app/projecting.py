@@ -15,7 +15,7 @@ from ..domain import records as r
 from ..domain.wire import utc_text
 from ..evidence import comparisons
 from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs
-from ..evidence.points import key, points_of
+from ..evidence.points import key, points_of, written
 from ..evidence.view import View
 from ..report import view as v
 from ..review import causes
@@ -214,7 +214,7 @@ class Projection:
                 observed = self.proof(ref).observed
                 for point in points_of(observed) if isinstance(observed, Mapping) and "points" in observed else ():
                     if key(point)[:16] in keys:
-                        yield v.Difference(place=r.split_ref(decision.occurrence)[0], kind=point.kind, severity=point.severity, told=point.told, written=point.text, shown=point.shown, line=point.line or None,
+                        yield v.Difference(place=r.split_ref(decision.occurrence)[0], kind=point.kind, severity=point.severity, told=point.told, written=written(point), shown=point.shown, line=point.line or None,
                                            shown_line=point.shown_line or None, view=point.view)
 
     def finding_row(self, item: r.Finding, before: Mapping[str, str] | None) -> v.Finding:
@@ -403,9 +403,9 @@ def _since(before: str | None, now: str) -> str | None:
     """What happened to a finding after the earlier state. Nothing if it is still as open as it was."""
     waiting = "awaiting_verification"
     if before is None:
-        return "new" if now not in (*r.CLOSED, waiting) else "passed"
-    if before in (*r.CLOSED, waiting) and now not in (*r.CLOSED, waiting):
+        return "new" if now not in (*r.IDLE, waiting) else "passed"
+    if before in (*r.IDLE, waiting) and now not in (*r.IDLE, waiting):
         return "reopened"
-    if now == before or now not in (*r.CLOSED, waiting):
+    if now == before or now not in (*r.IDLE, waiting) or now == "uncompared":  # Nobody settled that one.
         return None
     return "corrected" if now == waiting else now

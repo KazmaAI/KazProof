@@ -18,7 +18,7 @@ from .view import Finding, Place, Report, Spot, scope_text
 
 SCHEMA, VERSION = "https://json.schemastore.org/sarif-2.1.0.json", "2.1.0"
 LEVELS = {"Critical": "error", "High": "error", "Medium": "warning", "Low": "note"}
-SHOWN = ("open", "triaged", "proposed", "applied", "awaiting_verification", "deferred", "accepted")
+SHOWN = ("open", "triaged", "proposed", "applied", "awaiting_verification", "deferred", "accepted", "uncompared")
 SINCE = {"new": "new", "reopened": "new", "corrected": "updated", "accepted": "updated"}
 TOP = "%SRCROOT%"
 _LINK = re.compile(r"\[(?=[^\]]*\]\()")
@@ -83,7 +83,7 @@ class Writer:
         return {"ruleId": visible(item.type), "ruleIndex": self.types.index(item.type), "level": LEVELS[item.severity], "message": message(text), "locations": [self.place(self.places[p]) for p in item.places],
                 **({"relatedLocations": related} if related else {}), **({"partialFingerprints": {"kazproofFinding/v1": item.id}} if not (shared and hidden("ids")) else {}),
                 **({"baselineState": SINCE.get(item.since or "", "unchanged")} if self.report.since else {}),
-                **({"suppressions": [{"kind": "external", "status": "accepted", **({"justification": visible(item.reason)} if item.reason else {})}]} if item.status == "accepted" else {}), "properties": about}
+                **({"suppressions": [{"kind": "external", "status": "accepted", **({"justification": visible(item.reason)} if item.reason else {})}]} if item.status in ("accepted", "uncompared") else {}), "properties": about}  # Neither is something to correct now.
 
     def run(self) -> dict[str, Any]:
         report = self.report

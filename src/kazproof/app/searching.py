@@ -11,7 +11,7 @@ from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import digest
 from ..evidence.links import PAIRED, decisions
-from ..evidence.points import key, points_of
+from ..evidence.points import key, points_of, written
 from ..extract.text import fold
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
@@ -25,9 +25,9 @@ from .workspace import open_store
 TOLD = {present.STANDS: "Its sentence still stands there", present.CHANGED: "Its sentence is not on the page now", present.GONE: "The page is not in the source now", present.UNREAD: "Nobody can tell whether its sentence still stands there"}
 DECIDED = "decided"  # what a person answered about a statement and its evidence
 KINDS = ("finding", *reviewing.KINDS, DECIDED)
-STATES = ("waiting", "confirmed", "corrected", "deferred", "accepted", "answered", "closed")
+STATES = ("waiting", "confirmed", "corrected", "deferred", "accepted", "answered", "uncompared", "closed")
 # A finding that somebody confirmed waits for its correction and no longer for an answer.
-FINDINGS = {"open": "waiting", "triaged": "confirmed", "proposed": "confirmed", "applied": "confirmed", "awaiting_verification": "corrected", "deferred": "deferred", "accepted": "accepted", "closed": "closed", "withdrawn": "closed"}
+FINDINGS = {"open": "waiting", "triaged": "confirmed", "proposed": "confirmed", "applied": "confirmed", "awaiting_verification": "corrected", "deferred": "deferred", "accepted": "accepted", "uncompared": "uncompared", "closed": "closed", "withdrawn": "closed"}
 FACETS = ("kind", "severity", "state", "owner", "source", "document", "language")
 SHOWN, MOST = 20, 200
 LISTED = 300  # documents that a list for choosing one can hold
@@ -111,7 +111,7 @@ def _pages(store: Any, answer: r.Decision, finding: r.Finding | None = None) -> 
     selector = store.get(one.selector)
     source, path = selector.source.partition(":")[2], (one.locator.path if one.locator else None) or selector.path
     return {"page": True, "aspects": list(dict.fromkeys(p.kind for _, p in found)), "shown": first.shown if said else "",
-            "against": {"source": source, "path": path, "language": "", "text": first.text if said else "", "place": f"{source}/{path}{f':{first.line}' if first.line else ''}"}}
+            "against": {"source": source, "path": path, "language": "", "text": written(first) if said else "", "place": f"{source}/{path}{f':{first.line}' if first.line else ''}"}}
 
 
 def _entry(kind: str, ident: str, side: Mapping[str, Any], *, state: str, status: str, question: str | None, reason: str, documents: Iterable[tuple[str, str]] = (), **more: Any) -> dict[str, Any]:

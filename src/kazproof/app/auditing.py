@@ -277,8 +277,8 @@ def standing(store: Store, basis: Mapping[str, Any] | None = None, lost: Collect
         duties += occurrence.state == "current" and occurrence.source in ruling and occurrence.id not in decided and r.split_ref(occurrence.claim)[0] in demands
     found = list(store.heads("finding"))
     findings = Counter(f.status for f in found)
-    severity = Counter(f.severity for f in found if f.status not in r.CLOSED)
-    owners = Counter(f.owner for f in found if f.status not in r.CLOSED)
+    severity = Counter(f.severity for f in found if f.status not in r.IDLE)
+    owners = Counter(f.owner for f in found if f.status not in r.IDLE)
     evidence = Counter(e.status for e in proofs(store))
     packets = [p for p in store.heads("packet") if p.status in ("open", "claimed")]
     undecided = sum(d.method == "unjudged" for d in current)
@@ -364,6 +364,7 @@ def summary_line(state: dict[str, Any]) -> str:
     carried = state["basis"].get("imported", 0)
     parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + ([f"{carried} of these said by the earlier audit only"] if carried else []) + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else []) + ([f"{state['agreeing']} agreeing with a document that decides"] if state["agreeing"] else [])
     return ", ".join([*parts, f"{count(state['review'] + state['undecided'], 'statement')} waiting for a person", count(open_findings(state), "open finding") + (f" ({_owners(state)})" if open_findings(state) else ""),
+                      *([f"{count(apart, 'finding')} no longer compared"] if (apart := state["findings"].get("uncompared", 0)) else []),
                       *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
                       *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else []),
                       *([f"{count(state[k], 'page')} {told}" for k, told in READING.items() if state[k]])])
@@ -376,7 +377,7 @@ def _owners(state: dict[str, Any]) -> str:
 
 
 def open_findings(state: dict[str, Any]) -> int:
-    return sum(n for k, n in state["findings"].items() if k not in r.CLOSED)
+    return sum(n for k, n in state["findings"].items() if k not in r.IDLE)
 
 
 def reevaluate(store: Store, project: Project, moment: str, *, actor: str) -> tuple[Any, ...]:

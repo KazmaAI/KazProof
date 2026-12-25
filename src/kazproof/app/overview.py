@@ -104,6 +104,7 @@ def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
         halted = None  # A later check came to its end.
     state, waits, reports = listing.once("standing", store, standing), listing.waiting(store, project), take(store, project, project.sources, actor="", capture=False)
     corrected = sum(p.kind == "finding" and p.status == "awaiting_verification" for p in waits.points)  # Counted apart from what is still wrong, as `kazproof review search` does.
+    apart = len(store.lookup("status", "uncompared", kind="finding"))  # Nobody corrected these, and nobody compares them now.
     severity, relations = waits.grades("finding", r.SEVERITIES), waits.grades("comparison", comparing.WORK)
     came = reach(state, completeness(reports)) if done else ""
     return {"begun": store.count("snapshot") > 0, "compared": store.ran("compare"), "check": _run(done[-1]) if done else None, "before": _run(done[-2]) if len(done) > 1 else None, "runs": [_run(x) for x in reversed(done[-RUNS:])],
@@ -111,11 +112,11 @@ def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
             "since": _since(store, done[-2], done[-1]) if len(done) > 1 else None, "standing": state, "never_read": never_read(store, [s.id for s in project.sources]), "earlier": sum(1 for _, audit in store.values("finding", "origin.namespace") if audit),
             "complete": came in ("complete", "waiting"), "reach": came,
             "waiting": {"total": sum(waits.kinds.values()), "decide": waits.decide, "correct": len(waits.points) - waits.decide - corrected, "kinds": waits.kinds, "findings": sum(severity.values()), "severity": severity, "relations": relations,
-                        "corrected": corrected}}, waits
+                        "corrected": corrected, "uncompared": apart}}, waits
 
 
 NOTHING: Mapping[str, Any] = {"begun": False, "compared": False, "check": None, "before": None, "runs": [], "interrupted": None, "outdated": [], "since": None, "standing": None, "never_read": [], "earlier": 0, "complete": False, "reach": "",
-                              "waiting": {"total": 0, "decide": 0, "correct": 0, "kinds": {}, "findings": 0, "severity": {}, "relations": {}, "corrected": 0}}
+                              "waiting": {"total": 0, "decide": 0, "correct": 0, "kinds": {}, "findings": 0, "severity": {}, "relations": {}, "corrected": 0, "uncompared": 0}}
 
 
 def _seen(store: Store | None, project: Project, at: datetime | None) -> dict[str, Any]:

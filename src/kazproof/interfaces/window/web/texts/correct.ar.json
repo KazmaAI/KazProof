@@ -282,6 +282,7 @@
  "correct.finding.accepted": "مقبولة كما هي",
  "correct.finding.withdrawn": "مسحوبة",
  "correct.finding.deferred": "مؤجلة",
+ "correct.finding.uncompared": "لم تعد تُقارن",
  "correct.cause.candidate": "غير مؤكدة",
  "correct.cause.confirmed": "مؤكدة",
  "correct.cause.disputed": "محل خلاف",

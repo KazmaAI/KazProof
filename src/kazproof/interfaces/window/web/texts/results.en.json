@@ -54,6 +54,7 @@
  "results.incomplete.open.of": "Of these, findings: {findings}, differences: {differences}, other questions: {questions}",
  "results.incomplete.correct": "Confirmed, now in the corrections: {count}",
  "results.incomplete.corrected": "Corrected, not verified: {count}",
+ "results.incomplete.uncompared": "No longer compared: {count}",
  "results.incomplete.agreeing": "Agree with a document that decides, not confirmed: {count}",
  "results.incomplete.unlinked": "Statements without any evidence: {count}",
  "results.incomplete.unproven": "Statements that their evidence does not prove: {count}",

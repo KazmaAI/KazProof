@@ -277,7 +277,7 @@ class SiteAuditTests(SiteCase):
         self.cli("audit", self.config, code=1)
         self.describe("")
         report = self.run_json("watch", self.config, code=3)  # Nothing is left that could be examined.
-        self.assertEqual((report["result"]["standing"]["pages"], [x[0] for x in self.findings().values()]), ({}, ["awaiting_verification"]))
+        self.assertEqual((report["result"]["standing"]["pages"], [x[0] for x in self.findings().values()]), ({}, ["uncompared"]))
         self.describe()
         self.cli("watch", self.config, code=1)
         self.assertEqual([x[0] for x in self.findings().values()], ["open"])

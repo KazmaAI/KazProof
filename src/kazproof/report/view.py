@@ -12,7 +12,7 @@ import re
 from typing import Any, Literal
 
 from ..domain.errors import IntegrityError, UnsupportedSchema
-from ..domain.records import CLOSED, FindingStatus, Operator, Owner, Question, Severity, Verdict
+from ..domain.records import IDLE, FindingStatus, Operator, Owner, Question, Severity, Verdict
 from ..domain.scope import Scope
 from ..domain.wire import Count, Positive, Structure, Text, Time, build, loads, plain
 
@@ -226,7 +226,7 @@ class Finding(Structure):
     @property
     def outstanding(self) -> bool:
         """Also true for a correction that nobody has verified."""
-        return self.status not in CLOSED
+        return self.status not in IDLE
 
 
 @dataclass(frozen=True)

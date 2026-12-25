@@ -183,7 +183,10 @@ class AuditTests(TranslationCase):
         self.cli("audit", self.config, code=1)
         self.describe("")
         report = self.run_json("watch", self.config, code=3)  # Nothing is left that could be examined.
-        self.assertEqual((report["result"]["standing"]["versions"], self.findings()["translation/value"][0]), ({}, "awaiting_verification"))
+        self.assertEqual((report["result"]["standing"]["versions"], self.findings()["translation/value"][0]), ({}, "uncompared"), "nobody corrected anything")
+        self.assertIn("1 finding no longer compared", self.cli("watch", self.config, code=None))
+        self.assertEqual(self.run_json("status", self.config, code=None)["result"]["waiting"]["uncompared"], 1)
+        self.assertEqual(self.run_json("review", "search", self.config, "--state", "uncompared", code=None)["result"]["found"], 1)
         self.describe()
         self.cli("watch", self.config, code=1)
         self.assertEqual(self.findings()["translation/value"][0], "open")
@@ -219,6 +222,44 @@ class AuditTests(TranslationCase):
         path.write_bytes(path.read_bytes() + b" ")  # Damage is still told.
         self.write("more/ar/plans.md", AR)
         self.assertIn("altered on disk", self.cli("watch", self.config, code=2) + self.stderr)
+
+    def test_an_answer_about_one_difference_leaves_the_others(self):
+        """Two differences on one page. One of them is right, and somebody says so."""
+        self.swap("docs/ar/delete.md", "30", "14")
+        self.swap("docs/ar/delete.md", "فقط ", "")
+        self.cli("audit", self.config, code=1)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            found = {f.type.partition("/")[2]: f.id for f in store.heads("finding")}
+        said = self.cli("review", "decide", self.config, found["scope"], "--verdict", "supported", "--reason", "The next line says it", "--actor", "Rana")
+        self.assertIn("1 difference left", said)
+        self.assertEqual((self.findings()["translation/scope"][0], self.findings()["translation/value"][0], self.verdicts()["ar/delete.md"]), ("awaiting_verification", "open", "contradicted"))
+        self.cli("review", "withdraw", self.config, found["scope"], "--reason", "x", "--actor", "Rana", code=2)  # It takes another person.
+        self.cli("review", "withdraw", self.config, found["scope"], "--reason", "I agree", "--actor", "Kim")
+        self.cli("review", "withdraw", self.config, found["value"], "--reason", "x", "--actor", "Kim", code=2)
+        self.swap("docs/ar/delete.md", "14", "21")  # The answer holds, because this difference is the same.
+        self.cli("watch", self.config, code=1)
+        self.assertEqual((self.findings()["translation/scope"][0], self.verdicts()["ar/delete.md"]), ("withdrawn", "contradicted"))
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            now = next(f.id for f in store.heads("finding") if f.type == "translation/value" and f.status == "open")
+        self.cli("review", "decide", self.config, now, "--verdict", "supported", "--reason", "Another rule holds there", "--actor", "Rana")
+        self.assertEqual(self.verdicts()["ar/delete.md"], "supported", "nothing is left")
+        self.swap("docs/ar/delete.md", "انقر على **حفظ**", "انقر على **إغلاق**")
+        self.cli("watch", self.config, code=1)
+        self.assertEqual((self.verdicts()["ar/delete.md"], self.findings()["translation/label"][0]), ("contradicted", "open"), "a new difference is told")
+
+    def test_other_answers_about_one_difference(self):
+        self.swap("docs/ar/delete.md", "30", "14")
+        self.cli("audit", self.config, code=1)
+        with Store.open(load_project(self.config).state, readonly=True) as store:
+            ident, = store.ids("finding")
+        for verdict, status in (("contradicted", "open"), ("insufficient", "open"), ("supported", "awaiting_verification"), ("contradicted", "open")):
+            with self.subTest(verdict):
+                self.cli("review", "decide", self.config, ident, "--verdict", verdict, "--reason", "Read both", "--actor", "Rana")
+                self.assertEqual(self.findings()["translation/value"][0], status)
+        self.swap("docs/ar/delete.md", "فقط ", "")
+        self.cli("watch", self.config, code=1)
+        self.assertIn("It answers 2 differences of these pages at once", self.cli("review", "decide", self.config, self.claim("contradicted"), "--verdict", "supported", "--reason", "Read both", "--actor", "Rana"))
+        self.assertEqual(self.verdicts()["ar/delete.md"], "supported")
 
     def test_versions_are_never_captured_before_their_originals(self):
         """Otherwise an edit between both captures would look as if the version were older."""
@@ -324,6 +365,29 @@ class SettledTests(ProjectCase):
                     found = [f for f in store.heads("finding") if f.type.startswith("translation/") and f.status == "open"]
                 self.assertEqual([f.suggested_fix for f in found], [told], [f.title for f in found])
                 self.assertEqual("which decides" in self.cli("translations", self.config, "--no-snapshot", code=1), bool(told))
+
+    def test_a_page_is_only_blamed_for_what_both_pages_state(self):
+        """If one of them only seems to lack something, if words tell the difference, or if the rule has several values, a person has to look at both."""
+        look = "docs/en/a.md says the same as rules/r.md:3, which decides. Look at both pages."
+        for name, rule, english, arabic, told in (
+                ("a value that one page lacks", "Records are kept for 30 days.", "Records are kept for 30 days.", "تُحفظ السجلات.", look),
+                ("both state it", "Records are kept for 30 days.", "Records are kept for 30 days.", "تُحفظ السجلات لمدة 14 يومًا.", "Correct docs/ar/a.md. docs/en/a.md says the same as rules/r.md:3, which decides."),
+                ("a restriction", "Only administrators can delete records.", "Only administrators can delete records.", "يمكن للمسؤولين حذف السجلات.", look),
+                ("a rule with two prices", "Extra seats cost 24 EUR or 40 EUR.", "Extra seats cost 4 EUR.", "تكلف المقاعد الإضافية 3 يورو.", ""),
+                ("a number in words", "A group has at most two leaders.", "A group has at most three leaders.", "للمجموعة قائدان على الأكثر.", None)):
+            with self.subTest(name):
+                self.write("docs/en/a.md", f"# Page\n\n{english}\n")
+                self.write("docs/ar/a.md", f"# صفحة\n\n{arabic}\n")
+                self.write("rules/r.md", f"# Rules\n\n{rule}\n")
+                self.cli("compare", self.config, code=None)
+                self.cli("audit", self.config, "--no-snapshot", code=None)
+                with Store.open(load_project(self.config).state, readonly=True) as store:
+                    found = [f for f in store.heads("finding") if f.type.startswith("translation/") and f.status == "open"]
+                if told is None:
+                    self.assertFalse(any("Correct docs/ar" in f.suggested_fix for f in found), [f.suggested_fix for f in found])
+                    continue
+                self.assertEqual([f.suggested_fix for f in found], [told], [f.title for f in found])
+                self.assertEqual([(f.extra.get("deciding") or {}).get("right", "") for f in found], ["original" if told.startswith("Correct") else ""])
 
     def test_the_document_that_is_named_is_the_one_that_shows_it(self):
         """Two rules, two documents that decide."""

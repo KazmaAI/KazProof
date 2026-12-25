@@ -338,7 +338,7 @@ def register(commands) -> None:
                lambda a: reviewing.decide(a.config, a.id, verdict=a.verdict, reason=a.reason, question=a.question, as_of=a.as_of,
                                           seen=a.seen, state_dir=a.state_dir, actor=a.actor))
     _seen(cmd)
-    cmd.add_argument("id", help="claim, occurrence or decision")
+    cmd.add_argument("id", help="claim, occurrence, decision or finding. A finding about two pages answers for its difference only")
     cmd.add_argument("--verdict", required=True, choices=["supported", "contradicted", "insufficient", "conflict"], help="what the evidence says about the statement")
     cmd.add_argument("--reason", required=True, metavar="TEXT", help="why, for the history")
     cmd.add_argument("--question", choices=["behavior", "obligation", "publication", "measurement", "translation"], help="which question is answered, needed if several are open")

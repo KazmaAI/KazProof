@@ -142,6 +142,7 @@
  "reports.status.accepted": "مقبولة كما هي",
  "reports.status.withdrawn": "مسحوبة",
  "reports.status.deferred": "مؤجلة",
+ "reports.status.uncompared": "لم تعد تُقارن",
  "reports.since.new": "جديدة",
  "reports.since.reopened": "فُتحت مجددًا",
  "reports.since.corrected": "مصحَّحة ولم يُتحقق منها",

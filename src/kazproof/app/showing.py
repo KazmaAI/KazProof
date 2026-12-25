@@ -16,6 +16,7 @@ from ..domain.errors import Conflict, IntegrityError, InvalidInput, NotFound
 from ..domain.wire import plain, utc_text
 from ..evidence.assess import Assessment, Assessor
 from ..evidence.links import DERIVED, PAIRED, TRANSLATED, linked
+from ..evidence.points import written
 from ..extract.regions import PROSE
 from ..extract.text import squash
 from ..project import Project, load_project
@@ -175,7 +176,8 @@ class Desk:
         """The differences of two whole pages. A finding names those that it is about."""
         points = [p for _, p in searching.named(found, piece.record if piece.kind == "finding" else None, piece.decision.id if piece.decision else "")]
         if points:
-            piece.more["points"] = [{"kind": p.kind, "severity": p.severity, "told": p.told, "written": p.text, "shown": p.shown, "line": p.line, "shown_line": p.shown_line, "heading": list(p.heading), "open": p.open} for p in points[:DIFFERENCES]]
+            piece.more["settles"] = len(points) if piece.kind != "finding" else 1
+            piece.more["points"] = [{"kind": p.kind, "severity": p.severity, "told": p.told, "written": written(p), "shown": p.shown, "line": p.line, "shown_line": p.shown_line, "heading": list(p.heading), "open": p.open} for p in points[:DIFFERENCES]]
 
     def finding(self, item: r.Finding) -> Piece:
         answers = [self.store.get(d) for d in item.decisions]
@@ -324,6 +326,9 @@ class Desk:
         if piece.asked is None:
             raise InvalidInput(f"{piece.place.id} has no evidence for {piece.question}")
         reviewing.there([piece.asked])
+        if piece.kind == "finding" and reviewing.about(piece.record):
+            reviewing.asked(self.store, self.worker, piece.record)
+            return
         reviewing.answered(self.store, piece.asked, verdict, "-", self.actor, utc_text(self.store.clock()))
 
     def answers(self, piece: Piece) -> tuple[list[str], dict[str, str]]:

@@ -5,7 +5,7 @@ const PEOPLE = ["html", "dashboard", "pdf", "markdown"], TABLES = ["xlsx", "csv"
 const ENDINGS = { dashboard: ".html", markdown: ".md" };
 const WITHOUT_LANGUAGE = ["csv", "json", "jsonl", "sarif"], AS_TEXT = ["md", "json", "jsonl", "csv", "sarif"];
 const FILTERS = { severity: ["Critical", "High", "Medium", "Low"], owner: ["docs", "product", "publication", "translation", "policy", "unassigned"],
-  status: ["open", "triaged", "proposed", "applied", "awaiting_verification", "closed", "accepted", "withdrawn", "deferred"],
+  status: ["open", "triaged", "proposed", "applied", "awaiting_verification", "closed", "accepted", "withdrawn", "deferred", "uncompared"],
   since: ["new", "reopened", "corrected", "closed", "withdrawn", "accepted", "passed"], question: ["behavior", "obligation", "publication", "measurement", "translation"] };
 const LINES = 200, SIGNS = 60000; // of a preview as text
 const wishes = new Map(); // what a person chose, by project, so that another language of the window loses nothing

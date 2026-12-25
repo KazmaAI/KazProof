@@ -32,7 +32,7 @@ def trend(store: Store) -> tuple[board.Day, ...]:
     for item in store.heads("finding"):
         waiting = False
         for old in store.history(item.id):
-            if (now := old.status not in r.CLOSED) != waiting:
+            if (now := old.status not in r.IDLE) != waiting:
                 (new if now else settled)[store.written(old.ref)[1][:10]] += 1
                 waiting = now
     left, found = 0, []
