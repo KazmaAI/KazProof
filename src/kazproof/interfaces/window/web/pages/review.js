@@ -8,7 +8,7 @@ const FILTERS = ["text", "judged", "kind", "state", "severity", "owner", "langua
 const KINDS = ["finding", "recheck", "undecided", "comparison", "uncertain", "unclassified", "decided"];
 const RELATIONS = ["conflict", "outdated", "disagreement", "stale", "upcoming", "unclear", "qualifier", "basis", "missing", "extra", "order"];
 const STAGES = ["waiting", "confirmed", "corrected", "deferred", "accepted", "answered", "closed"], SEVERITIES = ["Critical", "High", "Medium", "Low"], OWNERS = ["docs", "product", "publication", "translation", "policy", "unassigned"];
-const ASPECTS = new Set(["value", "currency", "code", "polarity", "unit", "scope", "plan", "version", "quantifier", "strength", "condition", "exception", "wording", "step", "edition", "start", "statement", "rate", "date", "period", "clock", "population", "reference", "revision", "ended", "page", "age",
+const ASPECTS = new Set(["value", "currency", "code", "polarity", "unit", "scope", "plan", "version", "quantifier", "strength", "condition", "exception", "wording", "step", "edition", "start", "statement", "rate", "date", "period", "clock", "population", "reference", "revision", "ended", "over", "notation", "page", "age",
   "added", "address", "agreement", "comment", "content", "description", "direction", "draft", "error", "fallback", "hidden", "image", "index", "label", "language", "layout", "link", "meaning", "metadata", "missing", "more", "notice", "order", "origin", "placeholder", "plural", "review", "section", "spelling", "stale", "stray", "string",
   "style", "term", "title", "twice", "unread", "untranslated"]);
 // The word in an address, and the beginning of the number that belongs to it.

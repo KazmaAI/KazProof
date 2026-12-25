@@ -40,7 +40,7 @@ def _urgent(item: Any) -> tuple[int, int, str]:
     """Findings first and the gravest of them, then what documents say differently."""
     if item.kind == "finding":
         return 0, r.SEVERITIES.index(item.severity), item.id
-    return (1, comparing.WORK.index(item.relation), item.id) if item.kind == "comparison" and item.relation in comparing.WORK else (2, 0, item.id)
+    return (1, comparing.urgency(item.relation, item.differences), item.id) if item.kind == "comparison" and item.relation in comparing.WORK else (2, 0, item.id)
 
 
 def _described(store: Store, today: present.Today, item: Any, change: str, judge: bool) -> dict[str, Any]:
@@ -130,7 +130,7 @@ def _seen(store: Store | None, project: Project, at: datetime | None) -> dict[st
     rows = listing.every(store, project, views, now, waits.points)
     unread, changed = sorted((x for x in rows if x.state in TROUBLE), key=lambda x: STATES.index(x.state)), [x for x in rows if x.change]
     told |= {"workspace": store is not None, "files": {k: n for k in STATES if (n := sum(x.state == k for x in rows))}, "statements": sum(x.statements for x in rows), "sources": listing.sources(store, project, views, rows, now),
-             "unread": len(unread), "listed": [listing.wire(store, x) for x in unread[:SHOWN]], "now": None if now is None else _disk(now, changed), "languages": pairs.captured(project, views)}
+             "unread": len(unread), "listed": [listing.wire(store, x) for x in unread[:SHOWN]], "now": None if now is None else _disk(now, changed), "languages": pairs.captured(project, views), "aside": comparing.aside(store) if store else []}
     return told
 
 
@@ -175,6 +175,7 @@ def _lines(result: Mapping[str, Any]) -> list[str]:
     for row in result["sources"]:
         lines.append(f"{row['source']}  {row['role']}  {counts_line(row['files']) or ('no file' if row['captured'] or now else 'not captured yet')}")
         lines += [f"  {g['subject']} ({g['reason']}) {g['detail']}".rstrip() for g in row["gaps"]]
+    lines += comparing.aside_lines(result["aside"])
     lines += [f"  {x['source']}/{x['path']}  {TOLD[x['state']]}" + (f", {x['why'][0]['detail'] or x['why'][0]['reason']}" if x["why"] else "") for x in result["listed"]]
     if result["unread"] > len(result["listed"]):
         lines.append(f"  {result['unread'] - len(result['listed'])} more, see kazproof documents {' '.join(f'--state {x}' for x in TROUBLE)}")

@@ -167,6 +167,14 @@ class SentenceTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(self.state(table.format(text), takes="text", meaning=help_, effect="read")[0], expected)
 
+    def test_the_words_of_the_program_with_a_name_in_them(self):
+        """A name such as `no_claim` in the description is blanked for other questions, and the page still repeats every word."""
+        help_ = "what the evidence says about the statement. no_claim: nothing in it can be right or wrong"
+        table = "| Option | Meaning |\n| --- | --- |\n| `--days` | {} |\n"
+        for text, expected in ((help_.capitalize() + ".", "agrees"), (help_.capitalize().replace("no_claim: nothing", "no_claim: something"), "unknown")):
+            with self.subTest(text):
+                self.assertEqual(self.state(table.format(text), takes="text", meaning=help_, effect="read")[0], expected)
+
     def test_a_description_that_denies_only_one_of_two_things(self):
         help_ = "show it to reviewers, but do not decide with it"
         for text, expected in (("`--days` shows it to reviewers.", "agrees"), ("`--days` does not show it to reviewers.", "disagrees"), ("`--days` decides with it.", "disagrees"), ("`--days` does not decide with it.", "agrees"),

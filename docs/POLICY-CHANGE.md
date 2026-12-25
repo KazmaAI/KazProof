@@ -19,6 +19,8 @@ $ kazproof compare project.toml
 support-policy  4 agrees, 1 conflict, 1 missing, 3 upcoming
   2 statements without a governing one, 0 governing without a page
   not compared: 1, the page is an archive
+Set aside, and compared with nothing: 1 page
+  archive/returns-2025.md  holds no more: status: archived
 published pages  1 basis
 2 sentences repeated at 4 places
 
@@ -42,17 +44,41 @@ missing  Phone support is available for customers in Germany.  (policy/support.m
 
 The new edition of the policy is known already, so three places are announced for 1 July. One training page is wrong today. The archived page of 2025 is not compared, because it describes its own time.
 
-KazProof only proposes. A person confirms that the pairs are about the same subject, and may dismiss what is no problem.
+KazProof only proposes. A person confirms that the pairs are about the same subject, and may dismiss what is no problem. Agreements in other words are confirmed by their IDs, after somebody read both sentences, because a wrong one would hide a mistake for good.
 
 ```console
-$ kazproof review accept project.toml --relation agrees --relation upcoming --relation conflict --reason "Same subject" --actor mona
+$ kazproof statements project.toml --lacking agrees
+4 statements
+
+help/ar/returns.md
+  5  checkable  تُدفع المبالغ المستردة خلال 10 أيام.
+      agrees with policy/returns-2026.md:10  Refunds are paid within 10 days.  comparison:154b8165b8a66c67a3e36cbd
+      claim:5d5a0d92f2c34fbdb0fb8876  waits for somebody who confirms it
+
+help/returns.md
+  5  checkable  We pay refunds within 10 days.
+      agrees with policy/returns-2026.md:10  Refunds are paid within 10 days.  comparison:d340ae1f8529f92eaac07860
+      claim:f9ceca6d095c41cfbac15132  waits for somebody who confirms it
+  7  checkable  You cannot return opened software.
+      agrees with policy/returns-2026.md:12  Opened software cannot be returned.  comparison:436ff146d02421f4fd22a0f3
+      claim:076de3fb9c20d154e4e2163d  waits for somebody who confirms it
+
+help/support.md
+  3  checkable  We answer support requests within 2 days.
+      agrees with policy/support.md:8  Support requests are answered within 2 days.  comparison:3522559a4aafc3ffda8f5075
+      claim:60ff9ecd2b7844eb239df055  waits for somebody who confirms it
+
+$ kazproof review accept project.toml comparison:154b8165b8a66c67a3e36cbd comparison:3522559a4aafc3ffda8f5075 comparison:436ff146d02421f4fd22a0f3 comparison:d340ae1f8529f92eaac07860 --reason "Same subject" --actor mona
 accepted  comparison:154b8165b8a66c67a3e36cbd  help/ar/returns.md:5  تُدفع المبالغ المستردة خلال 10 أيام.
-accepted  comparison:18d3b7bb61910afc055a84fa  training/first-week.md:5  Answer support requests within 3 days.
 accepted  comparison:3522559a4aafc3ffda8f5075  help/support.md:3  We answer support requests within 2 days.
 accepted  comparison:436ff146d02421f4fd22a0f3  help/returns.md:7  You cannot return opened software.
+accepted  comparison:d340ae1f8529f92eaac07860  help/returns.md:5  We pay refunds within 10 days.
+Run kazproof watch to decide them.
+
+$ kazproof review accept project.toml --relation upcoming --relation conflict --reason "Same subject" --actor mona
+accepted  comparison:18d3b7bb61910afc055a84fa  training/first-week.md:5  Answer support requests within 3 days.
 accepted  comparison:47473a7dbfb91c7564f61f45  training/first-week.md:3  Tell customers that they can return a product within 30 days after delivery.
 accepted  comparison:47e2ae69b7df01ac7babba2f  help/returns.md:3  You can return a product within 30 days after delivery.
-accepted  comparison:d340ae1f8529f92eaac07860  help/returns.md:5  We pay refunds within 10 days.
 accepted  comparison:f8c84b755b3515f1d15dcfb1  help/ar/returns.md:3  يمكن للعملاء إرجاع المنتج خلال 30 يومًا بعد التوصيل.
 Run kazproof watch to decide them.
 
@@ -240,14 +266,11 @@ Changed
 
 Direct effects: 0 of 3 rechecked answers
 
-In documents: 2 new points
+In documents: 1 new point
   disagreement  Refunds are paid within 10 days.  (policy/returns-2027.md:11)
     policy/support.md:10  Refunds are paid within 20 days.  comparison:898fbc200e223f35b61b2079
       value: at most 20 days, first: at most 10 days
-  missing  Refunds are paid within 20 days.  (policy/support.md:10)
-    comparison:796619a42061fd512cb6158d
-      statement: not on help/support.md, governing: Refunds are paid within 20 days.
-Standing: 3 contradicted, 4 supported, 2 without evidence, 1 statement waiting for a person, 5 open findings (docs 5, 2 to verify), 3 points to review in documents
+Standing: 3 contradicted, 4 supported, 2 without evidence, 1 statement waiting for a person, 5 open findings (docs 5, 2 to verify), 2 points to review in documents
 ```
 
 Both policies are approved and in force. KazProof does not choose between them. The owner of the policies has to.

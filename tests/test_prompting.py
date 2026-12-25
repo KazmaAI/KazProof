@@ -389,7 +389,7 @@ class FlowTests(PromptCase):
         self.assertIn('"captured": true', told["import try"])  # So the trial can tell whether the audit fits these folders.
         self.assertIn("6 findings of an earlier audit", told["review earlier"])
         self.assertIn("6 open findings", told["next"])
-        self.assertIn("7 found, 6 waiting", told["review search"])  # The seventh is the answer of the judge.
+        self.assertIn("9 found, 8 waiting", told["review search"])  # Both pages also say how fast most exports are, and not who measured that. The ninth is the answer of the judge.
         self.assertIn("1 stored, 0 stored before, 0 refused", told["judge record"])
         self.assertIn("NAME: 1", told["judge status"])
         self.assertIn("from the earlier audit, 2027-01-15, not judged again here", told["explain"])

@@ -16,7 +16,7 @@ from ..extract.text import blanked, squash
 from .matching import Passage, concepts
 from .values import Judgment, key_unit, show
 
-VERSION = "5"
+VERSION = "6"
 _OPTION = re.compile(r"(?<![\w-])--?[A-Za-z][\w-]*")
 _VARIABLE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 _SETTING = re.compile(r"[a-z][\w-]*(?:\.[\w-]+)+")
@@ -603,8 +603,8 @@ def _meaning(passage: Passage, option: Mapping[str, Any], good: list[str]) -> Ju
     # `confirm that a page is no longer found` denies nothing that the program does.
     # `needs a reason, the others do not` and `show it, but do not count it` deny only one of two things.
     parts = [p for p in _PART.split(folded(help_)[0]) if p.strip()] or [""]
-    whole = said.folded.rpartition("\u203a ")[2].partition(": ")[2] if passage.form == "cell" and "\u203a " in said.folded else said.folded  # without the names of row and column
-    if help_ and squash(whole).rstrip(".") in {squash(p).rstrip(".") for p in (*parts, *re.split(r"\.\s+", folded(help_)[0]), folded(help_)[0])}:
+    wholes = [x.rpartition("\u203a ")[2].partition(": ")[2] if passage.form == "cell" and "\u203a " in x else x for x in (said.folded, folded(passage.text)[0])]  # without the names of row and column, and also with the names that the help has too
+    if help_ and not {squash(x).rstrip(".") for x in wholes}.isdisjoint({squash(p).rstrip(".") for p in (*parts, *re.split(r"\.\s+", folded(help_)[0]), folded(help_)[0])}):
         return Judgment("agrees", f"the program describes {subject} the same way: “{help_}”", complete=True)
     part = max(parts, key=lambda p: len(_words(p, "en") & _spoken(said)))
     main, aside = (re.search(language("en").negation, x) is not None for x in (*_ASIDE.split(part, maxsplit=1), "")[:2])

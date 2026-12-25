@@ -337,6 +337,8 @@
  "review.aspect.reference": "ما يُقارن به",
  "review.aspect.revision": "الإصدار الذي جرى قياسه",
  "review.aspect.ended": "آخر يوم",
+ "review.aspect.over": "انتهت المدة",
+ "review.aspect.notation": "أي الرقمين هو اليوم وأيهما الشهر",
  "review.aspect.age": "عمر الرقم",
  "review.aspect.other": "شيء آخر",
  "review.status.open": "مفتوحة",

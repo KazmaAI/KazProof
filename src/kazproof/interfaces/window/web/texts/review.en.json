@@ -337,6 +337,8 @@
  "review.aspect.reference": "What it is compared with",
  "review.aspect.revision": "Which version was measured",
  "review.aspect.ended": "Last day",
+ "review.aspect.over": "The period is over",
+ "review.aspect.notation": "Whether the day or the month comes first",
  "review.aspect.age": "Age of the figure",
  "review.aspect.other": "Something else",
  "review.status.open": "Open",

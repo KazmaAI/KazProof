@@ -17,12 +17,12 @@ _UNITS = {"business day": "workday", "working hour": "workhour", "°C": "celsius
 _SIGNS = {"": "{}", "at most ": "{} كحد أقصى", "at least ": "{} كحد أدنى", "less than ": "أقل من {}", "more than ": "أكثر من {}", "about ": "نحو {}", "not ": "غير {}"}
 _AMOUNT = re.compile(rf"(?P<sign>{'|'.join(x for x in _SIGNS if x)}|)(?P<number>-?\d[\d.,]*)(?: to (?P<high>\d[\d.,]*))?(?: (?P<unit>[A-Za-z°][A-Za-z ]*?))??(?: per (?P<per>[a-z]+))?")
 _MOMENT = re.compile(rf"({'|'.join(x for x in _SIGNS if x)}|)“(\d{{4}}-\d\d(?:-\d\d)?|\d\d?:\d\d)”")
-_WORDS = {"unlimited": "بلا حد", "free of charge": "مجانًا", "half the price": "نصف السعر", "the full price": "السعر كاملًا", "not set": "غير محددة", "not stated": "غير مذكور", "nothing": "لا شيء", "stated": "إثبات", "denied": "نفي", "all": "الكل", "some": "البعض", "only": "حصرًا", "is": "وصف فقط", "none": "لا أحد", "must": "واجب", "must_not": "ممنوع", "should": "مستحسن", "may": "جائز", "can": "ممكن",
+_WORDS = {"unlimited": "بلا حد", "not set": "غير محددة", "not stated": "غير مذكور", "nothing": "لا شيء", "stated": "إثبات", "denied": "نفي", "denied of a part": "نفي في جزء من الجملة", "free of charge": "مجانًا", "half the price": "نصف السعر", "the full price": "السعر كاملًا", "two statements that decide disagree": "عبارتان مرجعيتان لا تتفقان", "all": "الكل", "some": "البعض", "only": "حصرًا", "is": "وصف فقط", "none": "لا أحد", "must": "واجب", "must_not": "ممنوع", "should": "مستحسن", "may": "جائز", "can": "ممكن",
           "Monday": "الاثنين", "Tuesday": "الثلاثاء", "Wednesday": "الأربعاء", "Thursday": "الخميس", "Friday": "الجمعة", "Saturday": "السبت", "Sunday": "الأحد", "January": "يناير", "February": "فبراير", "March": "مارس", "April": "أبريل", "May": "مايو", "June": "يونيو",
           "July": "يوليو", "August": "أغسطس", "September": "سبتمبر", "October": "أكتوبر", "November": "نوفمبر", "December": "ديسمبر"}
 _ASPECTS = {"value": "القيمة", "currency": "العملة", "polarity": "الإثبات أو النفي", "unit": "الوحدة", "plan": "الباقة", "version": "الإصدار", "quantifier": "الكل أو البعض فقط", "strength": "الوجوب أو الجواز", "condition": "الشرط", "exception": "الاستثناء", "date": "التاريخ",
             "period": "الشهر أو السنة", "clock": "وقت اليوم", "wording": "الصياغة", "rate": "المعدل", "scope": "النطاق", "code": "الأمر أو الاسم",
-            "step": "الخطوة", "edition": "الطبعة", "start": "يبدأ في", "statement": "العبارة", "population": "عدد ما جرى إحصاؤه", "reference": "ما يُقارن به", "revision": "الإصدار الذي جرى قياسه", "ended": "آخر يوم", "age": "عمر الرقم"}
+            "step": "الخطوة", "edition": "الطبعة", "start": "يبدأ في", "statement": "العبارة", "population": "عدد ما جرى إحصاؤه", "reference": "ما يُقارن به", "revision": "الإصدار الذي جرى قياسه", "ended": "آخر يوم", "over": "انتهت المدة", "notation": "أي الرقمين هو اليوم وأيهما الشهر", "age": "عمر الرقم"}
 
 
 def _apart(text: str) -> str:
@@ -42,6 +42,8 @@ def value(text: str) -> str | None:
     if side := re.fullmatch(r"(before|until|after|from) (.+)|(.+) (before|after)", text):  # Before a time, or so long before something.
         said = value(side[2] or side[3])
         return said and (f"{ {'before': 'قبل', 'until': 'حتى', 'after': 'بعد', 'from': 'من'}[side[1]]} {said}" if side[1] else f"{said} {'قبل' if side[4] == 'before' else 'بعد'} الموعد")
+    if day := re.fullmatch(r"(first|last) day (\d{4}-\d\d-\d\d)", text):
+        return f"{'أول' if day[1] == 'first' else 'آخر'} يوم هو {_apart(day[2])}"
     if every := re.fullmatch(r"every (?:(\d+) )?([a-z ]+)", text):
         unit = _UNITS.get(every[2], every[2] if every[1] is None else every[2].removesuffix("s"))
         return f"كل {amount(every[1], unit, after=True) if every[1] else ARABIC_UNITS[unit][0]}" if unit in ARABIC_UNITS else None

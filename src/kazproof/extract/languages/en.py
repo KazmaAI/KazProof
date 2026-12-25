@@ -293,7 +293,7 @@ EN = register(Language(
         environment=r"\b(?:v?cpus?|cores?|ram|gpus?|laptop|instance|machine|hardware|workstation)\b",
         asof=r"\b(?:as of|as at|last (?:checked|updated|reviewed|measured|verified)(?: in| on)?)$",
         ends=r"\b(?:closes?|expires?|ends?|due)(?: on| by| in)?$|\bby$|\bno later than$|\bdeadline(?: is)?$",
-        past=r"\b(?:was|were|had|did|ended|closed|expired|used to|took|fell|rose|grew|stopped)\b"),
+        past=r"\b(?:was|were|had|did|ended|expired|used to|took|fell|rose|grew)\b|(?<!\bis )(?<!\bare )(?<!\bstays )(?<!\bstay )(?<!\bremains )(?<!\bremain )(?<!\bbe )\b(?:closed|stopped)\b"),  # `The bridge is closed until 9 June` holds now.
     usage=Usage(
         default=r"\bdefaults?\b|\bby default\b|\bpreset\b",
         omitted=r"\bif (?:you |it |this (?:option )?|\0\s*)?(?:(?:is|are) )?(?:omit(?:ted)?|missing|skip(?:ped)?|not (?:given|set|specified|provided|passed)|left out|leave (?:it )?out|do(?:es)? ?n[o']t (?:give|set|specify|pass|provide|use))\b"
@@ -341,7 +341,7 @@ EN = register(Language(
     abbreviations=frozenset("e.g i.e etc vs mr mrs dr no fig approx inc ltd st sec min max dept est jan feb mar apr jun jul aug sep sept oct nov dec".split()),
     booleans={"true": True, "yes": True, "on": True, "enabled": True, "enable": True, "false": False, "no": False, "off": False,
               "disabled": False, "disable": False},
-    endings=((r"(?<=\w{2})ies$", "y"), (r"^(\w*[aeiouy]\w*[^aeiou\W])(?:ed|ing|es|e)$", r"\1"), (r"(?<=\w[^suai])s$", "")),
+    endings=((r"(?<=\w{2})ie[sd]$", "y"), (r"^(\w*[aeiouy]\w*[^aeiou\W])(?:ed|ings?|es|e)$", r"\1"), (r"(?<=\w[^suai])s$", "")),
     opposites={"exclude": "include", "omit": "include", "disable": "enable", "reject": "allow", "deny": "allow", "block": "allow", "prohibit": "allow", "forbid": "allow",
                "refuse": "allow", "ban": "allow", "disallow": "allow", "decrease": "increase", "unavailable": "available", "unsupported": "support", "unencrypted": "encrypt", "invalid": "valid", "impossible": "possible", "inaccessible": "accessible"},
     synonyms=_stems({
