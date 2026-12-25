@@ -59,8 +59,11 @@ def ordered(project: Project, main: str, names: pairs.Names, languages: Sequence
     if main != former:
         found = pairs.found_for(project, names, wanted)
         for index, source in enumerate(project.sources):
-            if former in wanted and source.kind in FOLDERS and not source.language and not source.locales.get(former):
-                edits.append({"at": f"sources[{index}].locales.{former}", "to": list(dict.fromkeys([*pairs.usual(former), *found.locales.get(source.id, {}).get(former, ())]))})
+            if former in wanted and source.kind in FOLDERS and not source.language:
+                has = source.locales.get(former, ())  # Somebody can have named single documents before. The signs of all the others are missing then as well.
+                signs = list(dict.fromkeys([*has, *pairs.usual(former), *found.locales.get(source.id, {}).get(former, ())]))
+                if len(signs) > len(has):
+                    edits.append({"at": f"sources[{index}].locales.{former}", "to": signs})
         edits += [{"at": f"translations[{n}].original", "to": former} for n, x in enumerate(project.translations) if x.original == former and former in wanted and not all("{lang}" in w.written for w in (*x.pages, *x.catalogs))]
     fresh = [x for x in wanted[1:] if x not in project.languages]
     edits += [{"at": f"sources[{n}].locales.{tag}", "remove": True} for n, s in enumerate(project.sources) for tag in s.locales if tag not in wanted]

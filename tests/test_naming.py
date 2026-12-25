@@ -320,6 +320,16 @@ class MainLanguageTests(ProjectCase):
         self.cli("settings", "languages", self.config, "--read", "documents/en/0.md=en", *self.allowed)  # Taken back, nothing of it is left.
         self.assertNotIn("en/0.md", str(load_project(self.config).sources[0].locales["ar"]))
 
+    def test_one_named_document_does_not_stand_for_all_others_of_its_language(self):
+        """Somebody set the language of one document before. The other ones of the former main language still need their signs."""
+        self.made("en", "ar")
+        self.cli("settings", "languages", self.config, "--read", "documents/web/a.md=en", *self.allowed)
+        self.cli("settings", "languages", self.config, "--main", "ar", *self.allowed)
+        self.assertEqual(load_project(self.config).sources[0].locales["en"], ("web/a.md", "**/en/**", "**/*.en.*"))
+        self.assertEqual(self.checked(), {})
+        tried = self.result("settings", "languages", self.config, "--main", "en", "--dry-run", *self.allowed)["edits"]
+        self.assertEqual([x["at"] for x in tried if "locales" in x["at"]], [], "the signs of the other one stand there already")
+
     def test_a_language_that_the_project_does_not_have(self):
         self.cli(*self.folders("a.md", "b.md"), "--language", "ar")
         self.config, self.allowed = self.base / "check/project.toml", ("--permissions", self.base / "own/p.toml")
