@@ -171,7 +171,7 @@ def waiting(store: Store, project: Project) -> Open:
 def _waiting(store: Store, project: Project) -> Open:
     kinds = Counter(kind for _, kind, _ in upcoming.cause_rows(store))
     points = [point(store, f, project.judge) for status in r.STATUSES if status not in (*r.CLOSED, "deferred") for f in map(store.get, store.lookup("status", status, kind="finding"))]
-    for ident, row in upcoming.queue_rows(store, assessor(store, project, moment_of(store) or utc_text(project.as_of))):
+    for ident, row in upcoming.queue_rows(store, assessor(store, project, moment_of(store) or utc_text(project.as_of)), project.judge):
         kinds[row["kind"]] += 1
         points.append(point(store, store.get(ident), project.judge) if row["kind"] == "comparison" else Point(ident, row["kind"], "", "open", (row["occurrence"],), _placed(store, (row["occurrence"],))))
     return Open(points, {k: kinds[k] for k in upcoming.KINDS if kinds[k]})

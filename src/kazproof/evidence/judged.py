@@ -77,6 +77,18 @@ def last(store: Store, head: r.Decision | None) -> r.Decision | None:
     return None
 
 
+def asks(store: Store, packet: r.Packet, on: bool) -> bool:
+    """Whether a verdict that does not hold any more waits for the judge and not for a person. A judge that is off answers nothing, and whether a sentence that is gone was meant to go only a person knows."""
+    if not on or packet.purpose != "recheck" or packet.status not in ("open", "claimed"):
+        return False
+    idents = [r.split_ref(i)[0] for i in packet.items]
+    answer = next((store.find(i) for i in idents if i.startswith("decision:")), None)
+    if answer is None or answer.basis != BASIS:
+        return False
+    place = store.get(r.split_ref(answer.occurrence)[0])
+    return place.state != "removed" and (place.status == "resolved" or place.method in PAIRED)
+
+
 def among(store: Store, answers: Iterable[r.Decision]) -> list[r.Decision]:
     """Those that a judge made or once made."""
     return [d for d in answers if last(store, d) is not None]

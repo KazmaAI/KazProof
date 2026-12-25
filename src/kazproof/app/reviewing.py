@@ -52,11 +52,13 @@ def suggested(about: Iterable[r.Proposal]) -> list[dict[str, Any]]:
     return [{"id": p.id, "provider": p.provider, "model": p.model, "simulated": p.simulated, "answer": p.answer, "reason": p.reason, "against": list(p.against)} for p in about]
 
 
-def waiting_rows(store: Store, worker: Callable[[], Assessor]) -> list[dict[str, Any]]:
-    """Everything that waits for a person, in the order in which it is shown. `worker` is only needed if models suggested something."""
+def waiting_rows(store: Store, worker: Callable[[], Assessor], judge: bool) -> list[dict[str, Any]]:
+    """Everything that waits for a person, in the order in which it is shown. `worker` is only needed if models suggested something. With the `judge` on, its own verdicts wait for the judge if they do not hold any more."""
     rows = []
     for packets in waiting(store).values():
         for packet in packets:
+            if judged.asks(store, packet, judge):
+                continue
             items = dict.fromkeys(packet.items)
             occurrence = store.get(next(r.split_ref(i)[0] for i in items if i.startswith("occ:")))
             decision = next((store.get(i) for i in items if i.startswith("decision:")), None)
@@ -97,7 +99,7 @@ def waiting_rows(store: Store, worker: Callable[[], Assessor]) -> list[dict[str,
 def queue(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     with open_store(project) as store:
-        rows = waiting_rows(store, lambda: assessor(store, project, moment_of(project, None, clock)))
+        rows = waiting_rows(store, lambda: assessor(store, project, moment_of(project, None, clock)), project.judge)
     kinds = {k: [x for x in rows if x["kind"] == k] for k in KINDS}
     lines = [f"{count(len(kinds['recheck']) + len(kinds['undecided']), 'statement')} waiting for a person"]
     hidden = 0

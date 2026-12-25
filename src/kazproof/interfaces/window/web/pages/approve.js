@@ -21,7 +21,7 @@ const OPEN = {
 };
 const DID = ["init", "sources", "snapshot", "extract", "inventory", "link", "pair", "compare", "claims", "audit", "anchor", "watch", "lapse", "review", "classify", "evidence", "accept", "dismiss", "triage", "withdraw", "remove", "group", "fix", "verify", "control", "example", "assist", "judge", "trial", "import", "baseline", "promote", "rollback"];
 const KINDS = ["source", "snapshot", "artifact", "region", "coverage", "claim", "occurrence", "selector", "binding", "evidence", "receipt", "decision", "finding", "comparison", "cause", "remediation", "baseline", "packet", "usage", "proposal"];
-const QUESTIONS = ["recheck", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty"];
+const QUESTIONS = ["recheck", "rejudge", "undecided", "insufficient", "partial", "comparison", "agrees", "unlinked", "unclassified", "place", "evidence", "undocumented", "unread", "gap", "duty"];
 const RUNS = { completed: "ok", running: "warn", staged: "warn", failed: "error", cancelled: "off", abandoned: "off" };
 const PAGE = 20;
 

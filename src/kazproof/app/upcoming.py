@@ -197,14 +197,14 @@ def row_commands(row: dict[str, Any], ident: str, config: str) -> list[str]:
     return commands_for(_told_as(row), config, id=ident, occurrence=row["occurrence"], claim=row["claim"], question=row["question"] or "")
 
 
-def queue_rows(store: Store, worker: Assessor) -> Iterator[tuple[str, dict[str, Any]]]:
+def queue_rows(store: Store, worker: Assessor | None, judge: bool) -> Iterator[tuple[str, dict[str, Any]]]:
     """Each question for a person with its ID."""
-    for row in reviewing.waiting_rows(store, lambda: worker):
+    for row in reviewing.waiting_rows(store, lambda: worker, judge):
         yield row["packet"] or (row["comparison"]["comparison"] if row["kind"] == "comparison" else reviewing.decision_id(row["occurrence"], row["question"]) if row["question"] else row["occurrence"]), row
 
 
 def _queue(store: Store, worker: Assessor, config: str) -> list[Piece]:
-    return [Piece(ident, row["kind"], lambda row=row, ident=ident: _waiting(store, worker, row, ident, config)) for ident, row in queue_rows(store, worker)]
+    return [Piece(ident, row["kind"], lambda row=row, ident=ident: _waiting(store, worker, row, ident, config)) for ident, row in queue_rows(store, worker, worker.judge)]
 
 
 def stale(store: Store, project: Project, basis: Mapping[str, Any]) -> list[str]:

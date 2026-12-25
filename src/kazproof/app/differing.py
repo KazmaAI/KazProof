@@ -37,7 +37,7 @@ def remembered(frame: Frame) -> Earlier:
 def different(shown: view.Report, earlier: Earlier) -> view.Report:
     """Only what is not as it was. A statement that is gone waits for one answer and is told once."""
     fresh = kept(shown, finding=lambda f: f.since not in (None, "passed") or f.since is None and f.outstanding and f.revision != earlier.findings.get(f.id, (0, ""))[0], open_=lambda o: _key(o) not in earlier.questions)
-    waiting = {o.place for o in fresh.open if o.kind == "recheck"}
+    waiting = {o.place for o in fresh.open if o.kind in ("recheck", "rejudge")}
     return replace(fresh, open=tuple(o for o in fresh.open if o.kind != "place" or o.id not in waiting))
 
 
@@ -66,7 +66,7 @@ def _findings(shown: view.Report, since: Iterable[str | None], roots: Mapping[st
 
 def _name(item: view.Open) -> str:
     """What a reader finds in every workspace. Review work and captures belong to the one that they were made in, and that of a check is thrown away."""
-    return f"source:{item.spot.source}" if item.kind == "gap" else item.place or item.id if item.kind == "recheck" else item.id
+    return f"source:{item.spot.source}" if item.kind == "gap" else item.place or item.id if item.kind in ("recheck", "rejudge") else item.id
 
 
 def wire(whole: view.Report, fresh: view.Report, roots: Mapping[str, str]) -> dict[str, Any]:
