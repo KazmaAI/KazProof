@@ -14,7 +14,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import observing, upcoming
 from kazproof.domain import records as r
 from kazproof.interfaces.cli import parse, parser
-from support import reference
+from support import office, reference
 from support.causes import DAYS, LIMIT, TRIAL, CauseCase
 from support.project import ProjectCase, rule_toml, source_toml
 
@@ -435,6 +435,11 @@ class BeginTests(ProjectCase):
             after = ["--after", told["after"]]
         self.assertEqual(len(order), len(set(order)))
         self.assertEqual([x for x in order if x.startswith("comparison:")], [x["id"] for x in rows if x["kind"] == "comparison"])
+        stage = {x["id"]: x["stage"] for x in rows}
+        causes = {x["id"]: min((stage[p["finding"]] for p in x["places"]), key=upcoming.STAGES.index) for x in self.result("next", self.config, "--limit", "10", code=None)["items"] if x["kind"] == "correct"}
+        told = [causes.get(x) or stage[x] for x in order if x in causes or x in stage]
+        self.assertEqual(told, sorted(told, key=upcoming.STAGES.index), "corrections and questions in one order")
+        self.assertIn("translation", told[1:], "a contradiction stands before the first correction")
         queues = self.result("inbox", self.config, code=None)["queues"]
         self.assertTrue(queues)
         for queue in queues:  # Each owner gets the own part in the same order.
@@ -452,6 +457,21 @@ class BeginTests(ProjectCase):
         self.assertIn("decides: policy/loans.md:3  “A book is returned within 14 days.”", told)
         self.assertNotIn("says the same in Arabic", told, "the statement about two whole pages is the opposite of the finding")
         self.assertEqual(self.result("group", "show", self.config, cause["id"], code=None)["cause"]["members"][0]["rules"], [rule])
+
+    def test_a_file_without_lines_names_its_own_places(self):
+        """Nobody finds line 5 of a Word or PDF file."""
+        text = lambda *rows: office.docx("".join(map(office.par, rows)))  # noqa: E731
+        self.write("help/en/rooms.docx", text("Rooms", "The small room has 8 chairs."))
+        self.write("help/ar/rooms.docx", text("الغرف", "في الغرفة الصغيرة 6 كراسي."))
+        self.config.write_text(self.config.read_text(encoding="utf-8").replace('pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }]', 'pages = [{ from = "{lang}/{page}.md", to = "{lang}/{page}.md" }, { from = "{lang}/{page}.docx", to = "{lang}/{page}.docx" }]'), encoding="utf-8")
+        for command in ("compare", "audit"):
+            self.cli(command, self.config, code=None)
+        found, = [x for x in self.found() if x["kind"] == "finding" and x["path"] == "ar/rooms.docx"]
+        self.assertEqual(found["against"]["place"], "help/en/rooms.docx word/document.xml /body/p[2]")
+        point, = self.result("review", "show", self.config, found["id"], code=None)["points"]
+        self.assertEqual((point["at"], point["shown_at"]), ("word/document.xml /body/p[2]",) * 2)
+        lines = next(x for x in self.found() if x["stage"] == "translation")
+        self.assertRegex(lines["against"]["place"], r"\.md:\d+$")
 
     def test_the_overview_says_with_what_to_begin_and_why(self):
         begin = self.result("status", self.config, code=None)["begin"]

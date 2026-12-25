@@ -147,6 +147,23 @@ class OverviewTests(ResultCase):
         self.assertEqual([(x["path"], x["decides"]) for x in first["files"]][:2], [("zz.pdf", True), ("en/00.pdf", False)])
         listed = self.status()["listed"]
         self.assertEqual((listed[0]["path"], [x["decides"] for x in listed].count(True), len(listed)), ("zz.pdf", True, 10))
+        for n in range(11):
+            self.write(f"policy/{n:02}.pdf", b"%PDF-1.4\n%broken\n")
+        self.write("policy/zz.pdf", b"")
+        (self.base / "policy/zz.pdf").unlink()
+        self.write("policy/part.html", "<!doctype html><html lang=en><title>Hours</title><body><h1>Hours</h1>\n<p>The hall opens at 9:00.</p>\n<iframe src='x.html'></iframe></body></html>")  # Read in part, which is less grave than not at all.
+        self.check()
+        listed = self.status()["listed"]
+        self.assertEqual([(x["path"], x["state"]) for x in listed], [*((f"{n:02}.pdf", "refused") for n in range(11)), ("part.html", "partly")])
+        self.assertTrue(all(x["decides"] for x in listed), "every one of them, also behind the tenth, and before the refused ones of the others")
+
+    def test_what_is_new_between_two_languages_is_never_the_statement_that_they_agree(self):
+        self.check()
+        self.write("help/en/new.md", "# Cards\n\nA lost card costs $5.\n")
+        self.write("help/ar/new.md", "# البطاقات\n\nالبطاقة المفقودة تكلف 9 دولارات.\n")
+        self.check()
+        new = [x for x in self.status()["since"]["listed_points"] if x["kind"] == "finding" and x["path"] == "ar/new.md"]
+        self.assertEqual([(x["text"], "$9" in x["told"] or "9 USD" in x["told"]) for x in new], [("البطاقة المفقودة تكلف 9 دولارات.", True)])
 
     def test_statements_that_can_be_wrong_stand_first(self):
         self.write("help/en/more.md", "# More\n\nOur cat sleeps on the counter.\n\nThe reading room has 12 seats.\n\nDogs are not welcome in the garden.\n\nThe roof is green.\n")

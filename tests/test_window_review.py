@@ -255,6 +255,8 @@ class ActionTests(ReviewCase):
         idents = [x["agrees_with"]["comparison"] for x in found]
         self.assertIn("not wait for an answer", self.job("review.agree", state="failed", project=self.project, reason="x", pairs=[found[0]["agrees_with"]["seen"], f"{self.of('comparison')}@1"])["error"])
         self.assertIn("at most 25", self.job("review.agree", state="failed", project=self.project, reason="x", pairs=[f"comparison:{n:026}@1" for n in range(26)])["error"])
+        older = found[0]["agrees_with"]["comparison"]
+        self.assertTrue(self.job("review.agree", state="failed", project=self.project, reason="x", pairs=[f"{older}@7"])["error"], "somebody else changed this pair after the page showed it")
         self.assertEqual(set(self.status_of(*idents)), {"open"}, "nothing was recorded")
         self.job("review.agree", project=self.project, reason="The same rules")  # Without names only what has the same words, never what only seems to say the same.
         self.assertEqual({x["agrees_with"]["relation"] for x in self.pairs() if x["agrees_with"]["confirmed"]}, {"same"})
