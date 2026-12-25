@@ -19,7 +19,7 @@ from ..project import Project, load_project
 from ..sources import audit as a
 from ..sources.archive import Archive
 from ..storage.blobs import write_atomic
-from ..storage.store import Clock, Store, system_clock
+from ..storage.store import Change, Clock, Store, diverged, system_clock
 from . import fitting
 from .capture import source_record
 from .findings import UNTOLD
@@ -71,7 +71,7 @@ class Converter:
     """Deterministic record sequence for an audit. The same archive always yields the same revisions."""
 
     def __init__(self, audit: a.Audit, project: Project, mapping: Mapping[str, str], blobs: Mapping[str, str]):
-        self.audit, self.project, self.blobs = audit, project, blobs
+        self.audit, self.project, self.blobs, self.given = audit, project, blobs, mapping
         self.heads: dict[str, r.Record] = {}
         self.sources: dict[str, r.SourceRecord] = {}
         self.groups: dict[str, str] = {}  # finding to group, as far as the passes were read
@@ -83,6 +83,10 @@ class Converter:
         self.configured = configured
         self.folders = sorted((k for k in mapping if k.endswith("/")), key=len, reverse=True)  # The longest beginning of a path says most about it.
         self._reached(mapping)
+
+    def anew(self) -> Converter:
+        """The same once more. A converter counts revisions, so it reads its audit only once."""
+        return Converter(self.audit, self.project, self.given, self.blobs)
 
     def id(self, kind: str, *parts: Any) -> str:
         return r.make_id(kind, self.audit.name, *parts)
@@ -337,13 +341,30 @@ def _last(store: Store, name: str) -> r.Run | None:
     return next((x for x in reversed(store.runs("import")) if x.status == "completed" and x.stats.get("archive") == name), None)
 
 
-def _only_places(old: r.Record, new: r.Record) -> bool:
-    """Whether two readings of one row differ only in where its document or its evidence lies."""
-    if old.kind != new.kind:
-        return False
-    if old.kind in ("occurrence", "coverage"):
-        return replace(old, source=new.source, path=new.path) == new
-    return old.kind == "decision" and replace(old, extra=new.extra) == new and {**(old.extra or {}), "revisions": None} == {**(new.extra or {}), "revisions": None}
+def _said(record: r.Record) -> dict[str, Any]:
+    """What an audit says in a record, without the place where its document or its evidence lies and without the numbers of revisions, which every move raises."""
+    told = r.to_wire(record)
+    for name, ident, rev, _ in r.references(record):
+        if rev is not None:
+            told[name] = ident
+    for name in ("rev", *(("source", "path") if record.kind in ("occurrence", "coverage") else ())):
+        told.pop(name)
+    if record.kind == "decision" and told.get("extra"):
+        told["extra"].pop("revisions", None)
+    return told
+
+
+def _recorded(store: Store, new: r.Record) -> r.Record | None:
+    """The newest revision here that says what this one says. Whoever changed it afterwards was no import."""
+    told = _said(new)
+    return next((x for x in reversed(store.history(new.id)) if _said(x) == told), None) if store.find(new.id) is not None else None
+
+
+def _known(store: Store, converter: Converter) -> bool:
+    """Whether the project has everything that the audit says, wherever its documents and its evidence lie."""
+    for _ in converter.records():
+        pass
+    return all(x.kind in ("selector", "binding") or _recorded(store, x) is not None for x in converter.heads.values())
 
 
 def _written(store: Store, ref: str) -> str:
@@ -379,14 +400,7 @@ def _differs(store: Store, now: r.Record, new: r.Record) -> bool:
 
 
 def _elsewhere(store: Store, converter: Converter) -> int:
-    """How many statements or their evidence would lie elsewhere, if that is all in which this import differs from what is recorded. Otherwise nothing, and the usual checks decide."""
-    for record in converter.records():
-        old = store.find(record.ref)
-        if old is None:
-            if record.kind not in ("selector", "binding"):
-                return 0  # The audit itself has more than before.
-        elif old != record and not _only_places(old, record):
-            return 0
+    """How many statements or their evidence would lie elsewhere now."""
     moved = set()
     for new in converter.heads.values():
         now = store.find(new.id)
@@ -397,11 +411,43 @@ def _elsewhere(store: Store, converter: Converter) -> int:
     return len(moved)
 
 
-def _move(store: Store, run: Any, report: dict[str, Any], converter: Converter, *, actor: str) -> dict[str, Any]:
-    """Look for the statements in the sources that were named now. What people decided here stays, and so does a statement whose words somebody corrected here."""
+def _earlier(audit: a.Audit, passes: int) -> a.Audit:
+    return replace(audit, passes=audit.passes[:passes])
+
+
+def _go_on(store: Store, change: Change, before: Converter, converter: Converter, *, keep_local: bool) -> tuple[int, list[str]]:
+    """Write what the further passes of an audit say, on top of what is here. `before` has read the passes that are here already."""
+    pins: dict[str, str] = {}  # The archive counts the revisions of its own rows, and a move is one more here.
+    said = dict(before.heads)  # what the audit said last about each record
+    written, apart, passed = 0, [], {x.ref for x in before.anew().records()}
+
+    def pinned(ref: str) -> str:
+        if ref not in pins and (old := said.get(r.split_ref(ref)[0])) is not None and (here := _recorded(store, old)) is not None:
+            pins[ref] = here.ref
+        return pins.get(ref, ref)
+    for new in converter.records():
+        if new.ref in passed:
+            continue
+        now, old = store.find(new.id), said.get(new.id)
+        if now is not None and _said(now) != _said(new) and (old is None or _said(now) != _said(old)):
+            apart.append(new.origin.id if getattr(new, "origin", None) else new.id)
+            continue
+        fields = {name: pinned(f"{ident}@{rev}") for name, ident, rev, _ in r.references(new) if rev is not None}
+        said[new.id] = new
+        saved = change.save(replace(new, rev=now.rev if now else 1, **fields))
+        pins[new.ref] = saved.ref
+        written += now is None or saved.ref != now.ref
+    if apart and not keep_local:
+        raise diverged(apart)
+    return written, apart
+
+
+def _move(store: Store, run: Any, report: dict[str, Any], converter: Converter, *, actor: str, further: Converter | None = None, keep_local: bool = False) -> dict[str, Any]:
+    """Look for the statements in the sources that were named now. What people decided here stays, and so does a statement whose words somebody corrected here.
+    `further` has read the whole archive if it has more passes than what is here."""
     written, kept, placed = 0, [], {}
     with store.change("import", actor=actor, reason=f"Imported {report['archive']} again with other sources", run=run) as change:
-        for source in converter.sources.values():
+        for source in {**converter.sources, **(further.sources if further else {})}.values():
             if store.find(source.id) is None:
                 change.save(source)
         for new in converter.heads.values():
@@ -420,7 +466,7 @@ def _move(store: Store, run: Any, report: dict[str, Any], converter: Converter, 
             elif new.kind == "decision" and (place := placed.get(r.split_ref(now.occurrence)[0])) is not None:
                 answer = store.find(decision_id(place.id, now.question))
                 if answer is None or answer.basis == "imported":  # The next evaluation takes the old answer over once more, now with the evidence that is meant. What a person said stays.
-                    change.save(replace(now, occurrence=place.ref, extra=new.extra))
+                    change.save(replace(now, occurrence=place.ref, extra={**now.extra, "revisions": new.extra["revisions"]}))
                     written += 1
         cited = _cited(converter)
         for claim in [x.id for x in converter.heads.values() if x.kind == "claim"]:
@@ -428,6 +474,9 @@ def _move(store: Store, run: Any, report: dict[str, Any], converter: Converter, 
                 if link.id not in converter.heads and link.role != "none" and link.method is None and _of_audit(store, link, cited.get(claim, ())):
                     change.save(replace(link, role="none"))  # It named a place in a source that is not meant any more.
                     written += 1
+        if further is not None:
+            more, apart = _go_on(store, change, converter, further, keep_local=keep_local)
+            written, kept = written + more, [*kept, *apart]
         report = {**report, "activated": True, "records": written + len(placed), "kept_local": sorted(set(kept))}
         run.finish("completed", report)
     return report
@@ -440,7 +489,8 @@ def _finished(report: Mapping[str, Any], run: str, *, repeated: bool = False, fi
              f"Imported {report['archive']}." if report.get("activated") else "Dry run. Nothing was written."]
     if report.get("moved") and not repeated:
         lines.append(f"This audit was imported before with other sources. {count(report['moved'], 'statement')} {'lie' if report.get('activated') else 'would lie'} in the chosen ones now, and what was decided here stays.")
-        lines += [f"{count(len(report['kept_local']), 'statement')} stayed where they were, because somebody corrected their words here: {', '.join(report['kept_local'][:10])}"] if report.get("kept_local") else []
+    if (kept := report.get("kept_local")) and not repeated:
+        lines.append(f"{count(len(kept), 'record')} {'stays as it is' if len(kept) == 1 else 'stay as they are'} here, because somebody or a check changed {'it' if len(kept) == 1 else 'them'} since: {', '.join(kept[:10])}")
     lines += table(report["unique"].items())
     for item in report.get("passes", ()):
         lines.append(f"{item['id']}  {item['scope']}  {count(item['claims'], 'claim')}, {count(item['findings'], 'finding')}, {item['withdrawn']} withdrawn")
@@ -471,10 +521,19 @@ def run_import(config: Path, source: Path, *, mapping: Mapping[str, str] | None 
         converter = Converter(audit, project, mapping, blobs)
         key = digest([IMPORTER, audit.name, audit.form, sorted(blobs.items()), sorted(converter.mapping.items()), keep_local,
                       plain(archive.read_digests.get("archive.json"))])
-        last, moved = _last(store, audit.name), 0
+        last, moved, before = _last(store, audit.name), 0, None
         if last is not None and last.input_digest != key:
-            moved = _elsewhere(store, converter)
-            converter = Converter(audit, project, mapping, blobs)  # It counts revisions and has to begin at the front.
+            here = [x["id"] for x in last.stats["passes"]]
+            if len(audit.passes) > len(here) and [x.id for x in audit.passes[:len(here)]] == here:  # The audit went on since.
+                early = _earlier(audit, len(here))
+                before = Converter(early, project, {k: v for k, v in mapping.items() if not k.endswith("/") or any(path.startswith(k) for _, path in used(early))}, blobs)
+                if _known(store, before) and any(store.find(x.ref) != x for x in before.anew().records()):
+                    moved = _elsewhere(store, before)
+                else:
+                    before = None  # Nothing lies elsewhere, so the archive only adds to what is here.
+            elif _known(store, converter):
+                moved = _elsewhere(store, converter)
+            converter = converter.anew()
         if dry_run:
             found = sum(1 for _ in converter.records())
             return _finished({**describe(audit, converter), "activated": False, "records": found, **({"moved": moved} if moved else {})}, "", fit=fitting.look(store, project, audit, converter.targets))
@@ -482,12 +541,14 @@ def run_import(config: Path, source: Path, *, mapping: Mapping[str, str] | None 
             return _finished(done.stats, done.id, repeated=True)
         for data in audit.members.values():
             store.blobs.put(data)
-        run = store.start_run("import", key, owner=actor)
-        if moved:
+        if moved or before is not None:
             for _ in converter.records():
                 pass
-            report = _move(store, run, {**describe(audit, converter), "moved": moved}, converter, actor=actor)
+            with store.together():  # A refusal leaves no run that waits to go on.
+                run = store.start_run("import", key, owner=actor)
+                report = _move(store, run, {**describe(audit, converter), **({"moved": moved} if moved else {})}, before or converter, actor=actor, further=converter.anew() if before else None, keep_local=keep_local)
             return _finished(report, run.id, fit=fitting.look(store, project, audit, converter.targets))
+        run = store.start_run("import", key, owner=actor)
         _pull(store, run, converter.records())
         report = _activate(store, run, describe(audit, converter), converter.sources.values(), actor=actor, keep_local=keep_local)
         return _finished(report, run.id, fit=fitting.look(store, project, audit, converter.targets))
