@@ -44,8 +44,17 @@ _JOINED = {"en": (re.compile(r"(?:\b(?:and|or|nor)|[,/&-])\s*\Z"), re.compile(r"
 _LIMITS = {"en": re.compile(r"\b(?:appl(?:y|ies)|valid|only|solely|exclusively|means?|refers?|defined?|covers?|concerns?|governs?|intended|addressed|audience|serves?|sells?)\b|^(?:this|these)\b.*\bfor\b|\b(?:is|are) for\b"),
            "ar": re.compile(r"(?<!\w)(?:و?[تي]سري|و?[تي]نطبق|و?[تي]طبق|فقط|حصرا|[تي]قصد|نقصد|المقصود|[تين]عني|[تي]خص|موجهة?|مخصصة?|خاصة?|[تي]قتصر|هم|الجمهور|الفية|نخدم|نبيع)(?!\w)|^(?:(?:جميع|كل) )?\w+نا \w+\W*\Z")}
 # What is said about whom a page does not serve. `Private customers cannot return sale items` is only a rule for them.
-_LEFT_OUT = {"en": (re.compile(r"\b(?:served?|serving|sell|sold|sales?|accept(?:s|ed)?|suppl(?:y|ies|ied)|deliver(?:s|ed|y|ies)?|orders?|buy|use|open to|available|with|here|except\w*|exclud\w*|without|not for|for you|no (?:private|individual|person|consumer|business|corporate|commercial|enterprise|compan|firm|trader|b2)\w*)\b"), re.compile(r"\b(?:except|exclud\w*|without)\b")),
-             "ar": (re.compile(r"(?<!\w)(?:نقبل|[تي]قبل|نتعامل|نورد|نوصل|الطلب|الشراء|التسوق|البيع|المبيعات|هنا|لسنا|مشمول\w*|[تي]شمل|باستثناء|عدا|ماعدا|(?:ال)?مستثن\w*|ليست? (?:موجهه? |مخصصه? )?ل\w+)(?!\w)"), re.compile(r"(?<!\w)(?:باستثناء|عدا|ماعدا|(?:ال)?مستثن\w*)(?!\w)"))}
+_LEFT_OUT = {"en": (re.compile(r"\b(?:served?|serving|sell|sold|sales? (?:to|for)|no sales?|accept(?:s|ed)?|suppl(?:y|ies|ied)|deliver(?:s|ed|y|ies)?|orders?|buy|use|open to|closed to|(?:un)?available|eligible|welcome|with|here|except\w*|exclud\w*|without|not for|for you|no (?:private|individual|person|consumer|business|corporate|commercial|enterprise|compan|firm|trader|b2)\w*)\b"), re.compile(r"\b(?:except|exclud\w*|without|nothing|closed to)\b")),
+             "ar": (re.compile(r"(?<!\w)(?:نقبل|[تي]قبل|نتعامل|نورد|نوصل|الطلب|الشراء|التسوق|البيع|المبيعات|هنا|لسنا|مشمول\w*|[تي]شمل|[نتي]قدم|متاح\w*|مغلق\w*|باستثناء|عدا|ماعدا|(?:ال)?مستثن\w*|ليست? (?:موجهه? |مخصصه? )?ل\w+)(?!\w)"), re.compile(r"(?<!\w)(?:باستثناء|عدا|ماعدا|مغلق\w*|(?:ال)?مستثن\w*)(?!\w)"))}
+# Whoever is left out has to be people: `private customers`, `companies` or `any company`. `The delivery company` and `the current price` are none, and `we never share data with other companies` is about data.
+_CROWD = {"en": re.compile(r"(?!business\Z|persons\Z)(?:\w+s|b2[bc])"), "ar": re.compile(r"\w*(?:ات|ين|ون|افراد|تجار)|(?:ال|لل)(?:فرد|مستهلك)")}
+_ANY = {"en": frozenset(("a", "an", "any", "no")), "ar": frozenset(("اي", "لاي", "باي"))}
+_FOLK = _PEOPLE | {"person", "individual", "household", "shopper", "party"}
+_DATA = {"en": re.compile(r"\b(?:data(?! sheets?)|privacy|shar(?:e[ds]?|ing)|disclos\w+)\b"), "ar": re.compile(r"(?<!\w)\w{0,3}(?:بيانات|خصوصيه)|(?<!\w)[نتي]شارك")}
+# What one sentence says about two things, as `private customers get an invoice, and we do not deliver on Sunday`.
+_APART = {"en": re.compile(r"\s*;\s*|,?\s+(?:and|but|while|whereas)\s+(?=(?:we|you|they|it|the|this|our|your|there)\b)"), "ar": re.compile(r"\s*؛\s*|[،,]?\s+(?=و(?:لا|لم|لن|ليس\w*)(?!\w))")}
+# What stands between the group and `only` if both belong together, as in `business customers are the only ones who can` and `عملاء الشركات هم فقط من يمكنهم`.
+_BOUND = {"en": re.compile(r"\W*(?:(?:and|the|are|is|were|being|as)\W+)*(?:the|and)\W+|\W*"), "ar": re.compile(r"\W*(?:و?(?:هم|هي|هو)\W+)?")}
 # `Company-wide` means everybody in the company and no company among the customers.
 _WIDE = re.compile(r"\b(?:company|enterprise|business|firm|corporate)[- ]?wide\b|(?<!\w)عل[يى] مستو[يى] (?:الشرك[هة]|الموسس[هة])(?!\w)")
 _SECTOR = "قطاع"  # `عملاء قطاع الأعمال` are business customers.
@@ -119,15 +128,27 @@ def _leaves_out(text: str, tag: str, kind: Kind, short: str) -> bool:
     """`We do not serve private customers`. Who is left then are companies, although no word says so."""
     pack, plain = language(tag), folded(text)[0]
     about, without = _LEFT_OUT[short]
-    if not kind.against or not (re.search(pack.negation, plain) or without.search(plain)) or not (about.search(plain) or _LIMITS[short].search(plain)):
+    if not kind.against or _DATA[short].search(plain):
         return False
     names = frozenset(pack.concept(key(w)) for w in kind.against)
-    apart = {"private"} if not any(g.kind and g.kind.name == "private" for g in groups(text, tag)) else set()  # `Private data` are no people.
-    return _named(text, tag, names - apart)
+    return any((re.search(pack.negation, part) or without.search(part)) and (about.search(part) or _LIMITS[short].search(part)) and _people(part, short, names) for part in _APART[short].split(plain))
+
+
+def _people(plain: str, tag: str, names: frozenset[str]) -> bool:
+    """Whether one of these names stands for people, alone or beside a word such as customers."""
+    words = _NAME.findall(_WIDE.sub(" ", plain))
+    known = [language(tag).concept(w) for w in words]
+    for at, name in enumerate(known):
+        if name not in names:
+            continue
+        beside = (known[at + 1:at + 2] + (known[at + 3:at + 4] if words[at + 1:at + 2] in (["and"], ["or"]) else [])) if tag == "en" else known[max(at - 1, 0):at]
+        if not _FOLK.isdisjoint(beside) or name not in ("exist", "current", "permanent") and (_CROWD[tag].fullmatch(words[at]) or name != "person" and words[max(at - 1, 0)] in _ANY[tag]):
+            return True
+    return False
 
 
 def bounded(text: str, tag: str) -> bool:
     """Whether `only` stands behind the group and belongs to something else, as in `business customers can only return it within 14 days`. `Only business customers` and `business customers only` say that nobody else may."""
     named, plain = groups(text, tag), folded(text)[0]
     marks = [m for pattern, name in language(tag).quantifiers if name == "only" for m in re.finditer(pattern, plain)]
-    return len(named) == 1 and bool(marks) and all(m.start() > named[0].last and _WORD.search(plain[named[0].last:m.start()]) is not None for m in marks)
+    return len(named) == 1 and bool(marks) and all(m.start() > named[0].last and not _BOUND[tag.casefold().partition("-")[0]].fullmatch(plain[named[0].last:m.start()]) for m in marks)
