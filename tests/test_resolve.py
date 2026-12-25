@@ -10,6 +10,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.evidence.resolve import resolve, wording
 from kazproof.extract.align import align, carry
+from kazproof.evidence.view import Row
 from kazproof.extract.text import text_digest
 from support.views import follow, selector, view
 
@@ -99,6 +100,9 @@ class AnchorTests(unittest.TestCase):
         for quote, status in (("Team 24 EUR", "resolved"), ("Team | 24 EUR", "resolved"), ("Team: 24 EUR", "resolved"), ("Team 24", "missing"), ("24 EUR Team", "missing"), ("Team 59 EUR", "missing"), ("Team | 24 | EUR", "missing"), ("Team, EUR", "missing"), ("24 EUR", "resolved")):
             with self.subTest(quote):
                 self.assertEqual(resolve(selector("quote", "a.html", quote=quote), view({"a.html": page})).status, status)
+        signs = Row(0, 1, ("Team", "\u2013", "\u2013", "24"), (0, 1, 2, 3))
+        self.assertEqual([signs.is_said(x) for x in ("Team \u2013 \u2013 24", "Team | \u2013 | \u2013 | 24", "Team \u2013 24")], [True, True, False])
+        self.assertFalse(Row(0, 1, ("Team", "100"), (0, 1)).is_said("Team" + " |" * 400 + " x 100"))  # A wide row with many empty cells takes no time.
         before, after = view({"a.html": page}), view({"a.html": f"<p>New.</p>\n{page}"})
         self.assertEqual([(x.status, x.locator.start_line) for x in follow(selector("quote", "a.html", quote="Team 24 EUR"), before, after)], [("resolved", 1), ("resolved", 2)])
         self.assertEqual(follow(selector("quote", "a.html", quote="Team 24 EUR"), before, view({"a.html": page.replace("24", "26")}))[1].status, "missing")

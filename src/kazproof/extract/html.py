@@ -359,7 +359,7 @@ class Page:
             texts = [squash(c.text()) for c in cells]
             is_header = not header and (item.parent.tag == "thead" or all(c.tag == "th" for c in cells))
             for column, cell in enumerate(cells):
-                place = {"table": number, "row": index, "header": is_header, "column_name": header[column] if column < len(header) else "",
+                place = {"table": number, "row": index, "column": column, "header": is_header, "column_name": header[column] if column < len(header) else "",
                          "row_name": "" if is_header else texts[0]}
                 before = len(self.blocks)
                 self._emit(cell, {**attrs, **place})

@@ -469,6 +469,35 @@ class RowTests(OldCase):
             with self.subTest(said):
                 self.assertEqual(self.became(said, "en/a.html", page), ("changed", told))
 
+    def test_paragraphs_and_lists_inside_of_cells(self):
+        """Many programs put a paragraph into each cell. A cell with several is still one cell, and none of it may be left out."""
+        page = "<table>" + "".join(f"<tr>{x}</tr>" for x in ("<th>Cabin</th><th>Price</th><th>Beds</th>", "<td><p>Sea view</p></td><td><p>80 EUR</p><p>per night</p></td><td><p>2</p></td>", "<td>Inside</td><td><ul><li>50 EUR</li><li>40 EUR in winter</li></ul></td><td>4</td>")) + "</table>"
+        for said, told in (("Sea view | 80 EUR per night | 2", ("stands", "")), ("Sea view 80 EUR per night 2", ("stands", "")), ("Inside | 50 EUR 40 EUR in winter | 4", ("stands", "")), ("Inside 4", ("changed", "")),
+                           ("Sea view | 80 EUR per night | 3", ("changed", "Sea view | 80 EUR per night | 2")), ("per night", ("stands", ""))):
+            with self.subTest(said):
+                self.assertEqual(self.became(said, "en/a.html", page), told)
+
+    def test_a_page_that_a_table_only_holds_in_place(self):
+        long = " ".join(["We wash every blanket in our own house and dry it in the sun."] * 6)
+        page = f"<table><tr><td>Menu</td><td><h1>Cabins</h1><p>{long}</p><p>A cabin has 3 beds.</p></td></tr></table>"
+        self.assertEqual(self.became("A cabin has 2 beds.", "en/a.html", page), ("changed", "A cabin has 3 beds."))
+        self.assertNotIn("Menu |", str(self.earlier()["findings"][-1]["places"][0]["today"]))
+
+    def test_a_value_in_another_column(self):
+        """The same cells, but the empty one stood elsewhere. Without bars for the empty cells nobody can tell."""
+        rows_ = (("Trip", "Adult", "Child", "Car"), ("Lighthouse", "9 EUR", "", "30 EUR"))
+        for name, page in (("en/a.html", self.html(rows_)), ("en/a.md", self.markdown(rows_)), ("en/a.xlsx", xlsx(sheet(lines(*rows_))))):
+            for said, became in (("Lighthouse | 9 EUR | | 30 EUR", "stands"), ("| Lighthouse | 9 EUR | | 30 EUR |", "stands"), ("Lighthouse 9 EUR 30 EUR", "stands"), ("Lighthouse | 9 EUR | 30 EUR", "stands"), ("Lighthouse | | 9 EUR | 30 EUR", "changed")):
+                with self.subTest(name, said=said):
+                    self.assertEqual(self.became(said, name, page)[0], became)
+
+    def test_the_row_of_the_same_name_comes_first(self):
+        """Another row that still has the old values is about something else."""
+        for name, rows_, said, now in (("en/a.html", (("Line", "Adult", "Child"), ("Line 4", "15 EUR", "6 EUR"), ("Line 5", "12 EUR", "6 EUR")), "Line 4 | 12 EUR | 6 EUR", "Line 4 | 15 EUR | 6 EUR"), ("ar/a.md", (("الخط", "البالغ", "الطفل"), ("الخط 4", "15 دينارًا", "6 دنانير"), ("الخط 5", "12 دينارًا", "6 دنانير")), "الخط 4 12 دينارًا 6 دنانير", "الخط 4 | 15 دينارًا | 6 دنانير")):
+            page = self.html(rows_) if name.endswith("html") else self.markdown(rows_)
+            with self.subTest(name):
+                self.assertEqual(self.became(said, name, page), ("changed", now))
+
     def test_a_cell_alone_is_still_a_cell(self):
         for said, told in (("100 GB", ("stands", "")), ("Storage", ("stands", ""))):
             self.assertEqual(self.became(said, "en/a.html", self.html(self.EN)), told)

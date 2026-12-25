@@ -411,7 +411,7 @@ class _Reader:
             if header and len(shown) != len(header):
                 self.problem("cell", *lines[index], f"a row has {len(shown)} cells, the header has {len(header)}", "malformed")
             for column, (cell, visible, text) in enumerate(shown):
-                self.add("cell", *cell, visible.text, {**attrs, "table": self.tables, "row": row, "header": not row,
+                self.add("cell", *cell, visible.text, {**attrs, "table": self.tables, "row": row, "column": column, "header": not row,
                                                        "column_name": header[column] if column < len(header) else "",
                                                        "row_name": shown[0][2] if row else ""}, visible.runs).codes = tuple(visible.codes)
             header = header or [text for _, _, text in shown]

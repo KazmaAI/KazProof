@@ -317,12 +317,13 @@ def _read(view: View, path: str, tag: str) -> Iterator[_Passage]:
             at += len(line)
         return
     rows = {x.blocks[-1]: x for x in view.rows(path)}
+    inside = {n for x in rows.values() for n in x.blocks}
     for number, block in enumerate(view.document(path).blocks):
         if block.status != "parsed" or block.form not in PROSE or not block.text.strip():
             continue
-        ranges = sentences(block.text, language(str(block.attrs.get("language") or "") or tag), block.codes)
-        yield from (_Passage(block.text[a:b], *block.source(a, b), number, a, block.form) for a, b in ranges if len(ranges) > 1)
-        yield _Passage(block.text, block.start, block.end, number, form=block.form)
+        ranges, form = sentences(block.text, language(str(block.attrs.get("language") or "") or tag), block.codes), "cell" if number in inside else block.form
+        yield from (_Passage(block.text[a:b], *block.source(a, b), number, a, form) for a, b in ranges if len(ranges) > 1)
+        yield _Passage(block.text, block.start, block.end, number, form=form)
         if (row := rows.get(number)) is not None:
             yield _Passage(row.text, row.start, row.end, number, form="row", row=replace(row, cells=tuple(map(_bare, row.cells))))
 
@@ -361,11 +362,15 @@ def _valued(passages: Iterable[_Passage], said: str, tag: str) -> _Passage | Non
     return alone[0] if len(alone) == 1 else None
 
 
-def _nearest(passages: Iterable[_Passage], said: str, tag: str, away: Callable[[_Passage], int]) -> _Passage | None:
+def _nearest(passages: list[_Passage], said: str, tag: str, away: Callable[[_Passage], int]) -> _Passage | None:
     """The passage about the same subject that has most words in common with the old sentence, and of equal ones the closest."""
     wanted, cells = _WORD.findall(sought(said[:LONGEST])), [x for x in map(_bare, _BAR.split(said)) if x]
     counted, best, found = Counter(wanted), (ALIKE, -10 ** 9), None
+    plain = _bare(said)
+    label = max((x for p in passages if p.row and plain.startswith(x := p.row.cells[0]) and not plain[len(x):len(x) + 1].isalnum()), key=len, default=None)
     for item in passages:
+        if label is not None and (item.row.cells[0] != label if item.row else item.bare == label != plain):
+            continue  # The old row still has a place of its own. Another one with the same values is about something else, and its name alone says nothing.
         words = _WORD.findall(sought(item.text[:LONGEST]))
         same = item.row is not None and len(cells) == len(item.row.cells) and cells[0] == item.row.cells[0]  # The first cell names what a row is about, and the others are its values.
         if not words or not same and 2 * sum((counted & Counter(words)).values()) / (len(words) + len(wanted)) < best[0]:
