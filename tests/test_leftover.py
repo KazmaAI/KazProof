@@ -17,6 +17,7 @@ from kazproof.interfaces.window.home import Home
 from kazproof.storage import leftover, recovery
 from kazproof.storage.blobs import BlobStore, write_atomic
 from kazproof.storage.store import Store
+from support.away import links
 from support.project import ProjectCase, source_toml
 
 # Every one of these stops in the middle, with a file or folder that is half finished. A line on the output says so.
@@ -147,7 +148,11 @@ class LeftoverTests(ProjectCase):
         else:
             link.symlink_to(target, target_is_directory=True)
         os.utime(target, (1, 1))
-        self.assertEqual(self.home.clear_up(), 0)
+        if named := links():
+            os.symlink(target / "a.txt", self.place / ".kazproof-tmp-abcd1234")
+        with patch.object(leftover, "left", lambda path: True):  # However old it is.
+            self.assertEqual(self.home.clear_up(), 0)
+        self.assertEqual(os.path.lexists(self.place / ".kazproof-tmp-abcd1234"), named)
         self.assertTrue((target / "a.txt").is_file())
         self.assertTrue(os.path.lexists(link))
         (link.unlink if link.is_symlink() else link.rmdir)()

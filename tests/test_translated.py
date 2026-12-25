@@ -9,6 +9,7 @@ import random
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
@@ -301,8 +302,10 @@ class RuleTests(unittest.TestCase):
         written = lambda name, and_: and_.join(f"`{name}-{n}`" for n in range(1500))  # noqa: E731
         began = time.perf_counter()
         self.assertEqual(self.one(f"Use {written('limit', ', ')} together.", f"استخدم {written('limit', '، ')} معًا."), [])
-        found = self.one(f"Use {written('limit', ', ')} together.", f"استخدم {written('depth', '، ')} معًا.")
-        self.assertLess(time.perf_counter() - began, 20)
+        with patch.object(pairing, "SequenceMatcher", side_effect=pairing.SequenceMatcher) as compared:
+            found = self.one(f"Use {written('limit', ', ')} together.", f"استخدم {written('depth', '، ')} معًا.")
+        self.assertLess(time.perf_counter() - began, 60)
+        self.assertLess(compared.call_count, 1500 * 50)  # With every other one it would be more than two million.
         self.assertEqual({x.partition(":")[0] for x in found}, {"High code", "High more"})
         one = self.one(f"Use {written('limit', ', ')} together.", f"استخدم {written('limit', '، ').replace('`limit-700`', '`limits-700`')} معًا.")
         self.assertEqual(one, ["High code: “limit-700” became “limits-700”"])

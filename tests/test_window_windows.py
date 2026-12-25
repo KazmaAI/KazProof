@@ -476,7 +476,13 @@ class StartTests(Folder):
         self.assertEqual(ends, [0])
 
     def test_only_the_address(self):
+        old, new = (self.place / f".tmp-abcd123{n}" for n in range(2))
+        for x in (old, new):
+            desktop.put(x, b"half")
+        os.utime(old, (1, 1))
         thread, ends = self.run_first("--no-browser")
+        until(lambda: not old.exists())  # What a killed window left goes with the next start.
+        self.assertTrue(new.exists())
         address, = re.findall(r"http://\S+", self.out.getvalue())
         self.assertIn("works once", self.out.getvalue())
         with redirect_stdout(told := io.StringIO()):

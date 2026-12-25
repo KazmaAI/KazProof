@@ -1,6 +1,7 @@
 """Parsers keep exact positions and refuse syntax they cannot interpret."""
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 import json
 from pathlib import Path
@@ -336,6 +337,15 @@ class QuantityTests(unittest.TestCase):
         self.assertIs(language("xx-YY"), language("xx"))
 
 
+class Counted(tuple):
+    """How often somebody looked at all of these."""
+    count = 0
+
+    def __iter__(self):
+        self.count += 1
+        return super().__iter__()
+
+
 class DocumentTests(unittest.TestCase):
     def test_every_block_maps_back_to_its_source(self):
         body = "# A\n\nKeep **30** days &amp; `x`.\n\n- one\n- [two](b.md)\n\n| P | D |\n| - | - |\n| a | b |\n"
@@ -368,6 +378,11 @@ class DocumentTests(unittest.TestCase):
             self.assertEqual(document.text.text[a:b], block.text[start:end])
             self.assertEqual(inside(start, end), [(0, end - start)])
         self.assertLess(time.perf_counter() - began, 10)
+        document = read(("# A\n\n" + " ".join(f"Use `a{n}`." for n in range(500)) + "\n").encode(), "text/markdown")
+        told = Counted(document.blocks[1].codes)
+        document.blocks[1] = replace(document.blocks[1], codes=told)
+        self.assertEqual(len(extract(document, "en").statements), 500)
+        self.assertLess(told.count, 10)
         nested = statements._within([(5, 10), (0, 15), (20, 22)])  # In the order in which they were given.
         self.assertEqual((nested(0, 20), nested(5, 30), nested(1, 9)), ([(5, 10), (0, 15)], [(0, 5), (15, 17)], []))
 
