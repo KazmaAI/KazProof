@@ -6,7 +6,7 @@ quotation marks. Nothing that was read in a project file, a document or an archi
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import os
 from pathlib import Path
@@ -16,6 +16,7 @@ from ..domain.errors import Conflict, IntegrityError, InvalidInput
 from ..domain.people import unseen
 from ..domain.wire import loads
 from ..project import Project, load_project
+from ..sources import naming
 from ..sources.files import is_link
 from . import starting
 from .following import evaluated
@@ -29,9 +30,9 @@ FOLDER, PACKAGE = "RELEASE-FOLDER", "PACKAGE"  # The marked places of the guide,
 ENV = "$HOME/kazproof-env"  # PowerShell and every shell of Linux and macOS know $HOME.
 ACTOR = "agent"  # In the history, no person has run what an agent ran.
 LONGEST = starting.LONGEST
-READS = ("status", "next", "review search", "review show", "explain", "documents", "sources", "uses", "history")  # what an agent may run besides its steps
+READS = ("status", "next", "review search", "review show", "explain", "documents", "statements", "read", "sources", "uses", "history")  # what an agent may run besides its steps
 WIDER = ("network", "sharing", "assistance", "execution", "recognition", "connections")  # what a permission file can allow besides reading folders
-SHOWN, NEXT = 20, 10  # findings in one list, and pieces of work, of which `next` shows no more
+SHOWN, NEXT, PAIRS = 20, 10, 25  # findings in one list, and pieces of work, of which `next` shows no more
 WHEEL = re.compile(r"kazproof-(\d{1,4}(?:\.\d{1,4}){1,3}(?:(?:a|b|rc)\d{1,4})?(?:\.dev\d{1,4})?)-py3-none-any\.whl")
 SMALL = 1024 * 1024  # bytes of a file that describes a release
 _BLANK = "\u2800"  # braille without a dot, which looks like a space
@@ -141,7 +142,7 @@ def _steps(say, file: str, package: str, windows: bool) -> list[str]:
 
 # Work ----------------------------------------------------------------------------------------
 
-def work(project: Path | None = None, *, task: str = "first", documents: Sequence[Path] = (), deciding: Sequence[Path] = (), languages: Sequence[str] = (), place: Path | None = None,
+def work(project: Path | None = None, *, task: str = "first", documents: Sequence[Path | starting.Place] = (), deciding: Sequence[Path | starting.Place] = (), languages: Sequence[str] = (), place: Path | None = None,
          earlier: Path | None = None, permissions: Path | None = None, program: Path | None = None, language: str = "en", windows: bool = os.name == "nt") -> Outcome:
     """For a project that exists, or for folders that get a new one in `place`. `program` is the Python that runs KazProof here. Without it, the prompt names the place where the other prompt installs it."""
     say = _sayer(language)
@@ -151,6 +152,7 @@ def work(project: Path | None = None, *, task: str = "first", documents: Sequenc
         raise InvalidInput("name a project file, or folders with --documents")
     if (earlier is None) == (task == "earlier"):
         raise InvalidInput("name the earlier audit with --earlier" if earlier is None else "--earlier belongs to --task earlier")
+    documents, deciding = ([x if isinstance(x, starting.Place) else starting.Place(x) for x in all_] for all_ in (documents, deciding))
     known, more = None, ()
     if project is not None:
         if deciding or languages or place:
@@ -165,18 +167,19 @@ def work(project: Path | None = None, *, task: str = "first", documents: Sequenc
             raise InvalidInput("documents of this project lie outside of it. Name the permission file that says where, with --permissions")
         config, making = project.absolute(), []
     else:
+        documents, deciding = _spoken(documents, languages), _spoken(deciding, languages)
         config, making = _new(task, documents, deciding, languages, place, permissions)
     run = f"{'& ' if windows else ''}{named(program) if program else _python(windows)} -P -m kazproof"
     archive = _archive(earlier) if earlier else None
     lines = [say(f"work.{task}"), "", say(f"work.{task}.about"), say("work.about"), say("language"), say("english"), "", say("names"), "", say("names.about"), ""]
-    names = [("project", config), *(("documents", x) for x in documents), *(("deciding", x) for x in deciding), *([("place", config.parent)] if making else []), *([("archive", archive)] if archive else []), *([("permissions", permissions)] if permissions else [])]
+    names = [("project", config), *(("documents", x.path) for x in documents), *(("deciding", x.path) for x in deciding), *([("place", config.parent)] if making else []), *([("archive", archive)] if archive else []), *([("permissions", permissions)] if permissions else [])]
     lines += [x for name, path in names for x in (say(f"work.{name}"), *_fenced([named(path)], 2))]  # On a line of its own, a path keeps its order also in Arabic.
     reads = ("، " if language == "ar" else ", ").join(f"`{x}`" for x in READS)
     lines += ["", say("borders"), "", say("work.read.explain" if task == "explain" else "work.read"), say("work.commands", reads=reads), *([] if task == "explain" else [say("work.actor")]), *map(say, ("home", "work.untouched", "work.data"))]
     lines += [say("work.permit.none" if permissions is None else "work.permit.new" if making else "work.permit.old"), *([say("work.permit.more", more=("، " if language == "ar" else ", ").join(say(f"permit.{x}") for x in more))] if more else [])]
-    lines += [*map(say, ("work.nothing", "work.gaps", "work.codes", "work.other")), "", say("steps"), "", *([say("work.shell")] if windows else []), say("work.program"), "", *_numbered(say, _work(run, task, named(config), making, named(archive) if archive else "", f" --permissions {named(permissions)}" if permissions else "", len(documents) == 1, len(deciding) == 1))]
+    lines += [*map(say, ("work.nothing", "work.gaps", "work.codes", "work.other")), "", say("steps"), "", *([say("work.shell")] if windows else []), say("work.program"), "", *_numbered(say, _work(run, task, named(config), making, named(archive) if archive else "", f" --permissions {named(permissions)}" if permissions else "", len(documents) == 1, len(deciding) == 1, bool(known) and len(known.languages) > 1 and not known.translations and not known.apart, bool(making) and max(len(documents), len(deciding)) > 1 or bool(known) and len(known.sources) > 1))]
     lines += ["", say("work.more"), "", *_fenced([f"{run} --help"])]
-    lines += ["", say("hand"), "", *([say("hand.old")] if archive else []), *map(say, ("hand.findings", "hand.gaps")), *([] if known and (known.translations or known.apart) else [say("hand.versions")]), say("hand.decisions")]
+    lines += ["", say("hand"), "", *([say("hand.old")] if archive else []), *map(say, ("hand.findings", "hand.gaps")), *([] if known and (known.translations or known.apart) else [say("hand.versions")]), say("hand.agrees"), say("hand.decisions")]
     lines += ["", say("hand.window"), "", *_fenced([f"{run} app --window {named(config)}"]), "", say("hand.address")]
     return _told("work", language, lines, {"task": task, "permissions": permissions is not None, "more": list(more)})
 
@@ -190,17 +193,33 @@ def _checked(project: Project) -> None:
     raise Conflict("this project was not checked yet, so there is nothing to explain. Choose the task first")
 
 
-def _new(task: str, documents: Sequence[Path], deciding: Sequence[Path], languages: Sequence[str], place: Path | None, permissions: Path | None) -> tuple[Path, list[str]]:
+def _spoken(places: Sequence[starting.Place], languages: Sequence[str]) -> list[starting.Place]:
+    """A folder such as `Arabic pages` tells its language, if nothing in it tells another one. Without that, all of it would be read in the main language and paired with nothing."""
+    result = []
+    for one in places:
+        found = naming.language_of_folder(one.path.absolute().parts, languages) if not one.language and len(languages) > 1 else ""
+        at = starting.reached(one.path) if found else None
+        sure = isinstance(at, Path) and set(starting.counted(at)["languages"]) <= {found}
+        result.append(replace(one, language=found) if found and sure else one)
+    return result
+
+
+def _folder(one: starting.Place) -> str:
+    """A folder for the command, with its language if everything in it is in one."""
+    return f'"{one.language}={named(one.path)[1:]}' if one.language else named(one.path)
+
+
+def _new(task: str, documents: Sequence[starting.Place], deciding: Sequence[starting.Place], languages: Sequence[str], place: Path | None, permissions: Path | None) -> tuple[Path, list[str]]:
     """The program itself says whether it would make this project. Nothing is written."""
     if task == "explain":
         raise InvalidInput("only a project that was checked can be explained. Name its project file")
     if place is None or permissions is None:
         raise InvalidInput("name the new folder for the check with --place" if place is None else "name a new permission file with --permissions")
     place, permissions = place.absolute(), permissions.absolute()
-    starting.prepare(place, languages=tuple(languages), documents=[starting.Place(x) for x in documents], deciding=[starting.Place(x) for x in deciding], permissions=permissions, dry_run=True)
-    words = ["new", named(place), *(f"--documents {named(x)}" for x in documents), *(f"--decided-by {named(x)}" for x in deciding),
-             *(f"--language {x}" for x in languages), f"--permissions {named(permissions)}", f"--actor {ACTOR}"]
-    return place / starting.FILE, [" ".join(words)]
+    starting.prepare(place, languages=tuple(languages), documents=documents, deciding=deciding, permissions=permissions, dry_run=True)
+    words = ["new", named(place), *(f"--documents {_folder(x)}" for x in documents), *(f"--decided-by {_folder(x)}" for x in deciding),
+             *(f"--language {x}" for x in languages), f"--permissions {named(permissions)}"]
+    return place / starting.FILE, [" ".join([*words, *more, f"--actor {ACTOR}"]) for more in (["--dry-run"], [])]
 
 
 def _archive(path: Path) -> Path:
@@ -213,23 +232,27 @@ def _archive(path: Path) -> Path:
     raise InvalidInput("the earlier audit is a folder or a ZIP file on this computer" if found.kind == "file" else str(found))
 
 
-def _work(run: str, task: str, project: str, making: Sequence[str], archive: str, allowed: str, documents: bool, deciding: bool) -> list[tuple[str, list[str], str]]:
-    """Each step: its sentence, its commands and a remark."""
+def _work(run: str, task: str, project: str, making: Sequence[str], archive: str, allowed: str, documents: bool, deciding: bool, unpaired: bool, several: bool) -> list[tuple[str, list[str], str | tuple[str, ...]]]:
+    """Each step: its sentence, its commands and what has to be said behind them."""
     actor = f" --actor {ACTOR}"
-    begin = ("do.new", [f"{run} {x}" for x in making], "") if making else ("do.init", [f"{run} init {project}{actor}"], "")
+    begin = [("do.trial", [f"{run} {making[0]}"], ""), ("do.new", [f"{run} {making[1]}"], "")] if making else [("do.init", [f"{run} init {project}{actor}"], "")]
+    begin += [("do.pairs", [f"{run} settings pairs {project}{allowed}", f"{run} settings pairs {project}{allowed} --take"], "")] if unpaired else []  # A new project has the answer from its trial.
     check = [f"{run} compare {project}{allowed}{actor}", f"{run} audit {project}{allowed}{actor}"]
     state = [f"{run} status {project}"]
     look = ("do.look", [*([] if task == "explain" else state), f"{run} next {project} --limit {NEXT}", f"{run} review search {project} --state all --limit {SHOWN}"], "")
     why = ("do.why", [f"{run} explain {project} ID"], "")
+    agrees = ("do.agrees", [f"{run} statements {project} --lacking agrees --limit {PAIRS}"], "")
+    spoken = ("do.languages", [f"{run} settings languages {project}{allowed}", f"{run} settings languages {project}{allowed} --read SOURCE/PATH=LANGUAGE"], "")
     unread = ("do.unread", [f"{run} documents {project}"], "")
     if task == "explain":
-        return [("do.now", [f"{run} status {project} --now{allowed}"], ""), look, why, unread]
+        return [("do.now", [f"{run} status {project} --now{allowed}"], ""), look, agrees, why, unread]
     if task == "first":
-        return [begin, ("do.check", check, ""), look, why, unread]
+        return [*begin, ("do.check", check, ""), spoken, look, agrees, why, unread]
     maps = (" --map documents=documents" if making and documents else "") + (" --map evidence=governing" if making and deciding else "")  # With several folders, only the trial run can tell.
     bring = f"{run} import {project} {archive}{maps}"
-    return [begin, ("do.read", [f"{run} snapshot {project}{allowed}{actor}"], ""), ("do.try", [f"{bring} --dry-run --json", f"{run} sources {project}"], "do.map"), ("do.ask", [], ""), ("do.import", [f"{bring}{actor}", *check], ""),
-            ("do.became", [f"{run} review earlier {project}", f"{run} explain {project} ID"], ""), look, unread]
+    marked = " --map NAME=SOURCE" if several and not maps else ""  # nobody can fill it in before the trial run
+    return [*begin, ("do.read", [f"{run} snapshot {project}{allowed}{actor}"], ""), ("do.try", [f"{bring} --dry-run --json", f"{run} sources {project}"], ("do.map", "do.convert")), ("do.ask", [], ""), ("do.import", [f"{bring}{marked}{actor}", *check], "do.fill" if marked else ""), spoken,
+            ("do.became", [f"{run} review earlier {project}", f"{run} explain {project} ID"], ""), look, agrees, unread]
 
 
 # Both ----------------------------------------------------------------------------------------
@@ -245,8 +268,8 @@ def _fenced(rows: Sequence[str], indent: int = 0) -> list[str]:
     return [f"{' ' * indent}{x}" for x in ("```", *rows, "```")]
 
 
-def _numbered(say, steps: Iterable[tuple[str, list[str], str]]) -> list[str]:
-    return [line for n, (text, commands, remark) in enumerate(steps, 1) for line in (f"{n}. {say(text)}", *(_fenced(commands, 3) if commands else []), *([say(remark)] if remark else []))]
+def _numbered(say, steps: Iterable[tuple[str, list[str], str | tuple[str, ...]]]) -> list[str]:
+    return [line for n, (text, commands, remark) in enumerate(steps, 1) for line in (f"{n}. {say(text)}", *(_fenced(commands, 3) if commands else []), *(say(x) for x in ((remark,) if isinstance(remark, str) else remark) if x))]
 
 
 def _told(kind: str, language: str, lines: list[str], more: dict[str, object]) -> Outcome:
