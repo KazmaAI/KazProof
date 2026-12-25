@@ -91,7 +91,7 @@ class AcrossTests(AcrossCase):
     def test_a_refused_entry_settles_nothing_that_it_names(self):
         self.undecide()
         told = self.page()
-        for bad, why in (({"severity": "Awful"}, "severity"), ({"reason": ""}, "reason"), ({"verdict": "contradicted"}, "always conflict"), ({"q": [self.number(FREE, told["text"])]}, "two sentences"), ({"q": [self.number(FREE, told["text"]), "Q99"]}, "no Q99")):
+        for bad, why in (({"reason": ""}, "reason"), ({"verdict": "contradicted"}, "always conflict"), ({"q": [self.number(FREE, told["text"])]}, "two sentences"), ({"q": [self.number(FREE, told["text"]), "Q99"]}, "no Q99")):
             done = self.give({"package": told["package"]["name"], "wrong": [self.conflict(told, FREE, PAID, **bad)]}, code=3)
             self.assertIn(why, " ".join(x["reason"] for x in done["items"]))
             self.assertEqual(done["left"]["across"], 1, bad)

@@ -9,7 +9,7 @@ from typing import Any
 from ..domain.errors import InvalidInput
 from ..extract.text import squash
 from ..storage.store import Store
-from . import judge_texts
+from . import judge_fields, judge_texts
 from .judge_code import AGAIN, Programs
 from .judge_package import open_in, waits_by_place
 from .judge_queue import Wait
@@ -31,6 +31,7 @@ class Entry:
     names: tuple[str, ...]
     verdict: str
     row: Mapping[str, Any]
+    notes: tuple[str, ...] = ()  # what in its small fields could not be used
 
 
 @dataclass
@@ -44,6 +45,7 @@ class Given:
     versions: bool = False  # two versions of one page differ, and nothing that decides is quoted
     lacks: tuple[str, ...] = ()  # pages that do not have the sentence at all
     quiet: bool = False  # a consequence of another answer, which is not refused by itself
+    notes: tuple[str, ...] = ()
 
 
 @dataclass
@@ -149,14 +151,15 @@ class Reader:
                     body = {} if plain_ else {k: v for k, v in row.items() if k != "q"}
                     verdict = body.pop("verdict", None) if place == "wrong" else SAID[place]
                     if place == "wrong" and verdict not in WRONG:
-                        raise InvalidInput(f"verdict expects one of {', '.join(WRONG)}")
+                        raise InvalidInput(f"verdict expects one of {', '.join(WRONG)}, not {judge_fields.told(verdict)}")
                     if place != "wrong" and body.pop("verdict", verdict) not in (verdict, place):
                         raise InvalidInput(f"an entry of {place} needs no verdict")
                 except InvalidInput as error:
                     known = [] if plain_ or not isinstance(row, Mapping) else [row["q"]] if isinstance(row.get("q"), str) else row["q"] if isinstance(row.get("q"), list) else []
                     result.refused += [(x, str(error)) for x in known if isinstance(x, str) and x in named] or [(f"{place} {n}", str(error))]
                     continue
-                entry = Entry(said, verdict, body)
+                body, notes = judge_fields.tidied(body, place == "wrong")
+                entry = Entry(said, verdict, body, tuple(notes))
                 for name in said:
                     if name not in named:
                         result.refused.append((name, "this package has no such sentence"))
@@ -224,16 +227,19 @@ class _One:
         rows = self.proof(entry)
         return [x for x in rows if isinstance(x, Mapping) and isinstance(x.get("file"), str) and self.file(x["file"]) is None and x["file"].partition("/")[0] in self.maker.near.deciding] if isinstance(rows, list) else []
 
-    def change(self, entry: Entry, q: Asked) -> tuple[File | None, str]:
-        """The page that has to change, or `rule`, `code`, `none` or whatever else was written."""
-        said = entry.row.get("change") or "none"
-        if (file := self.file(said)) is not None:
-            return file, ""
-        if said == "page":
-            return q.file, ""
-        if said == "other" and len(self.sheet.files) == 2:
-            return next(f for f in self.sheet.files if f != q.file), ""
-        return None, said if isinstance(said, str) else "none"
+    def change(self, entry: Entry, q: Asked) -> tuple[frozenset[File], str]:
+        """The pages that have to change, or else `other`, `rule`, `code` or `none`."""
+        files, word, _ = judge_fields.pages(entry.row.get("change"), self.letters)
+        if word == "page":
+            return frozenset({q.file}), ""
+        if word == "other" and len(self.sheet.files) == 2:
+            return frozenset(f for f in self.sheet.files if f != q.file), ""
+        return files, word
+
+    def _notes(self, entry: Entry) -> tuple[str, ...]:
+        said = entry.row.get("change")
+        clear = judge_fields.pages(said, self.letters)[2]
+        return entry.notes if clear or entry.verdict not in WRONG else (*entry.notes, f"change {judge_fields.told(said)} names no page, rule or code, so none is stored")
 
     # Answers -------------------------------------------------------------------------------------------------------
 
@@ -338,19 +344,20 @@ class _One:
 
     def _different(self, q: Asked, h: Hung, entry: Entry, by: Asked) -> Given:
         """The page that has to change is named as seen from the page of the difference."""
-        file, word = self.change(entry, by)
-        named = self.file(entry.row.get("change")) is not None
+        files, word = self.change(entry, by)
+        named = bool(judge_fields.pages(entry.row.get("change"), self.letters)[0])
         both = h.other is not None and {h.page, h.other} <= self.quoted(entry)
-        if h.lacks and not both and not named and word not in ("rule", "code"):
-            file, word = h.lacks, ""  # Whatever else was said, the page without the passage lacks it.
-        said = word if file is None else "page" if file == h.page else "other"
+        if h.lacks and not both and (h.lacks in files or not named and word not in ("rule", "code")):
+            files, word = frozenset({h.lacks}), ""  # Whatever else was said, the page without the passage lacks it.
+        said = word if not files else "page" if h.page in files else "other"
         proof = self.proof(entry)
         if proof == [] and h.lacks and entry.row.get("proof"):  # Only the page without the passage was named, and there is nothing to quote in it.
             has = h.page if h.page != h.lacks else h.other
             proof = [{"file": "/".join(has), "quote": squash(x), "line": n} for n, x in self.sheet.texts.get(has, ())[:1]]
         row = {k: v for k, v in entry.row.items() if k in ("reason", "severity", "cause")} | {"proof": proof, "change": said}
         given = self._given(q, h, "different", row, (by,) if by.occurrence is not None and entry.verdict != "different" else ())
-        given.lacks = ("/".join(h.lacks),) if h.lacks and not both and file == h.lacks else ()
+        given.lacks = ("/".join(h.lacks),) if h.lacks and not both and files == {h.lacks} else ()
+        given.notes = self._notes(entry)
         return given
 
     def _alone(self, q: Asked, h: Hung, entry: Entry) -> Given:
@@ -371,27 +378,29 @@ class _One:
         if entry.verdict == "different":
             return self._differs(q, entry, row)
         if "change" in row:
-            file, word = self.change(entry, q)
-            both = entry.verdict == "contradicted" and any(self.named[n].file == file for n in entry.names if n in self.named)  # The same mistake on several pages, of which one letter was named. Each of them has to change.
-            row["change"] = word if file is None else "page" if file == q.file or both else "other"
+            files, word = self.change(entry, q)
+            both = entry.verdict == "contradicted" and len(files) == 1 and any(self.named[n].file in files for n in entry.names if n in self.named)  # The same mistake on several pages, of which one letter was named. Each of them has to change.
+            row["change"] = word if not files else "page" if q.file in files or both else "other"
         row.setdefault("reason", judge_texts.REASONS.get(entry.verdict, ""))
         if entry.verdict == "insufficient":
             row["looked"] = self._looked(q)
         if entry.verdict in ("no_claim", "insufficient"):
             row = {k: v for k, v in row.items() if k in ("reason", "looked")}
-        return Given(ident, {**row, "verdict": entry.verdict}, q.name)
+        aside = [f"change names only {judge_fields.letters_of(files, self.letters)}, and this sentence of {self.sheet.letter(q.file)} is called wrong as well"] if entry.verdict == "contradicted" and row.get("change") == "other" and files else []
+        return Given(ident, {**row, "verdict": entry.verdict}, q.name, notes=(*self._notes(entry), *aside))
 
     def _differs(self, q: Asked, entry: Entry, row: dict[str, Any]) -> Given:
         """What a difference between two versions says about one of its sentences."""
-        file, _ = self.change(entry, q)
+        files, _ = self.change(entry, q)
+        notes = self._notes(entry)
         ident, decisive = q.occurrence.id, self.decisive(entry)
         told = self.told.get(id(entry), ())
         covered = any(q.name in h.related for h in told) or bool(told) and not any(self.named[n].file == q.file and any(n in h.related for h in told) for n in entry.names if n in self.named)
-        if decisive and file is not None:
-            if file != q.file:
-                return Given(ident, {"verdict": "supported", "reason": row.get("reason"), "proof": decisive}, q.name)
-            return Given(ident, {**row, "verdict": "contradicted", "change": "page"}, q.name)
+        if decisive and files:
+            if q.file not in files:
+                return Given(ident, {"verdict": "supported", "reason": row.get("reason"), "proof": decisive}, q.name, notes=notes)
+            return Given(ident, {**row, "verdict": "contradicted", "change": "page"}, q.name, notes=notes)
         if covered:
-            return Given(ident, {"verdict": "insufficient", "reason": row.get("reason"), "looked": self._looked(q)}, q.name)
+            return Given(ident, {"verdict": "insufficient", "reason": row.get("reason"), "looked": self._looked(q)}, q.name, notes=notes)
         lacks = tuple("/".join(f) for f in self.sheet.files if f != q.file) if self.quoted(entry) <= {q.file} else ()
-        return Given(ident, {**row, "verdict": "conflict", "change": "none" if file is None else "page" if file == q.file else "other"}, q.name, versions=True, lacks=lacks)
+        return Given(ident, {**row, "verdict": "conflict", "change": "none" if not files else "page" if q.file in files else "other"}, q.name, versions=True, lacks=lacks, notes=notes)

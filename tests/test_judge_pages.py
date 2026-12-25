@@ -125,8 +125,8 @@ class PageTests(PageCase):
         old, other = self.number("30 days", told["text"]), self.number("20 يوم", told["text"])
         wrong = {"q": other, "verdict": "contradicted", "reason": "The rules allow 14 days.", "proof": [{"file": "rules/rules.md", "quote": "within 14 days"}], "change": "A", "severity": "High", "cause": "old period"}
         after = self.give({"package": told["package"]["name"], "wrong": [wrong]}, code=3)
-        self.assertEqual(after["stored"], 0)  # Nothing says that the Arabic page is wrong, if only the English one has to change.
-        self.assertIn("this sentence is supported", next(x["reason"] for x in after["items"] if x["q"] == other and x["state"] == "refused"))
+        self.assertEqual([(x["state"], x["verdict"]) for x in after["items"] if x["q"] == other and x["id"].startswith("occ:")], [("stored", "contradicted")])  # The verdict has its proof. That only the English page was named is told.
+        self.assertIn("change names only A", " ".join(n for x in after["items"] if x["q"] == other for n in x["notes"]))
         after = self.give(self.reply(told, wrong=[{**wrong, "q": [old, other]}]))
         self.assertEqual((after["refused"], {x["q"]: x["verdict"] for x in after["items"] if x["id"].startswith("occ:") and x["q"] in (old, other)}), (0, dict.fromkeys((old, other), "contradicted")))
 
@@ -250,7 +250,9 @@ class PageTests(PageCase):
             self.cli("judge", "next", self.config, "--share", bad, code=2)
 
 
-class JobTests(PageCase):
+class JobCase(PageCase):
+    """More pages, and a model that finds nothing on them."""
+
     def setUp(self):
         super().setUp()
         for n in range(6):
@@ -279,6 +281,8 @@ class JobTests(PageCase):
         with patch.object(judge_run, "provider_for", return_value=fake):
             return self.run_json("judge", "run", self.config, "--permissions", permit or self.permit(), *words, code=code)["result"]
 
+
+class JobTests(JobCase):
     def test_several_at_the_same_time_and_each_page_once(self):
         fake = models.Fake(self.undecided)
         told = self.go(fake, "--jobs", "3")

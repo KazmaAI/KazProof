@@ -13,7 +13,7 @@ from ..domain import records as r
 from ..domain.errors import InvalidInput
 from ..domain.wire import canonical, digest
 from ..storage.store import Store
-from . import judge_texts
+from . import judge_fields, judge_texts
 from .judge_queue import ACROSS, page_of, pages_with_versions, undecided
 from .judge_reading import CHANGED, names
 from .nearby import numbers
@@ -57,6 +57,7 @@ class Conflict:
     reason: str
     severity: str
     cause: str
+    notes: tuple[str, ...] = ()
 
 
 class _Alike:
@@ -177,13 +178,11 @@ def read(row: Mapping[str, Any], package: Together | None) -> tuple[list[Conflic
                 raise InvalidInput("a contradiction names at least two sentences")
             if entry.get("verdict", "conflict") != "conflict":
                 raise InvalidInput("here the verdict is always conflict, because nothing decides which sentence is right")
-            reason, severity, cause = (" ".join(x.split()) if isinstance(x := entry.get(k), str) else "" for k in ("reason", "severity", "cause"))
+            reason = " ".join(x.split()) if isinstance(x := entry.get("reason"), str) else ""
             if not reason or len(reason) > 4000:
                 raise InvalidInput("a verdict needs a reason")
-            grade = next((s for s in r.SEVERITIES if s.casefold() == severity.casefold()), None)
-            if grade is None:
-                raise InvalidInput(f"something is wrong, so severity expects one of {', '.join(r.SEVERITIES)}")
-            found.append(Conflict(tuple(named[x] for x in said), said, reason, grade, (cause or reason)[:300]))
+            (grade, first), (cause, second) = judge_fields.severity(entry.get("severity")), judge_fields.cause(entry.get("cause"))
+            found.append(Conflict(tuple(named[x] for x in said), said, reason, grade, cause or reason[:300], tuple(x for x in (first, second) if x)))
         except InvalidInput as error:
             refused += [(x, str(error)) for x in said if x in named] or [(f"{EVERY}{n}", str(error))]
     return found, refused

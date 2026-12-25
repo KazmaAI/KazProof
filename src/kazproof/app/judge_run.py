@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 import itertools
 from pathlib import Path
 import queue as queues
+import re
 import threading
 import time
 from typing import Any
@@ -23,6 +24,7 @@ from .auditing import assessor
 from .following import last_evaluation
 from .judge_across import Together
 from .judge_package import Package
+from .judge_sheets import File
 from .judging import OFF, recorded
 from .outcome import Outcome, count
 from .waiting import NAP
@@ -47,7 +49,7 @@ _NAMES = _list(_text("The number of a sentence, such as Q1"))
 _PROOF = _list(_object(file=_text("The file, or the letter of a page"), line={"type": "integer", "description": "Its line if the words stand there more than once, or 0"}, quote=_text("Exact words of the file")))
 SCHEMA = _object(
     package=_text("The name at the head of the package"),
-    wrong=_list(_object(q=_NAMES, reason=_text("Why, in one plain sentence"), verdict={"type": "string", "enum": list(judge_reading.WRONG)}, proof=_PROOF, change=_text("The letter of the page that has to be corrected, or rule, code or none"),
+    wrong=_list(_object(q=_NAMES, reason=_text("Why, in one plain sentence"), verdict={"type": "string", "enum": list(judge_reading.WRONG)}, proof=_PROOF, change=_text("The letter of the page that has to be corrected, or several such as A, B, or rule, code or none"),
                         severity={"type": "string", "enum": list(judge_answers.r.SEVERITIES)}, cause=_text("Why it is wrong, in a few words, or nothing"))),
     supported=_list(_object(q=_NAMES, proof=_PROOF)),
     partial=_list(_object(q=_NAMES, reason=_text("Why, in one plain sentence"), proof=_PROOF, parts=_list(_object(subject=_text("Words of the sentence"), verdict={"type": "string", "enum": list(judge_answers.STATEMENT)}, reason=_text("Why"))))),
@@ -93,6 +95,8 @@ class _Pages:
     kept_back: dict[str, None] = field(default_factory=dict)  # pages, documents and sources of these pages that it does not get
     book: judge_sheets.Book | None = None
     compared: set[str] = field(default_factory=set)  # statements that were compared across the pages in this run
+    names: set[str] = field(default_factory=set)  # pages that were handed out
+    unsent: set[str] = field(default_factory=set)  # questions of a request that did not leave this computer
 
     def second(self, package: Package, names: Collection[str], files: Iterable[str]) -> Package | None:
         """The undecided sentences of a page once more, with the files that the model asked for."""
@@ -101,9 +105,26 @@ class _Pages:
         found.before, found.can_ask = package.look, False
         return found if found.asked and (found.whole or found.places) else None
 
+    def open(self, package: Package) -> dict[str, bool]:
+        """The sentences of this package that still wait, and whether it is the sentence itself or only the difference with the one beside it."""
+        waits = {w.id for w in judge_queue.queue(self.store)} & package.waits
+        own = {q.name: q.occurrence is not None and q.occurrence.id in waits for q in package.asked}
+        return {q.name: own[q.name] for q in package.asked if own[q.name] or any(h.wait in waits for h in q.hung)}
+
+    def again(self, package: Package, refused: Mapping[str, str], first: Iterable[File]) -> Package | None:
+        """The sentences for which nothing could be stored, each with the reason."""
+        found = judge_package.Writer(self.book, judge_queue.queue(self.store)).write(package.sheet, package.part, sources=self.rule.sources, guarded=True, refused=refused, ahead=first)
+        found.before, found.can_ask = package.look, False
+        return found if found.asked else None
+
+    def _all_asked(self, found: Iterable[Wait]) -> bool:
+        """Whether this run asked about everything that waits, so that only refused or unanswered questions are left."""
+        return self.kind is None and self.book is not None and all(w.id not in self.left_out | self.unsent and self.book.name(judge_queue.page_of(self.store.get(w.occurrence))) in self.names for w in found)
+
     def last(self) -> Together | None:
-        """The question across all pages, when nothing else waits. Each statement is asked once in a run, whatever became of the answer."""
-        if self.kind not in (None, judge_queue.ACROSS) or not any(w.id == judge_queue.ACROSS for w in judge_queue.queue(self.store)):
+        """The question across all pages, when nothing else waits or every page was asked. Each statement is asked once in a run, whatever became of the answer."""
+        found = judge_queue.queue(self.store)
+        if self.kind not in (None, judge_queue.ACROSS) or not any(w.id == judge_queue.ACROSS for w in found) and not (found and self._all_asked(found)):
             return None
         package = judge_across.build(self.store, sources=self.rule.sources, guarded=True)
         if package is None or package.asked <= self.compared:
@@ -127,6 +148,7 @@ class _Pages:
                 self.left_out |= everything.waits - package.waits
                 self.kept_back |= dict.fromkeys(package.kept_back)
                 if package.asked:
+                    self.names.add(name)
                     yield package
 
 
@@ -137,6 +159,10 @@ class _Work:
     question: Question
     provider: Provider | None = None
     sent: Sent | None = None
+    refused: dict[str, str] = field(default_factory=dict)  # sentences of this page for which nothing could be stored, with the reason
+    owed: list[dict[str, Any]] = field(default_factory=list)  # what was told about them
+    files: tuple[File, ...] = ()  # that the model asked for
+    once_more: bool = False  # this is the one request more about them
     tries: int = 0
     due: float = 0.0  # when a busy provider can be asked again
 
@@ -153,6 +179,7 @@ class _Pool:
         self.told: list[dict[str, Any]] = []
         self.unsure: list[str] = []
         self.asked, self.stopped, self.ended = 0, "", False
+        self.again = self.corrected = 0  # sentences that were asked once more, and those of them for which something could be stored then
 
     def go(self, pages: Iterator[Package]) -> None:
         """All pages, and when every answer about them is there, the question across them."""
@@ -181,14 +208,14 @@ class _Pool:
                 continue
             if (done := self._next()) is not None:
                 full = False
-                if (work := self._store(*done)) is not None:
-                    again.append(work)
+                again += self._store(*done)
 
     def _send(self, work: _Work) -> bool:
         sent = begin(self.store, self.run, self.rule, self.project.permissions.digest, work.question, ordinal=work.ordinal, actor=self.actor)
         if isinstance(sent, Asked):
             if sent.status == "limit" and self.running:
                 return False
+            self.pages.unsent |= work.package.waits
             self._nothing(work, sent)
             return True
         work.sent, work.provider, work.tries = sent, self.shared or provider_for(self.rule), work.tries + 1
@@ -218,6 +245,7 @@ class _Pool:
             raise Cancelled(f"stopped after {count(self.asked, 'request')}, the verdicts so far are kept") from None
 
     def _stop(self) -> None:
+        self.ended = True  # Whatever still comes in is kept, and nothing is asked because of it.
         for work in self.running:
             work.provider.stop()
         until = time.monotonic() + ENDING
@@ -230,8 +258,8 @@ class _Pool:
         for work in list(self.running):
             self._store(work, Reply("cancelled", detail="stopped by the operator"))
 
-    def _store(self, work: _Work, reply: Reply) -> _Work | None:
-        """The receipt and the verdicts in one step, so that nothing is paid for twice. The work comes back if a busy provider wants to be asked again."""
+    def _store(self, work: _Work, reply: Reply) -> list[_Work]:
+        """The receipt and the verdicts in one step, so that nothing is paid for twice. What comes back has to be asked: the same again if the provider was busy, the second round of a page, or once more what was refused."""
         self.running.remove(work)
         last = work.tries > 1 or self.ended
         told: list[dict[str, Any]] = []
@@ -245,21 +273,51 @@ class _Pool:
             self.ended, self.stopped, told = True, str(error), []
         if wait is not None:
             work.due = time.monotonic() + wait
-            return work
-        if (names := {x["q"] for x in told if x["state"] == "open"}) and not self.ended and (package := self.pages.second(work.package, names, next(x["look"] for x in told if x["state"] == "open"))) is not None:
-            self.told += [x for x in told if x["state"] != "open"]
-            return _Work(package, next(self.numbers), question(package))
-        self.told += told
+            return [work]
         if asked.status != "answered" or asked.final:
             self._nothing(work, asked)
-        return None
+        if isinstance(work.package, Together):
+            self.told += told
+            return []
+        lost = [x for x in told if x["state"] in ("refused", "missing")]
+        names = {x["q"] for x in told if x["state"] == "open"}
+        still = {n: own for n, own in self.pages.open(work.package).items() if n not in names} if asked.status == "answered" else {}
+        if work.once_more:
+            self._corrected(work, told, still, asked.status == "answered")
+            return []
+        work.refused |= _reasons(still, lost)
+        work.owed += lost
+        files = next((tuple(tuple(f.split("/", 1)) for f in x["look"]) for x in told if x["state"] == "open"), work.files)
+        if names and not self.ended and (package := self.pages.second(work.package, names, ["/".join(f) for f in files])) is not None:
+            self.told += [x for x in told if x["state"] != "open"]
+            return [_Work(package, next(self.numbers), question(package), refused=work.refused, owed=work.owed, files=files)]
+        self.told += told
+        if not work.refused or self.ended or (package := self.pages.again(work.package, work.refused, files)) is None:
+            return []
+        self.again += len(package.asked)
+        return [_Work(package, next(self.numbers), question(package), owed=work.owed, once_more=True)]
+
+    def _corrected(self, work: _Work, told: list[dict[str, Any]], still: Collection[str], answered: bool) -> None:
+        """The second answer about refused sentences takes the place of the first one. A sentence that it leaves out keeps its reason."""
+        if not answered:
+            return
+        self.corrected += len(work.package.asked) - len(still)
+        before = {x["q"]: x for x in work.owed if x["state"] == "refused" and "q" in x}
+        self.told = [x for x in self.told if not any(x is y for y in work.owed)] + [before.get(x["q"], x) if x["state"] == "missing" else x for x in told]
 
     def _nothing(self, work: _Work, asked: Asked) -> None:
         if asked.status in TOLD:
-            self.unsure += work.question.items
+            self.unsure += [] if work.once_more else work.question.items  # Those are told as refused already.
             self.stopped = TOLD[asked.status].format(asked.detail or "no reason was given")
         if asked.final:
             self.stopped, self.ended = asked.detail, True
+
+
+def _reasons(names: Mapping[str, bool], lost: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    """Why nothing could be stored for each of these sentences."""
+    found = {n: list(dict.fromkeys(x["reason"] for x in lost if x.get("q") == n and x["reason"])) for n in names}
+    entries = list(dict.fromkeys(x["reason"] for x in lost if x["state"] == "refused" and not re.fullmatch(r"Q\d+", x.get("q", ""))))[:3]  # of entries that name no sentence, so it can be about any that is missing
+    return {n: ". ".join(said or ([judge_texts.LEFT_OUT, *entries] if names[n] else [judge_texts.BESIDE_OPEN])) for n, said in found.items()}
 
 
 def run(config: Path, *, permissions: Path | None, provider: str | None = None, limit: int = REQUESTS, jobs: int = JOBS, kind: str | None = None, dry_run: bool = False, state_dir: Path | None = None, actor: str = "operator", clock: Clock = system_clock) -> Outcome:
@@ -301,9 +359,9 @@ def run(config: Path, *, permissions: Path | None, provider: str | None = None, 
         lines = [f"{count(len(shown), 'request')} would go to {rule.name} ({rule.model}). Nothing was sent", *about, *(["", "Instructions", *shown[0]["instructions"].splitlines()] if shown else [])]
         lines += [y for x in shown for y in ("", f"Not sent, it holds {x['withheld']}: {x['package']}" if x["withheld"] else f"Request about {x['package']}", *([] if x["withheld"] else x["material"].splitlines()))]
         return Outcome("judge run", {"provider": rule.name, "model": rule.model, "dry_run": True, "requests": shown, "not_shown": left_out, "kept_back": kept_back, "left": left}, lines)
-    asked, unsure, stopped = (pool.asked, pool.unsure, pool.stopped) if pool is not None else (0, [], "")
-    outcome = recorded("judge run", pool.told if pool is not None else [], left, f"{rule.name}: {rule.model}", provider=rule.name, model=rule.model, simulated=rule.simulated, requests=asked, unclear=unsure, not_shown=left_out, kept_back=kept_back, stopped=stopped or None, usage=used)
-    outcome.lines = [f"Asked {rule.name} ({rule.model}) with {count(asked, 'request')}" if asked else "Nothing was asked", *outcome.lines, *([f"{count(len(unsure), 'question')} without a usable answer"] if unsure else []), *about, *([f"Stopped: {stopped}"] if stopped else []), *([_told(rule.name, used)] if used else []),
+    asked, unsure, stopped, again, corrected = (pool.asked, pool.unsure, pool.stopped, pool.again, pool.corrected) if pool is not None else (0, [], "", 0, 0)
+    outcome = recorded("judge run", pool.told if pool is not None else [], left, f"{rule.name}: {rule.model}", provider=rule.name, model=rule.model, simulated=rule.simulated, requests=asked, unclear=unsure, not_shown=left_out, kept_back=kept_back, asked_again=again, stored_then=corrected, stopped=stopped or None, usage=used)
+    outcome.lines = [f"Asked {rule.name} ({rule.model}) with {count(asked, 'request')}" if asked else "Nothing was asked", *outcome.lines, *([f"{count(len(unsure), 'question')} without a usable answer"] if unsure else []), *([f"Asked once more about {count(again, 'sentence')} without a stored answer. {corrected:,} of them {'has' if corrected == 1 else 'have'} one now"] if again else []), *about, *([f"Stopped: {stopped}"] if stopped else []), *([_told(rule.name, used)] if used else []),
                      *(["No model gave these answers"] if rule.simulated else [])]
     outcome.status = "incomplete" if stopped else outcome.status
     return outcome

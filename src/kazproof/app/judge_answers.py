@@ -1,7 +1,7 @@
 """Check the answers of the judge one by one, and store those that stand up to it. A wrong answer is refused with its reason, and the others are kept."""
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
@@ -25,6 +25,7 @@ from . import comparing, judge_across, judge_code, judge_package, judge_reading,
 from .auditing import assessor, evaluated, inputs, keep as keep_finding, waiting
 from .capture import current_view
 from .findings import WRONG, beside, findings_for
+from .judge_fields import told
 from .judge_package import Package
 from .judge_queue import ACROSS, OPEN, Maker, Wait, page_of, queue
 from .judge_reading import Given
@@ -108,10 +109,10 @@ def _list(row: Mapping[str, Any], name: str, most: int) -> list[Any]:
 
 
 class Files:
-    """Every captured file of the project, by any name that an agent can know it by."""
+    """Every captured file of the project, by any name that an agent can know it by. Of other sources than `sources` nothing is said, because the reasons of a refusal go to the judge."""
 
-    def __init__(self, store: Store, project: Project):
-        self.views: dict[str, View] = {s.id: v for s in project.sources if (v := current_view(store, r.named_id("source", s.id))) is not None}
+    def __init__(self, store: Store, project: Project, sources: Collection[str] | None = None):
+        self.views: dict[str, View] = {s.id: v for s in project.sources if (sources is None or s.id in sources) and (v := current_view(store, r.named_id("source", s.id))) is not None}
         self.store = store
         self._composed: dict[tuple[str, str], dict[str, list[r.Occurrence]]] = {}
         self.roots = {s.id: s.root for s in project.sources if s.root is not None and not s.address}
@@ -166,8 +167,13 @@ def _instead(view: View, path: str, quote: str, line: int | None) -> str:
     return f"The most similar words{where}: “{squash(text.line(-number))[:300]}”" if share >= 0.5 else "Nothing similar stands there"
 
 
-def shown(files: Files, row: Any) -> tuple[Proof, list[str]]:
-    """The place of a quotation. Only spaces and line breaks can differ from the file, and that is told."""
+def _closest(lines: list[int | None], line: int | None) -> int:
+    """Which of several places is meant: the one in this line, or else the one closest to it."""
+    return min(range(len(lines)), key=lambda n: (abs((lines[n] or 0) - line), n)) if line is not None else 0
+
+
+def shown(files: Files, row: Any, *, loose: bool = False) -> tuple[Proof, list[str]]:
+    """The place of a quotation. Only spaces and line breaks can differ from the file, and that is told. With `loose`, words that stand there several times are taken without the right line as well."""
     if not isinstance(row, Mapping) or not {"file", "quote"} <= row.keys():
         raise Refusal('a proof is an object with "file", "line" and "quote"')
     name, quote, line = _text(row, "file"), _text(row, "quote"), row.get("line")
@@ -184,16 +190,18 @@ def shown(files: Files, row: Any) -> tuple[Proof, list[str]]:
         every = quotes(view, path, quote)
         hits = [h for h in every if not cut(text.text, h.start, h.end)]
         if not hits and (made := files.composed(source, path, quote)):
-            place = next((x for x in made if line is not None and x.locator.line == line), made[0])
-            if len(made) > 1 and place.locator.line != line:
+            place = made[_closest([x.locator.line for x in made], line)]
+            several = _several(quote, source, path, len(made), place.locator.line) if len(made) > 1 and place.locator.line != line else ""
+            if several and not loose:
                 raise Refusal(f"“{quote[:200]}” stands {len(made)} times in {source}/{path}. " + ("Name the line" if made[0].locator.line else "Quote more words"))
             at = place.locator
-            return Proof(source, path, quote, Hit(0, 0, quote, ""), at.line, at.inside, False, place.id), []
+            return Proof(source, path, quote, Hit(0, 0, quote, ""), at.line, at.inside, False, place.id), [several] if several else []
         if not hits and (seen := displayed(view, path, quote)):
-            if len(seen) > 1 and line not in seen:
+            at_ = seen[_closest(seen, line)]
+            several = _several(quote, source, path, len(seen), at_) if len(seen) > 1 and line not in seen else ""
+            if several and not loose:
                 raise Refusal(f"“{quote[:200]}” stands {len(seen)} times in {source}/{path}, in the lines {', '.join(map(str, seen[:10]))}. Name the line")
-            at_ = line if line in seen else seen[0]
-            return Proof(source, path, quote, Hit(text.starts[at_ - 1], text.ends[at_ - 1], quote, ""), at_, f":{at_}", True), []
+            return Proof(source, path, quote, Hit(text.starts[at_ - 1], text.ends[at_ - 1], quote, ""), at_, f":{at_}", True), [several] if several else []
         if not hits:
             raise Refusal(f"“{quote[:200]}” is only a part of a longer word or number in {source}/{path}. Quote the whole of it" if every else f"“{quote[:200]}” does not stand in {source}/{path}. {_instead(view, path, quote, line)}")
     except InvalidInput as error:
@@ -202,6 +210,9 @@ def shown(files: Files, row: Any) -> tuple[Proof, list[str]]:
     if whole:
         line = None  # Its lines are only ours.
     chosen = [n for n, (a, b) in enumerate(lines) if line is not None and a <= line <= b]
+    if not chosen and len(hits) > 1 and loose:
+        chosen = [_closest([a for a, _ in lines], line)]
+        notes.append(_several(quote, source, path, len(hits), None if whole else lines[chosen[0]][0]))
     if not chosen and len(hits) > 1:
         raise Refusal(f"“{quote[:200]}” stands {len(hits)} times in {source}/{path}" + (f", in the lines {', '.join(str(a) for a, _ in lines[:10])}" if not whole else "") + (f", and not in line {line}. Name the line" if not whole and line else ". Name the line" if not whole else ". Quote more words"))
     at = chosen[0] if chosen else 0
@@ -214,10 +225,14 @@ def shown(files: Files, row: Any) -> tuple[Proof, list[str]]:
     return Proof(source, path, quote, hit, where.line, where.inside, len(every) > 1), notes
 
 
+def _several(quote: str, source: str, path: str, times: int, line: int | None) -> str:
+    return f"“{quote[:80]}” stands {times} times in {source}/{path}. " + (f"Line {line} is stored" if line else "The first place is stored")
+
+
 def _verdict(wait: Wait, row: Mapping[str, Any]) -> str:
     said = _text(row, "verdict", 40).casefold()
     if said not in VERDICTS:
-        raise Refusal(f"verdict expects one of {', '.join(VERDICTS)}")
+        raise Refusal(f"verdict expects one of {', '.join(VERDICTS)}, not {told(row.get('verdict'))}")
     if wait.asks in ("statement", "unlinked", "unclassified"):
         if said not in STATEMENT:
             raise Refusal(f"this item asks whether one sentence is right, so {said} is no answer. Use one of {', '.join(STATEMENT)}")
@@ -259,9 +274,9 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
     verdict, reason = _verdict(wait, row), _text(row, "reason")
     if not reason:
         raise Refusal("a verdict needs a reason")
-    answer = Answer(wait, verdict, reason, cause=_text(row, "cause", 300), versions=given is not None and given.versions, lacks=given.lacks if given is not None else ())
+    answer = Answer(wait, verdict, reason, cause=_text(row, "cause", 300), versions=given is not None and given.versions, lacks=given.lacks if given is not None else (), notes=list(given.notes) if given is not None else [])
     for one in _list(row, "proof", QUOTES):
-        proof, notes = shown(files, one)
+        proof, notes = shown(files, one, loose=given is not None)
         answer.proofs = (*answer.proofs, *([proof] if proof not in answer.proofs else []))
         answer.notes += notes
     for one in _list(row, "looked", LOOKED):
@@ -291,7 +306,7 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
         raise Refusal("partial needs its parts: what is shown, and what is not")
     answer.parts = _parts(row)
     wrong = verdict in ("contradicted", "conflict", "different")
-    answer.change = _text(row, "change", 20) or "none"
+    answer.change = _text(row, "change") or "none"
     if given is None and wait.finding is not None and verdict == "different":  # A passage that one page does not have is added there, whatever else was said.
         one, other, _ = maker._between(wait)
         if not one["text"]:
@@ -299,17 +314,17 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
         elif other and not other["text"] and answer.change == "none":
             answer.lacks, answer.change = (other["file"],), "other"
     if answer.change not in CHANGES:
-        raise Refusal(f"change expects one of {', '.join(CHANGES)}")
+        raise Refusal(f"change expects one of {', '.join(CHANGES)}, not {told(answer.change)}")
     if not wrong and answer.change != "none":
         raise Refusal(f"nothing has to change if the verdict is {verdict}. Use none")
-    if verdict == "contradicted" and answer.change == "none":
+    if verdict == "contradicted" and answer.change == "none" and given is None:  # In an answer about a page, the proof is worth more than this word.
         raise Refusal("something is wrong, so say in change what has to change: page, rule or code")
-    if answer.change == "other" and verdict == "contradicted":
+    if answer.change == "other" and verdict == "contradicted" and given is None:
         raise Refusal("contradicted says that this sentence is wrong, so its page, the rule or the code has to change. If only the other page is wrong, this sentence is supported")
-    severity = _text(row, "severity", 20)
+    severity = _text(row, "severity")
     answer.severity = next((s for s in r.SEVERITIES if s.casefold() == severity.casefold()), "")
     if wrong and not answer.severity:
-        raise Refusal(f"something is wrong, so severity expects one of {', '.join(r.SEVERITIES)}")
+        raise Refusal(f"something is wrong, so severity expects one of {', '.join(r.SEVERITIES)}, not {told(severity)}")
     if not wrong:
         answer.severity = ""
     deciding = maker.near.deciding
@@ -390,7 +405,7 @@ class _Taker:
     def __init__(self, store: Store, project: Project, agent: str, moment: str, package: Package | judge_across.Together | None):
         self.store, self.project, self.agent, self.moment, self.package = store, project, agent, moment, package
         self.waits, self.every = {w.id: w for w in queue(store)}, {w.id: w for w in queue(store, judged_too=True)}
-        self.maker, self.files = Maker(store, project, assessor(store, project, moment)), Files(store, project)
+        self.maker, self.files = Maker(store, project, assessor(store, project, moment)), Files(store, project, package.sources if package is not None else None)
         self.good: dict[str, Answer] = {}
         self.said: dict[str, str] = {}
         self.lost: set[str] = set()  # answers that were refused
@@ -432,7 +447,7 @@ class _Taker:
         Writer(self.store, self.project, self.moment, self.agent).across(package, conflicts, rest, self.every)
         if rest:
             self.told.append(_told(ACROSS, "stored", "", f"{len(rest)} compared with {len(package.shown) - 1} others, and nothing speaks against them"))
-        self.told += [_told(o.id, "stored", "conflict", "", name=q, page=ACROSS) for x in conflicts for q, o in zip(x.named, x.places)]
+        self.told += [_told(o.id, "stored", "conflict", "", x.notes, name=q, page=ACROSS) for x in conflicts for q, o in zip(x.named, x.places)]
         self.told += [_told(ACROSS, "refused", "", why, name=q, page=ACROSS) for q, why in refused_]
 
     def _single(self, number: int, row: Any) -> None:
