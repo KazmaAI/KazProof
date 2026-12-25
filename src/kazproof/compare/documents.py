@@ -579,6 +579,7 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
         theirs -= GENERAL
     if governing.tag == other.tag:  # `North` and `northern`.
         kin = {(a, b) for a in mine for b in theirs if (same := _same_start(a, b)) >= 5 and same * 5 >= max(len(a), len(b)) * 3}
+        kin |= {(a, b) for a in mine - governing.named for b in theirs - other.named if (same_ := _letters(a)) and same_ == _letters(b)}
         mine, theirs = mine - {a for a, _ in kin}, theirs - {b for _, b in kin}
     if governing.form == "cell":  # `Gold includes 5 guests` is the row `Gold` and the column `Guests`.
         theirs -= HAVING - other.named
@@ -629,6 +630,12 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
 def _headed(governing: Passage, other: Passage) -> bool:
     """Whether equal words speak of something that only the headings name, and these name nothing in common, as `It costs 5 dollars` under `Sauna` and under `Pool`."""
     return bool(governing.context and other.context) and (other.refers or not other.named) and governing.around.isdisjoint(other.around)
+
+
+def _letters(verb: str) -> str:
+    """The letters that the forms of an Arabic verb with a long vowel keep, such as `أعد`, `أعيدوا` and `يعاد`. Nothing for any other verb, whose forms look alike anyway."""
+    rest = re.sub(r"\A[\u064a\u062a\u0646](?=\w{2})|\u0648\u0627\Z", "", verb)
+    return re.sub(r"[\u0627\u0648\u064a]", "", rest) if re.fullmatch(r"[\u0621-\u064a]{3,}", verb) and re.match(r"\u0627|\w[\u0627\u0648\u064a]", rest) else ""
 
 
 def _same_start(one: str, other: str) -> int:

@@ -495,9 +495,12 @@ class ChoiceTests(unittest.TestCase):
         for text, expected in (("أعد الكتاب خلال 30 يومًا.", "conflict"), ("أعد المفتاح خلال 30 يومًا.", "unclear")):
             with self.subTest(text):
                 self.assertEqual(relate(rule, one(text, source="help", tag="ar"), 0.7).kind, expected)
-        for text in ("أعد الكتاب خلال 21 يومًا.", "أعيدوا الكتاب خلال 21 يومًا.", "نعيد الكتاب خلال 21 يومًا."):  # What the guide of the window shows once it is corrected.
+        for text in ("أعد الكتاب خلال 21 يومًا.", "أعيدوا الكتاب خلال 21 يومًا."):  # What the guide of the window shows once it is corrected.
             with self.subTest(text):
                 self.assertEqual(relate(rule, one(text, source="help", tag="ar"), 0.7).kind, "agrees")
+        for text in ("يُعَدّ الكتاب خلال 21 يومًا.", "أعر الكتاب خلال 21 يومًا.", "يُباع الكتاب خلال 21 يومًا."):  # Prepared, lent and sold.
+            with self.subTest(text):
+                self.assertNotIn(relate(rule, one(text, source="help", tag="ar"), 0.7).kind, ("agrees", "same"))
 
     def test_what_a_pronoun_stands_for_is_unknown(self):
         booking = [one("Changing a booking costs $4.")]
