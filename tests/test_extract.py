@@ -296,7 +296,7 @@ class QuantityTests(unittest.TestCase):
         self.assertEqual(facts("8 °C", "en")[0].base, facts("46.4 °F", "en")[0].base)
 
     def test_an_age_counts_years(self):
-        for text, tag, value in (("Children under 12 pay less.", "en", "lt 12 year"), ("Children under 6 travel by coach.", "en", "lt 6 year"), ("A child under 6 travels by coach.", "en", "lt 6 year"), ("Children under 12 months pay less.", "en", "lt 12 month"), ("For children under 12, it costs 5 dinars.", "en", "lt 12 year eq 5 dinar"), ("Patients can have an account from the age of 16.", "en", "eq 16 year"), ("Anyone aged 65 pays less.", "en", "eq 65 year"),
+        for text, tag, value in (("Children under 12 pay less.", "en", "lt 12 year"), ("Children under 6 travel by coach.", "en", "lt 6 year"), ("A child under 6 travels by coach.", "en", "lt 6 year"), ("Children under 12 months pay less.", "en", "lt 12 month"), ("For children under 12, it costs 5 dinars.", "en", "lt 12 year eq 5 dinar"), ("Patients can have an account from the age of 16.", "en", "eq 16 year"), ("Anyone aged 65 pays less.", "en", "eq 65 year"), ("Nobody under 18 may enter.", "en", "lt 18 year"),
                                  ("Students are not older than 30.", "en", "le 30 year"), ("People over 40 kilograms wait.", "en", "gt 40 kilogram"), ("Orders over 50 wait.", "en", "gt 50 None"), ("Rooms for guests over 40 beds.", "en", "gt 40 None"),
                                  ("الأطفال دون سن 12", "ar", "lt 12 year"), ("الأطفال دون سن الثانية عشرة", "ar", "lt 12 year"), ("الأطفال دون ١٢ عامًا", "ar", "lt 12 year"), ("ابتداءً من سن 16 عامًا", "ar", "eq 16 year"), ("الأطفال الذين تقل أعمارهم عن 5 سنوات", "ar", "lt 5 year"), ("المجموعات التي لا يقل عددها عن 8 سنوات", "ar", "ge 8 year")):
             with self.subTest(text):
@@ -318,6 +318,7 @@ class QuantityTests(unittest.TestCase):
         self.assertEqual(said("Room 12 and gates A holds 40 people."), [("room", ["12"]), ("gate", ["a"])])
         self.assertEqual(said("Rooms 12 to 14 and 20 are closed."), [("room", ["12", "13", "14", "20"])])
         self.assertEqual(said("القاعة رقم ٣ والغرفة 12", "ar"), [("hall", ["3"]), ("room", ["12"])])
+        self.assertEqual(said("الغرف 3 و4 و5 مغلقة.", "ar"), [("room", ["3", "4", "5"])])
         self.assertEqual([str(f.value) for f in facts("Room 12 holds 40 people.", "en")], ["40"])
         for text in ("Open the gate 5 minutes before the start.", "Each room 5 people.", "The room a guest uses.", "Port 443 is open."):
             self.assertEqual(said(text), [], text)
@@ -366,7 +367,7 @@ class QuantityTests(unittest.TestCase):
                        "half an hour before arrival": ("1800", "duration", "eq"), "within half a year": ("6", "calendar", "le"), "for a quarter of an hour": ("900", "duration", "eq"), "for the first quarter of an hour": ("900", "duration", "eq"), "three quarters of an hour": ("2700", "duration", "eq"),
                        "at least half a litre": ("0.5", "volume", "ge"), "half a million rows": ("500000", "count:row", "eq"), "an hour": None, "after an hour": ("3600", "duration", "eq"),
                        "a half-day course": None, "the second half of the year": None, "half of the users": None, "every half hour": None},
-                "ar": {"متأخرة ساعة ونصف الساعة على الأقل": ("5400", "duration", "ge"), "سنة ونصف السنة": ("18", "calendar", "eq"), "خلال ساعة ونصف": ("5400", "duration", "le"), "ساعتين ونصف الساعة": ("9000", "duration", "eq"), "ساعة وربع": ("4500", "duration", "eq"), "3 ساعات ونصف": ("12600", "duration", "eq"),
+                "ar": {"متأخرة ساعة ونصف الساعة على الأقل": ("5400", "duration", "ge"), "سنة ونصف السنة": ("18", "calendar", "eq"), "خلال ساعة ونصف": ("5400", "duration", "le"), "ساعتين ونصف الساعة": ("9000", "duration", "eq"), "ساعة وربع": ("4500", "duration", "eq"), "3 ساعات ونصف": ("12600", "duration", "eq"), "يستغرق ساعة ونصفًا": ("5400", "duration", "eq"),
                        "يُقفل الحساب ربع ساعة": ("900", "duration", "eq"), "بمدة نصف ساعة": ("1800", "duration", "eq"), "خلال نصف سنة": ("6", "calendar", "le"), "ثلاثة أرباع الساعة": ("2700", "duration", "eq"), "نصف لتر": ("0.5", "volume", "eq"),
                        "النصف الثاني من السنة": None, "نصف السنة الأول": None, "كل نصف ساعة": None, "تقرير نصف سنوي": None, "نصف المستخدمين": None, "ساعة": None}}.items():
             for text, value in table.items():
@@ -408,7 +409,7 @@ class QuantityTests(unittest.TestCase):
                        "Children under 12 travel free.": "0", "Free": "0", "There is no charge for returns.": "0", "Dogs travel at half price.": "0.5", "State schools pay half the price.": "0.5", "Adults pay the full price.": "1", "Parking is not free of charge.": "0",
                        "The free trial lasts 14 days.": "", "Feel free to call us.": "", "until enough space is free": "", "Free space is shown.": "", "sugar-free drinks": "", "You are free to choose.": "", "as soon as a colleague is free": "", "Keep the exit free.": "", "a table is free": "", "free from sugar": "", "The full price is $24.": "",
                        "There is no cost limit.": "", "half the users": ""},
-                "ar": {"تسافر الدراجات مجانًا.": "0", "الوقوف مجاني خلال أول 20 دقيقة.": "0", "النسخة الأولى مجانية.": "0", "لا تدفعون شيئًا عن أول ساعتين.": "0", "التوصيل بدون رسوم إضافية.": "0", "نرد نصف الثمن.": "0.5", "يسافر المرافق بنصف الثمن.": "0.5", "تدفع المدارس نصف السعر.": "0.5", "يدفع البالغون السعر الكامل.": "1",
+                "ar": {"تسافر الدراجات مجانًا.": "0", "الوقوف مجاني خلال أول 20 دقيقة.": "0", "النسخة الأولى مجانية.": "0", "الدخول ليس مجانيًا.": "0", "الخدمة غير مجانية.": "0", "لا تدفعون شيئًا عن أول ساعتين.": "0", "التوصيل بدون رسوم إضافية.": "0", "نرد نصف الثمن.": "0.5", "يسافر المرافق بنصف الثمن.": "0.5", "تدفع المدارس نصف السعر.": "0.5", "يدفع البالغون السعر الكامل.": "1",
                        "مدة التجربة المجانية ثلاثة أسابيع.": "", "الإنترنت المجاني": "", "جلستان مجانيتان": "", "نسخة مجانية": "", "نصف المستخدمين": "", "بدون إنترنت": ""}}.items():
             for text, value in table.items():
                 with self.subTest(text):
@@ -425,7 +426,7 @@ class QuantityTests(unittest.TestCase):
             self.assertEqual(facts(text, "ar")[0].operator, operator, text)
 
     def test_a_second_name_with_its_number(self):
-        for text, values in (("Team includes 8 and Business 25.", ["8", "25"]), ("Start includes 2, Pro 8 and Business 25.", ["2", "8", "25"]), ("It runs on Windows 7 and Windows 8.", []), ("It supports 5 users and Windows 7.", ["5"]), ("Bring 3 and Windows 7 stays installed.", ["3"])):
+        for text, values in (("Team includes 8 and Business 25.", ["8", "25"]), ("Team holds 8 people and Business 25.", ["8", "25"]), ("Start includes 2, Pro 8 and Business 25.", ["2", "8", "25"]), ("It runs on Windows 7 and Windows 8.", []), ("It supports 5 users and Windows 7.", ["5"]), ("Bring 3 and Windows 7 stays installed.", ["3"])):
             self.assertEqual([str(f.value) for f in facts(text, "en")], values, text)
 
     def test_two_of_a_thing_in_one_word(self):

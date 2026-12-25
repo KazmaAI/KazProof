@@ -233,10 +233,13 @@ def _qualifiers(clause: _Clause) -> tuple[list[tuple[int, int, str]], int]:
         if text[begins:start].strip() and _verbal(_Clause(text[:start], pack)) is None:  # The main verb may follow behind the phrase.
             words = [(m.start(), folded(m[0])[0]) for m in _TOKEN.finditer(text, end, stop)]
             plain = [w for _, w in words]
-            thing = re.fullmatch(pack.names_thing, folded(text[start:end])[0]) is not None
+            thing = re.fullmatch(pack.names_thing, folded(text[start:end])[0]) is not None and plain[:1] != ["ان"]
             own = next((i for i, w in enumerate(plain) if w in pack.auxiliaries), -1) if plain[:1] and plain[0] in pack.subjects else -1  # `Where it is forbidden` has a verb of its own, and only the next one is the main verb.
             thing |= own >= 0
             stop = next((at for i, (at, word) in enumerate(words) if i > (own + 1 if own >= 0 else 0) and (word in pack.auxiliaries or thing and _finite(plain, i, pack) and not re.search(pack.noun, f"{plain[i - 1]} {word} {(plain[i + 1:] or [''])[0]}"))), stop)
+            at = next((i for i, (x, _) in enumerate(words) if x == stop), 0)
+            if thing and at > 1 and re.fullmatch(pack.negation, plain[at - 1]):  # In `دون حجز لا يمكن الدخول` the denial belongs to the verb.
+                stop = words[at - 1][0]
         answer, (plain, places) = None, folded(text[end:stop])
         if kind == "condition" and (answer := next((m for m in re.finditer(pack.answer, plain) if plain[:m.start()].strip()), None)):
             stop = end + places[answer.start()]

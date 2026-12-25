@@ -600,7 +600,7 @@ class Numbered:
     end: int
 
 
-_CALLED = re.compile(r"(?<![\w.,-])(?:[a-z]{0,2}-?\d{1,6}[a-z]?|[a-z\u0627\u0628\u062c\u062f\u0647])(?![\w%\u066a]|[.,:/]\d|-\w)")
+_CALLED = re.compile(r"(?:(?<![\w.,-])|(?<=\s\u0648))(?:[a-z]{0,2}-?\d{1,6}[a-z]?|[a-z\u0627\u0628\u062c\u062f\u0647])(?![\w%\u066a]|[.,:/]\d|-\w)")
 _ALSO = re.compile(r"\s*(?P<to>-|\u2013|to|through|\u0627\u0644\u064a|\u062d\u062a\u064a)?(?:,|&|and|or|\u060c|\u0648|\u0627\u0648)?\s*(?=[\d])")
 
 
@@ -748,7 +748,7 @@ def _measured(text: str, at: int, pack: Language) -> bool:
 
 _SEASON = re.compile(r"(?P<first>[1\u0661][9\u0669]\d\d|[2\u0662][0\u0660]\d\d)\s?[/\u2013-]\s?(?P<last>[1\u0661][9\u0669]\d\d|[2\u0662][0\u0660]\d\d|\d\d)(?![\d\w/\u2013-]|[.,:]\d)")
 _CODED = re.compile(r"(?<![\w-])([A-Z]{3})[ \u00a0]?$")
-_BESIDE = re.compile(r"(?:\s*[,;]\s*(?:(?:and|but|while|or)\s+)?|\s+(?:and|but|while|or)\s+)(?:the\s+)?[A-Z][A-Za-z]+ ")
+_BESIDE = re.compile(r"(?:\s+[a-z]+)?(?:\s*[,;]\s*(?:(?:and|but|while|or)\s+)?|\s+(?:and|but|while|or)\s+)(?:the\s+)?[A-Z][A-Za-z]+ ")
 
 
 def _scan(text: str, pack: Language) -> Iterator[Fact]:
