@@ -285,7 +285,7 @@ A program inside can write into its own results, so an example that wants to loo
 - **The protocol is written here.** The part that a server with four tools needs is small, and the project has no dependency so far. Both ways of the protocol are answered: the one without a handshake, and the earlier one with it.
 - **The instructions are files.** `agent skill` writes them where the operator says. KazProof never looks for the settings of an agent and never changes them.
 
-An agent with a console can still run every command. The history shows a name and cannot prove who typed it. Only the rights on the computer can prevent that. Applies to S10.
+An agent with a console can still run every command. The history shows a name and cannot prove who typed it. Only the rights on the computer can prevent that. Applies to S10. D070 changes one point: the server of a project with a judge has one tool that stores verdicts.
 
 ## D036 · A step with several parts is stored whole or not at all · initial design
 
@@ -553,7 +553,7 @@ Applies to S13.
 - **The key of the window is not printed.** `kazproof app --window` prints no address, because an agent that opens the window would get the key and could decide in the name of the person. `--no-browser` still prints an address for a person who asks for it. It holds a word that works once and not the key, so the terminal and the history of the browser keep nothing of worth.
 - **A prompt is a request and no lock.** Nothing forces an agent to follow it. Only the rights on the computer and the agent's own questions can stop it, as D035 says. So the window starts no agent and sends the text nowhere.
 
-Applies to S13. Adds to D035 and D054.
+Applies to S13. Adds to D035 and D054. D070 changes one point: the agent judges what the rules found, and a person can overrule it.
 
 ## D056 · What became of an old finding · owner-directed
 
