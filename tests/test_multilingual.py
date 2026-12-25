@@ -281,6 +281,33 @@ class SettledTests(ProjectCase):
                 self.assertEqual(told in self.cli("translations", self.config, "--no-snapshot", code=1), True)
                 self.assertEqual(self.found().rev, found.rev, "nothing new, nothing written")
 
+    def test_agreement_about_something_else_settles_nothing(self):
+        """A document that decides has to speak of the very thing in which both languages differ."""
+        for name, rule, english, arabic, told in (
+                ("a second amount in the sentence", "A ticket costs 12 EUR.", "A ticket costs 12 EUR and is valid for 3 days.", "تبلغ تكلفة التذكرة 12 يورو وهي صالحة لمدة 5 أيام.", ""),
+                ("a number behind it", "Records are kept for 30 days.", "Records are kept for 30 days in office 4.", "تُحفظ السجلات لمدة 30 يومًا في المكتب 7.", ""),
+                ("only one language says more", "A ticket costs 12 EUR.", "A ticket costs 12 EUR.", "تبلغ تكلفة التذكرة 12 يورو وهي صالحة لمدة 5 أيام.", ""),
+                ("another sentence with these words", "The fee is 12 EUR.", "The fee is 12 EUR. If you lose the key of the locker, the fee is 12 EUR.", "الرسوم 12 يورو. إذا فقدت مفتاح الخزانة فإن الرسوم 15 يورو.", ""),
+                ("the first amount itself", "A ticket costs 12 EUR.", "A ticket costs 12 EUR and is valid for 3 days.", "تبلغ تكلفة التذكرة 14 يورو وهي صالحة لمدة 3 أيام.", "Correct docs/ar/a.md. docs/en/a.md says the same as rules/r.md:3, which decides."),
+                ("a denial", "Pets are not allowed in the cabins.", "Pets are not allowed in the cabins.", "يُسمح بالحيوانات الأليفة في الكبائن.", "Correct docs/ar/a.md. docs/en/a.md says the same as rules/r.md:3, which decides.")):
+            with self.subTest(name):
+                self.write("docs/en/a.md", f"# Page\n\n{english}\n")
+                self.write("docs/ar/a.md", f"# صفحة\n\n{arabic}\n")
+                self.write("rules/r.md", f"# Rules\n\n{rule}\n")
+                self.cli("compare", self.config, code=None)
+                self.cli("audit", self.config, "--no-snapshot", code=None)
+                with Store.open(load_project(self.config).state, readonly=True) as store:
+                    found = [f for f in store.heads("finding") if f.type.startswith("translation/") and f.status == "open"]
+                self.assertEqual([f.suggested_fix for f in found], [told], [f.title for f in found])
+                self.assertEqual("which decides" in self.cli("translations", self.config, "--no-snapshot", code=1), bool(told))
+
+    def test_a_cell_belongs_to_its_row(self):
+        """The same words can stand in two rows, and only one of them was compared with what governs."""
+        self.write("docs/en/a.md", "# Times\n\n| Thing | Time |\n| --- | --- |\n| Records are kept for | 30 days |\n| Parcels wait for | 30 days |\n")
+        self.write("docs/ar/a.md", "# المدد\n\n| الشيء | المدة |\n| --- | --- |\n| تُحفظ السجلات لمدة | 30 يومًا |\n| تنتظر الطرود لمدة | 10 أيام |\n")
+        self.write("rules/r.md", "# Rules\n\nRecords are kept for 30 days.\n")
+        self.assertEqual(self.found().suggested_fix, "")
+
     def test_what_a_person_said_stays(self):
         self.say(30, 14, 30)
         found = self.found()

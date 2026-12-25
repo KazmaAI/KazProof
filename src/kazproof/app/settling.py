@@ -1,15 +1,17 @@
 """Which of two language versions fits the document that decides. A difference between them blames neither page. Only what governs can tell, and only if it was compared with one of them."""
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 import re
 from typing import Any
 
+from ..compare.matching import measure
 from ..domain import records as r
 from ..domain.wire import plain
 from ..evidence.links import PAIRED, TRANSLATED
 from ..evidence.points import Point, key, points_of
+from ..extract.quantities import facts, named, rhythms
 from ..storage.store import Store
 from .findings import WAITS
 
@@ -40,42 +42,70 @@ def _bare(text: str) -> str:
     return " ".join(re.findall(r"\w+", text)).casefold()
 
 
-def _statements(store: Store, source: str, path: str, text: str) -> Iterator[r.Occurrence]:
-    """What was read from this passage. A passage can hold several sentences, and only those that stand in it count."""
-    passage = _bare(text)
+def _statements(store: Store, source: str, path: str, text: str, line: int | None) -> list[r.Occurrence]:
+    """What was read from this passage. A sentence can hold two statements, and a cell stands in a longer one. If several places have the same words, the line tells which one it is."""
+    passage, whole, near = _bare(text), [], []
     for item in map(store.get, dict.fromkeys((*store.lookup("path", f"{source} {path}", kind="occurrence"), *store.lookup("place", path, kind="occurrence")))):
         if item.source != source or item.method in PAIRED or item.state == "removed" or (item.locator.path or item.path) != path:
             continue
         said = _bare(store.get(item.claim).text)
-        if said and passage and (said in passage or passage in said):
-            yield item
+        if said and passage and (f" {said} " in f" {passage} " or f" {passage} " in f" {said} "):
+            (whole if said == passage else near).append(item)
+    found = whole or near
+    there = [x for x in found if line and x.locator.start_line and x.locator.start_line <= line <= x.locator.end_line]
+    found = there or found
+    return found if whole or all(_bare(store.get(x.claim).text) in passage for x in found) or len(found) == 1 else []  # Nobody knows which row a cell belongs to.
 
 
-def _side(store: Store, items: Iterable[r.Occurrence]) -> tuple[str, list[str]]:
-    """Whether the statements of one passage fit what governs. One that does not is enough."""
-    found: dict[str, list[str]] = {"fits": [], "differs": []}
-    for item in items:
-        for pair in store.referrers(item.id, kind="comparison", role="other"):
-            if pair.rule and pair.governing and pair.status in ("open", "accepted") and (state := "fits" if pair.relation in FITS else "differs" if pair.relation in DIFFERS else ""):
-                found[state].append(pair.governing)
-    state = "differs" if found["differs"] else "fits" if found["fits"] else ""
-    return state, found[state] if state else []
+def _values(text: str, tag: str) -> set[tuple[Any, ...]]:
+    """Everything in a text that counts or measures something, in the same units for every language."""
+    return {*((measure(f), str(f.base), str(f.high)) for f in facts(text, tag)), *(x.pace for x in rhythms(text, tag) if not x.stated), *((x.kind, x.name) for x in named(text, tag))}
+
+
+def _pairs(store: Store, items: Iterable[r.Occurrence]) -> list[r.Comparison]:
+    """How these statements stand to those that govern."""
+    return [x for item in items for x in store.referrers(item.id, kind="comparison", role="other") if x.rule and x.governing and x.status in ("open", "accepted")]
+
+
+def _one(store: Store, point: Point, mine: tuple[str, str], theirs: tuple[str, str], pairs: list[r.Comparison], others: list[r.Comparison]) -> tuple[str, list[str]]:
+    """Whether one side of a difference fits what governs, with the statements that show it. `mine` and `theirs` are the text and the language of both sides.
+
+    A statement can agree with what governs and still differ from the other language in something of which nothing governs, such as a second amount in the same sentence."""
+    if against := [x.governing for x in pairs if x.relation in DIFFERS]:
+        return "differs", against
+    good = [x for x in pairs if x.relation in FITS]
+    if point.kind != "value":  # A denial or a condition holds for the whole sentence, so that one has to be the same, or the other side was found to be different.
+        whole = {_bare(mine[0])}
+        apart = {x.governing for x in others if x.relation in (*DIFFERS, "qualifier")}
+        good = [x for x in good if _bare(store.get(store.get(x.other).claim).text) in whole and (x.relation == "same" or x.governing in apart)]
+    else:
+        own, far = _values(*mine), _values(*theirs)
+        ruling = {x.governing: _values((claim := store.get(store.get(x.governing).claim)).text, claim.language) for x in good}
+        good = [x for x in good if own - far and own - far <= ruling[x.governing] and not (far - own) & ruling[x.governing]]
+    return ("fits", [x.governing for x in good]) if good else ("", [])
 
 
 def weigh(store: Store, original: tuple[str, str], version: tuple[str, str], points: Iterable[Point]) -> Settled | None:
-    """`original` and `version` are the source and the path of both pages. Nothing if no document that decides speaks of these passages."""
+    """`original` and `version` are the source and the path of both pages. Nothing if no document that decides speaks of what differs."""
     states: dict[str, set[str]] = {"original": set(), "version": set()}
     governing: list[str] = []
     for point in (p for p in points if p.kind in KINDS):
-        for name, (source, path), text in (("original", original, point.text), ("version", version, point.shown)):
-            state, by = _side(store, _statements(store, source, path, text))
+        sides = [_statements(store, *original, point.text, point.line), _statements(store, *version, point.shown, point.shown_line)]
+        if not (pairs := [_pairs(store, x) for x in sides]) or not any(pairs):
+            for state in states.values():
+                state.add("")
+            continue
+        tongues = [next((x.language for x in side), "") for side in sides]
+        texts = [(point.text, tongues[0]), (point.shown, tongues[1])]
+        for n, name in enumerate(states):
+            state, by = _one(store, point, texts[n], texts[1 - n], pairs[n], pairs[1 - n])
             states[name].add(state)
             governing += by
-    one = {k: "differs" if "differs" in x else "fits" if "fits" in x else "" for k, x in states.items()}
+    one = {k: "differs" if "differs" in x else "fits" if x == {"fits"} else "" for k, x in states.items()}
     if not any(one.values()):
         return None
-    named = [store.get(i) for i in dict.fromkeys(governing)]
-    return Settled(one["original"], one["version"], tuple(f"{o.source.partition(':')[2]}/{o.locator.label()}" for o in named), tuple(dict.fromkeys(o.source.partition(":")[2] for o in named)))
+    named_ = [store.get(i) for i in dict.fromkeys(governing)]
+    return Settled(one["original"], one["version"], tuple(f"{o.source.partition(':')[2]}/{o.locator.label()}" for o in named_), tuple(dict.fromkeys(o.source.partition(":")[2] for o in named_)))
 
 
 def sentence(settled: Settled, original: str, version: str) -> str:
