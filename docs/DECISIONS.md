@@ -597,6 +597,21 @@ Applies to S13. Adds to D014, D019 and D046.
 
 Applies to S05-04 and S13. Changes the point about a narrower group in D052, whose reason stays.
 
+## D064 · What a person has to see before they say yes · initial design
+
+25 December 2026. Five trials with invented collections, one of them with 5,600 pages, showed where the window and the steps of a new check led people to a wrong answer or left them without one. The answer sheets were known, so every wrong click could be counted.
+
+- **Nobody confirms what was not shown.** A button confirmed every statement that seemed to agree with a document that decides, and with it wrong sentences became proven. KazProof only says now that both sentences seem to say the same and that it can be wrong. Each pair stands there with both sentences to their end and every number marked, one answer covers the 25 pairs of one page at most, and `They differ` takes a pair out. All at once is possible only for pairs with exactly the same words. An answer counts only for the pair that was shown, so one that changed meanwhile is refused.
+- **The names of the documents choose the main language, and not the window.** With `page` and `ar/page` a project that begins with Arabic reads every English page as Arabic. For each order the program counts how many pages find their counterpart, proposes the best one, and says what another choice costs. Whoever changes it later keeps the documents of the former main language, because they get the signs that nobody had to write before. The whole path of one document decides its language before any pattern.
+- **A name such as `archive` or `drafts` is a reason to ask and never to decide.** Rules of 2019 decided beside those of today, and no step showed them. Now the step cannot be passed without an answer for each such folder. The console says it and takes `--exclude`. `Archive policy` can hold rules that count, so nothing is left out in silence.
+- **Work begins with what is sure.** First what contradicts a document that decides, grouped by that document, then two languages of which one is known to be wrong, then other differences, then questions, and at the end old findings whose sentence is gone. Within each part severity and place count as before. `next`, `review search`, `inbox`, the overview and the text for an agent have one order.
+- **What KazProof could not compare is named as work.** More than a thousand statements without a rule stood in one list. Those with a number, a denial or a duty come first and have a count of their own, and the page says that KazProof does not understand every wording. A document that decides and that nobody could read is always named, however many others there are.
+- **People know a source by its folder.** The ID says nothing about the folder on purpose, because it stands in every report (D046). So only the window replaces it, and shows the ID where two folders have one name. Names of owners and readers can have letters of every script. An ID cannot.
+- **An advice stands beside its reason.** Where a page says which of two pages to correct, the words of the document that decides stand beside it.
+- **An agent tries a new check before it makes one.** The trial names old folders, pairs and another main language, and the person answers. So no name of a folder that nobody chose gets into the text. The text also says that findings are proposals, that pairs which seem to agree are never confirmed for the person, and how to go on until nothing is left.
+
+Applies to S13. Adds to D046, D052 and D055, and changes the point about agreement in D057.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

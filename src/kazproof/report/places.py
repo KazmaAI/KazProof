@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-_LINES = re.compile(r":(\d+)(?:-(\d+))?")
+_LINES = re.compile(r"(?::|line )(\d+)(?:-(\d+))?")
 _PART = re.compile(r"""(?P<paged>(?:page|slide)\ (?P<page>\d+)(?:\ |(?=;\ |$)))?
     (?: (?P<box>box(?:\ -?\d+){4})
       | (?P<sheet>'(?:[^']|'')+'|[^\s!';]+)!(?P<first>[A-Z]{1,3}\d+)(?::(?P<last>[A-Z]{1,3}\d+))?(?:\ (?P<drawn>xl/[^\s;]+))?(?:\ /[^\s;]+)?

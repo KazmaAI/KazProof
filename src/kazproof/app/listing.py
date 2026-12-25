@@ -427,7 +427,8 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
         beside = comparing.beside(store) if lacking == "agrees" else {}
         for row in rows if beside else ():
             pair = beside[row["occurrence"]]
-            other = {k: v for k, v in comparing.place(store, pair.governing).items() if k in ("source", "path", "line", "at", "text", "language")}
+            found = comparing.place(store, pair.governing)
+            other = {**{k: v for k, v in found.items() if k in ("source", "path", "line", "at", "text", "language")}, "place": comparing.at(found)}
             row["pieces"], other["pieces"] = marking.beside(row["text"], row["language"], other["text"], other["language"])
             row["agrees_with"] = {"comparison": pair.id, "seen": pair.ref, "relation": pair.relation, "confirmed": pair.status == "accepted", **other}
     lines, page = [count(len(keys), "statement")], None
@@ -454,7 +455,7 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
 
 def _statement(store: Store, today: present.Today, names: Mapping[str, str], occurrence: r.Occurrence, answers: list[dict[str, str]], open_: list[dict[str, str | None]]) -> dict[str, Any]:
     claim = store.get(occurrence.claim)
-    return {"source": names[occurrence.source], "path": occurrence.locator.path or occurrence.path, "line": occurrence.locator.line, "at": occurrence.locator.inside, "byte": occurrence.locator.start_byte, "occurrence": occurrence.id,
+    return {"source": names[occurrence.source], "path": occurrence.locator.path or occurrence.path, "line": occurrence.locator.line, "at": occurrence.locator.inside, "place": f"{names[occurrence.source]}/{occurrence.locator.label() if occurrence.locator.path else occurrence.path}", "byte": occurrence.locator.start_byte, "occurrence": occurrence.id,
             "claim": claim.id, "text": claim.text, "language": occurrence.language, "disposition": claim.disposition, "why": (claim.extra or {}).get("why", ""),
             "context": list(claim.context), "scope": plain(claim.scope), "predicate": plain(claim.predicate), "modality": claim.modality,
             "polarity": claim.polarity, "quantifier": claim.quantifier, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions),

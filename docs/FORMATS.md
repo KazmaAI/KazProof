@@ -379,7 +379,7 @@ reason = "Only for the support team"
 
 `translations = []` says that no page is the version of another one. Without the key nobody has said anything, and `audit` and `status` tell which languages are not compared.
 
-`kazproof settings pairs CONFIG --json` returns `now` (what the file covers), `found` (what the names tell besides, or null), `orders` (how many pages have a counterpart by their names with each language as the main one) and `first` (the language with which more of them have one than now, or an empty text). `now` and `found` have `languages`, one row for each further language with `originals`, `pages`, `paired`, `without`, `alone`, and examples in `lacking` and `extra`, and `rows`, one for each entry and language with `examples`. `found` also has the entries in `translations`, and in `edits` the changes as `settings change --edit` takes them. With `--edit` a change is only measured: `tried` has the same fields, and its `edits` also hold the patterns that let a source read the versions in their language. `kazproof new --json` has the same under `pairs`.
+`kazproof settings pairs CONFIG --json` returns `now` (what the file covers), `found` (what the names tell besides, or null), `orders` (how many pages have a counterpart by their names with each language as the main one) and `first` (the language with which more of them have one than now, or an empty text). `now` and `found` have `languages`, one row for each further language with `originals`, `pages`, `paired`, `without`, `alone`, and examples in `lacking` and `extra`, and `rows`, one for each entry and language with `examples`. `found` also has the entries in `translations`, and in `edits` the changes as `settings change --edit` takes them. With `--edit` a change is only measured: `tried` has the same fields, and its `edits` also hold the patterns that let a source read the versions in their language. `kazproof new --json` has the same under `pairs`, and in `old` the folders whose names say that their documents are old or unfinished, with `source`, `folder` and the number of `documents`. `kazproof settings languages CONFIG --json` has `languages`, `orders` and `first`, and in `misread` each document that was read in the wrong language, with `read` and with `next`, the language of the next check. With `--read` or `--main` it has the `edits` too.
 
 A difference in `kazproof translations --json` has `settles` if a document that decides was compared with one of the two passages and speaks of what differs: a sentence that names the page to correct. `kazproof review show --json` has the same for a finding between two languages in `deciding`: `original` and `version` are `fits`, `differs` or empty, `right` is `original`, `version`, `neither` or empty, and `governing` names the places that decide.
 
@@ -449,7 +449,9 @@ Results that rest on an earlier capture of a site have `not_read` with its sourc
 | `reach` | How far the check came, decided in one place for every command, page and report: `complete`, `waiting` if every question has an answer but there are documents that nobody has read yet, `partial` if something is open, or empty before the first check |
 | `waiting` | What waits for a person, counted by kind of work, severity and relation. `decide` counts what nobody has decided yet, `correct` the findings that somebody confirmed and that wait for their correction, `corrected` those that the last check found no more and that nobody has verified |
 | `since` | Files and points that came, changed or went between the two checks |
-| `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason |
+| `begin` | With what to begin: `stage` as in [`next`](#pieces-of-work), `count` pieces that nobody decided yet, the `document` that decides about most of them and about how many `places`. `null` if nothing waits |
+| `files`, `unread`, `listed` | Files by state, how many were not read or only in part, and the first of them with the reason. Those of a source that decides have `decides` and stand first, and none of them is left out |
+| `standing` | The totals of the last check. `stated` counts the statements without evidence that hold a number, deny something or name a duty. They stand first in `statements --lacking evidence`, each with `stated`, because a mistake in them costs somebody something |
 | `never_read` | Sources from which no statement was taken |
 | `earlier` | How many findings came from an earlier audit, whatever their state is now |
 | `languages` | Whether pages in several languages are compared with each other: `declared`, `apart` for `translations = []`, and in `pairs` one row for each further language with `originals`, `pages`, `paired`, `without` and `alone`. `null` if the pages are in one language |
@@ -742,7 +744,17 @@ Exit codes: 0 without anything that needs attention, 1 for wrong, unproven or lo
 | `kinds` | Number of pieces of every kind, whatever was selected |
 | `moment`, `standing` | Time and totals of the last evaluation |
 
-Causes come first, by severity, owner, number of places and ID, which is the order of the reports. The questions of `review list` follow in their order there. Findings that are closed, accepted or deferred do not wait.
+The pieces come in the order in which somebody best begins, and `review search`, `inbox` and the window have the same order. `review search` names it in `stage`:
+
+| `stage` | What stands there |
+| --- | --- |
+| `rule` | What contradicts a document that decides. Causes first, then the differences, ordered by that document, the one with the most places first, because one correction often settles several of them |
+| `translation` | Two languages differ, and a document that decides tells which one to correct. `rules` holds its words |
+| `sure` | Other differences, about which no document decides, and old findings whose sentence still stands |
+| `question` | What KazProof cannot tell |
+| `past` | Findings of an earlier audit whose sentence or page is gone |
+
+In each of them causes come first, by severity, owner, number of places and ID, and the questions of `review list` follow in their order there. Findings that are closed, accepted or deferred do not wait.
 
 | `kind` | Waits for |
 | --- | --- |
@@ -751,7 +763,7 @@ Causes come first, by severity, owner, number of places and ID, which is the ord
 | `record` | The evidence no longer speaks against any of the places, but nobody recorded a correction. Whoever corrected them uses `fix applied`, and somebody else verifies it |
 | `recheck`, `undecided`, `comparison`, `uncertain`, `unclassified` | The answers of a person described above |
 
-A statement or piece of evidence has its `text` with at most 2,000 characters, `complete`, and `speaks_to_a_model` with the words that try to instruct a reader. A cause shows five places and counts the others in `more_places`. Its `evidence` lists every passage once under a `name`, and each place names those that belong to it. `set_aside` tells why a passage does not count. If sources, rules or statements changed since the last evaluation, the answer has the diagnostic `outdated` and ends with 3.
+A statement or piece of evidence has its `text` with at most 2,000 characters, `complete`, and `speaks_to_a_model` with the words that try to instruct a reader. With `whole_page` a statement was made by KazProof about two pages, such as that both say the same, and the finding says that this is wrong. A cause shows five places and counts the others in `more_places`. Its `evidence` lists every passage once under a `name`, and each place names those that belong to it. `set_aside` tells why a passage does not count. If sources, rules or statements changed since the last evaluation, the answer has the diagnostic `outdated` and ends with 3.
 
 ### Work by owner
 

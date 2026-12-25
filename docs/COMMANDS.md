@@ -172,15 +172,15 @@ kazproof permit CONFIG --permissions FILE [--state-dir PATH] [--json] [--folder 
 Create or confirm the local workspace without reading sources
 
 ```sh
-kazproof init CONFIG [--state-dir PATH] [--json] [--aside] [--actor NAME] [--permissions FILE]
+kazproof init CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--aside] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--aside` | Begin anew although there is a state, for one that nothing can be done with any more. It is kept beside the new one | off |
 | `--actor` | Name recorded in the event history | `operator` |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof workspace check
 
@@ -333,16 +333,16 @@ kazproof snapshot CONFIG [--state-dir PATH] [--json] [--source ID…] [--full] [
 List each source as a whole, with its newest capture and gaps. For single files and what became of them use kazproof documents
 
 ```sh
-kazproof sources CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID…] [--entries] [--permissions FILE]
+kazproof sources CONFIG [--as NAME…] [--state-dir PATH] [--json] [--permissions FILE] [--source ID…] [--entries]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--source` | Only this source, repeatable | none |
 | `--entries` | With `--json`: every file as it was captured, every ignored path and every gap. What was read from a file tells kazproof documents | off |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof connector status
 
@@ -393,18 +393,18 @@ kazproof extract CONFIG [--state-dir PATH] [--json] [--source ID…] [--actor NA
 Show what was read out of a captured file, with the place of every part and what is missing
 
 ```sh
-kazproof read CONFIG SOURCE PATH [--as NAME…] [--state-dir PATH] [--json] [--limit N] [--skip N] [--permissions FILE]
+kazproof read CONFIG SOURCE PATH [--as NAME…] [--state-dir PATH] [--json] [--permissions FILE] [--limit N] [--skip N]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `SOURCE` | Configured source | required |
 | `PATH` | Path of the file inside of the source | required |
 | `--limit` | Number of parts to show, 200 without this | `200` |
 | `--skip` | Number of parts to leave out before them | `0` |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof documents
 
@@ -431,13 +431,14 @@ kazproof documents CONFIG [--state-dir PATH] [--json] [--state VALUE…] [--sour
 List the recorded statements of a page or source with their meaning, and what waits for a person there
 
 ```sh
-kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source ID] [--path PAGE] [--disposition VALUE] [--lacking VALUE] [--find TEXT] [--limit N] [--skip N] [--permissions FILE]
+kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--permissions FILE] [--source ID] [--path PAGE] [--disposition VALUE] [--lacking VALUE] [--find TEXT] [--limit N] [--skip N]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--source` | Only statements in this source | none |
 | `--path` | Only statements on this page, or on every page below this folder | none |
 | `--disposition` | Only statements of this kind. Allowed: `checkable`, `procedure`, `narrative`, `example`, `unclassified` | none |
@@ -445,7 +446,6 @@ kazproof statements CONFIG [--as NAME…] [--state-dir PATH] [--json] [--source 
 | `--find` | Only statements with these words. Case, vowel marks and the forms of a letter do not matter | none |
 | `--limit` | Show at most this many rows, 1 to 500. Default is all of them |  |
 | `--skip` | Number of rows to leave out before them | `0` |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof claims
 
@@ -564,14 +564,14 @@ kazproof watch CONFIG [--state-dir PATH] [--json] [--no-snapshot] [--permissions
 Continue an interrupted audit or watch
 
 ```sh
-kazproof resume CONFIG [--state-dir PATH] [--json] [--actor NAME] [--permissions FILE]
+kazproof resume CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
-| `--actor` | Who runs this, for the history | `operator` |
 | `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
+| `--actor` | Who runs this, for the history | `operator` |
 
 ## kazproof review list
 
@@ -592,13 +592,14 @@ kazproof review list CONFIG [--as NAME…] [--state-dir PATH] [--json] [--permis
 Find review work by its kind, state, document, language or words
 
 ```sh
-kazproof review search CONFIG [--as NAME…] [--state-dir PATH] [--json] [--kind VALUE…] [--state VALUE…] [--severity VALUE…] [--owner VALUE…] [--source ID…] [--document SOURCE/PATH…] [--language TAG…] [--text WORDS] [--skip N] [--limit N] [--around ID] [--permissions FILE]
+kazproof review search CONFIG [--as NAME…] [--state-dir PATH] [--json] [--permissions FILE] [--kind VALUE…] [--state VALUE…] [--severity VALUE…] [--owner VALUE…] [--source ID…] [--document SOURCE/PATH…] [--language TAG…] [--text WORDS] [--skip N] [--limit N] [--around ID]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--kind` | Only this kind, repeatable. A finding is a statement that its evidence contradicts. Allowed: `finding`, `recheck`, `undecided`, `comparison`, `uncertain`, `unclassified`, `decided`, `conflict`, `outdated`, `disagreement`, `stale`, `upcoming`, `unclear`, `qualifier`, `basis`, `missing`, `extra`, `order` | none |
 | `--state` | Only what is in this state, repeatable. Default is what waits. Allowed: `waiting`, `confirmed`, `corrected`, `deferred`, `accepted`, `answered`, `closed`, `all` |  |
 | `--severity` | Only findings that are this grave, repeatable. Allowed: `Critical`, `High`, `Medium`, `Low` | none |
@@ -610,53 +611,53 @@ kazproof review search CONFIG [--as NAME…] [--state-dir PATH] [--json] [--kind
 | `--skip` | Leave out the first ones | `0` |
 | `--limit` | How many to show, at most 200 | `20` |
 | `--around` | Also tell where this one stands, and which ones are before and after it | none |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof review show
 
 Show one piece of review work with both sides, the reason, the possible answers and its history
 
 ```sh
-kazproof review show CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--actor NAME] [--permissions FILE]
+kazproof review show CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--permissions FILE] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `ID` | Finding, comparison, decision, statement or recheck, as review search and next name it | required |
 | `--actor` | Who would answer. Some answers need another person than the one before | `operator` |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof review earlier
 
 List the findings of an earlier audit by their own numbers, with what became of the sentence of each
 
 ```sh
-kazproof review earlier CONFIG [--state-dir PATH] [--json] [--audit NAME] [--became VALUE…] [--text WORDS] [--skip N] [--limit N] [--permissions FILE]
+kazproof review earlier CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--audit NAME] [--became VALUE…] [--text WORDS] [--skip N] [--limit N]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--audit` | Only findings of this earlier audit | none |
 | `--became` | Only these, repeatable. stands: the sentence is still there. changed: the page does not have it now. gone: the page is not there. unread: nobody can tell. Allowed: `stands`, `unread`, `changed`, `gone` | none |
 | `--text` | Only what holds all of these words, such as an old number | none |
 | `--skip` | Leave out the first ones | `0` |
 | `--limit` | How many to show, at most 500 | `50` |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof review decide
 
 Record a decision on the current evidence of a claim or one of its places
 
 ```sh
-kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--question VALUE] [--as-of TIME] [--permissions FILE]
+kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json] [--permissions FILE] [--seen ID@REVISION…] [--question VALUE] [--as-of TIME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Claim, occurrence or decision | required |
 | `--verdict` | What the evidence says about the statement. Allowed: `supported`, `contradicted`, `insufficient`, `conflict` | required |
@@ -664,75 +665,75 @@ kazproof review decide CONFIG ID --verdict VALUE --reason TEXT --actor NAME [--s
 | `--question` | Which question is answered, needed if several are open. Allowed: `behavior`, `obligation`, `publication`, `measurement`, `translation` | none |
 | `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
 | `--actor` | The person who decides | required |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof review accept
 
 Confirm that two statements are about the same subject, so that the governing one decides from then on
 
 ```sh
-kazproof review accept CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--relation VALUE…] [--rule RULE] [--permissions FILE]
+kazproof review accept CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--permissions FILE] [--seen ID@REVISION…] [--relation VALUE…] [--rule RULE]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Comparison | none |
 | `--relation` | All open comparisons of this kind, repeatable. Allowed: `same`, `agrees`, `conflict`, `outdated`, `upcoming`, `unclear`, `qualifier` | none |
 | `--rule` | With `--relation`, only comparisons under this rule | none |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof review dismiss
 
 Set a difference between documents aside until one of its statements changes
 
 ```sh
-kazproof review dismiss CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--relation VALUE…] [--rule RULE] [--permissions FILE]
+kazproof review dismiss CONFIG [ID…] --reason TEXT --actor NAME [--state-dir PATH] [--json] [--permissions FILE] [--seen ID@REVISION…] [--relation VALUE…] [--rule RULE]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Comparison | none |
 | `--relation` | All open comparisons of this kind, repeatable. Allowed: `conflict`, `outdated`, `disagreement`, `stale`, `upcoming`, `unclear`, `qualifier`, `basis`, `missing`, `extra`, `order`, `agrees`, `same` | none |
 | `--rule` | With `--relation`, only comparisons under this rule | none |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof review classify
 
 Say whether a statement needs evidence, such as after a reading left it open
 
 ```sh
-kazproof review classify CONFIG ID… --as VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--permissions FILE]
+kazproof review classify CONFIG ID… --as VALUE --reason TEXT --actor NAME [--state-dir PATH] [--json] [--permissions FILE] [--seen ID@REVISION…]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--as` | Checkable statements need evidence, the others do not. Allowed: `checkable`, `procedure`, `narrative`, `example` | required |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof review link
 
 Say which evidence answers a question about statements
 
 ```sh
-kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--path PATH] [--key KEY | --symbol NAME | --run NAME | --lines FIRST-LAST | --quote TEXT | --option COMMAND] [--at PLACE] [--limit VALUE] [--question VALUE] [--context] [--permissions FILE]
+kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--permissions FILE] [--seen ID@REVISION…] [--path PATH] [--key KEY | --symbol NAME | --run NAME | --lines FIRST-LAST | --quote TEXT | --option COMMAND] [--at PLACE] [--limit VALUE] [--question VALUE] [--context]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Claim or occurrence, or a finding or cause for all of its statements | required |
 | `--source` | Source that holds the evidence | required |
@@ -749,55 +750,55 @@ kazproof review link CONFIG ID… --source ID --reason TEXT --actor NAME [--stat
 | `--context` | Show it to reviewers, but do not decide with it | off |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof review unlink
 
 Say that linked evidence does not answer the question
 
 ```sh
-kazproof review unlink CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--question VALUE] [--selector ID] [--permissions FILE]
+kazproof review unlink CONFIG ID --reason TEXT --actor NAME [--state-dir PATH] [--json] [--permissions FILE] [--seen ID@REVISION…] [--question VALUE] [--selector ID]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--question` | Only the evidence for this question. Allowed: `behavior`, `obligation`, `publication`, `measurement` | none |
 | `--selector` | Only this piece of evidence, as shown by kazproof explain | none |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof review remove
 
 Confirm that a statement which is no longer found was removed on purpose
 
 ```sh
-kazproof review remove CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--permissions FILE]
+kazproof review remove CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--permissions FILE] [--seen ID@REVISION…]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Claim or occurrence | required |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who confirms it | required |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof review triage
 
 Decide who acts on a finding, how grave it is or whether it can wait
 
 ```sh
-kazproof review triage CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--status VALUE] [--owner VALUE] [--severity VALUE] [--impact TEXT] [--until TIME] [--permissions FILE]
+kazproof review triage CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--permissions FILE] [--seen ID@REVISION…] [--status VALUE] [--owner VALUE] [--severity VALUE] [--impact TEXT] [--until TIME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Finding, or a cause for all of its findings | required |
 | `--status` | Deferred work stays open, an accepted finding is an exception. Allowed: `open`, `triaged`, `deferred`, `accepted` | none |
@@ -807,24 +808,23 @@ kazproof review triage CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH
 | `--until` | When an accepted or deferred finding opens again, needed for accepted ones | none |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof review withdraw
 
 Say that a finding was wrong, after another person looked at its evidence with review decide
 
 ```sh
-kazproof review withdraw CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--seen ID@REVISION…] [--permissions FILE]
+kazproof review withdraw CONFIG ID… --reason TEXT --actor NAME [--state-dir PATH] [--json] [--permissions FILE] [--seen ID@REVISION…]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--seen` | What you looked at, as review show names it, repeatable. If somebody changed it since, or named other evidence for a statement among it, nothing is recorded | none |
 | `ID` | Finding, or a cause for all of its findings | required |
 | `--reason` | Why, for the history | required |
 | `--actor` | The person who decides | required |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof assist check
 
@@ -1315,32 +1315,32 @@ kazproof reference CONFIG [REFERENCE…] [--state-dir PATH] [--json] [--edited] 
 Show the next pieces of work with their evidence, the gravest first
 
 ```sh
-kazproof next CONFIG [--as NAME…] [--state-dir PATH] [--json] [--limit N] [--after ID] [--kind VALUE…] [--permissions FILE]
+kazproof next CONFIG [--as NAME…] [--state-dir PATH] [--json] [--permissions FILE] [--limit N] [--after ID] [--kind VALUE…]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `--limit` | Pieces shown at once, at most 10. Default is 3 | `3` |
 | `--after` | Go on after this piece | none |
 | `--kind` | Only this kind, repeatable. Allowed: `disputed`, `correct`, `approve`, `apply`, `record`, `verify`, `recheck`, `undecided`, `comparison`, `uncertain`, `unclassified` | none |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof inbox
 
 Show everything that waits for somebody, by the people who own it
 
 ```sh
-kazproof inbox CONFIG [--as NAME…] [--state-dir PATH] [--json] [--owner NAME] [--permissions FILE]
+kazproof inbox CONFIG [--as NAME…] [--state-dir PATH] [--json] [--permissions FILE] [--owner NAME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
-| `--owner` | Only what waits for this owner of sources, this side or this person | none |
 | `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
+| `--owner` | Only what waits for this owner of sources, this side or this person | none |
 
 ## kazproof dashboard
 
@@ -1363,16 +1363,16 @@ kazproof dashboard CONFIG [--as NAME…] [--state-dir PATH] [--json] [--output D
 Show passages, evidence, alternatives and history of one statement
 
 ```sh
-kazproof explain CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--as-of TIME] [--permissions FILE]
+kazproof explain CONFIG ID [--as NAME…] [--state-dir PATH] [--json] [--permissions FILE] [--as-of TIME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `--as` | Show only what this person or group may read, repeatable. Everything is evaluated without the rest | none |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `ID` | Claim, occurrence, decision or finding | required |
 | `--as-of` | Evaluation time in UTC, or now. Default is as_of from the configuration |  |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof report
 
@@ -1553,19 +1553,19 @@ kazproof change comment FOLDER --comments FILE --author NAME --head COMMIT [--js
 Stage, reconcile and activate an earlier audit or a portable export
 
 ```sh
-kazproof import CONFIG ARCHIVE [--state-dir PATH] [--json] [--map NAME=SOURCE…] [--name NAME] [--dry-run] [--keep-local] [--actor NAME] [--permissions FILE]
+kazproof import CONFIG ARCHIVE [--state-dir PATH] [--json] [--permissions FILE] [--map NAME=SOURCE…] [--name NAME] [--dry-run] [--keep-local] [--actor NAME]
 ```
 
 | Argument or option | Meaning | Default |
 | --- | --- | --- |
 | `CONFIG` | Project configuration file | required |
+| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 | `ARCHIVE` | Directory or ZIP file, opened read-only | required |
 | `--map` | Which source holds the documents, the evidence or a citation prefix of the earlier audit, repeatable. Use Help/=guide for all paths that begin with Help/, if the source holds them without it, and Help/=guide/old/ if they lie in a folder of the source | none |
 | `--name` | Namespace for a flat ledger that does not name itself | `ledger` |
 | `--dry-run` | Check and reconcile without writing | off |
 | `--keep-local` | Skip records that were reviewed here since the last import | off |
 | `--actor` | Who runs this, for the history | `operator` |
-| `--permissions` | The permission file of the project. This command needs nothing from it and only looks whether it fits, so that every command can have the same options. The file lies outside of the project | none |
 
 ## kazproof export
 

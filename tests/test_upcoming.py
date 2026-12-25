@@ -440,6 +440,19 @@ class BeginTests(ProjectCase):
         for queue in queues:  # Each owner gets the own part in the same order.
             self.assertEqual(queue["items"], [x for x in order if x in queue["items"]])
 
+    def test_an_advice_stands_beside_its_rule(self):
+        """`Correct this page` can be wrong, and only the words of the document that decides show that."""
+        rule = {"place": "policy/loans.md:3", "text": "A book is returned within 14 days.", "language": "en"}
+        known = next(x for x in self.found() if x["stage"] == "translation")
+        self.assertEqual(self.result("review", "show", self.config, known["id"], code=None)["deciding"]["rules"], [rule])
+        cause = next(x for x in self.result("next", self.config, "--limit", "10", code=None)["items"] if any(p["finding"] == known["id"] for p in x.get("places", ())))
+        self.assertEqual(cause["places"][0]["rules"], [rule])
+        self.assertTrue(cause["places"][0]["statement"]["whole_page"])
+        told = self.cli("next", self.config, "--limit", "10", code=None)
+        self.assertIn("decides: policy/loans.md:3  “A book is returned within 14 days.”", told)
+        self.assertNotIn("says the same in Arabic", told, "the statement about two whole pages is the opposite of the finding")
+        self.assertEqual(self.result("group", "show", self.config, cause["id"], code=None)["cause"]["members"][0]["rules"], [rule])
+
     def test_the_overview_says_with_what_to_begin_and_why(self):
         begin = self.result("status", self.config, code=None)["begin"]
         self.assertEqual({k: begin[k] for k in ("stage", "document")}, {"stage": "rule", "document": "policy/loans.md"})

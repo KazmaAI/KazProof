@@ -815,6 +815,7 @@ class PageTests(ReviewCase):
         self.page.click("dialog button", say("name.save"))
         self.ready(f"!decodeURIComponent(location.hash).includes({json.dumps(ident)})")
         self.assertEqual((self.show(ident)["history"][0]["actor"], self.home.person), ("Sami", "Sami"))
+        self.open(f"/comparison/{self.of('unclear')}")
         self.decide("dismiss")
         self.page.wait("document.querySelector('#said')?.innerText")
         self.assertFalse(self.page.js("!!document.querySelector('dialog[open]')"))
@@ -846,6 +847,19 @@ class PageTests(ReviewCase):
             self.assertEqual(self.page.js("document.querySelectorAll('#page h1').length"), 1, rest)
         self.page.click(".empty a")
         self.ready("document.querySelector('.review-open')")
+
+    def test_an_answer_that_came_before_is_no_dead_end(self):
+        """Somebody confirmed a difference in another window, and the program refuses an answer until it knows what follows. The way there stands beside the refusal, and what was written stays."""
+        for language in ("en", "ar"):
+            ident = self.of("finding")
+            self.open(f"/finding/{ident}", language)
+            self.say(*(("accept", self.of("conflict")) if language == "en" else ("accept", self.of("unclear"))))
+            self.decide("insufficient", "Seen both", language=language)
+            self.page.wait(f"document.querySelector('.review-form [role=alert]')?.innerText.includes({json.dumps(say('notsaved.first', language))})")
+            self.assertNotIn("kazproof", self.page.text(".review-form [role=alert]").replace("KazProof", ""))
+            self.page.click(".review-form [role=alert] button", say("again", language))
+            self.ready("document.querySelector('.review-form textarea[required]')?.value === 'Seen both' && !document.querySelector('.review-form [role=alert] *')")
+            self.assertEqual(self.page.errors, [])
 
     def test_a_check_is_needed_before_some_decisions(self):
         self.say("accept", self.of("conflict"))
