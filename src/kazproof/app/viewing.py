@@ -18,6 +18,7 @@ from ..domain import records as r
 from ..domain.errors import InvalidInput, NotPermitted
 from ..domain.wire import canonical, digest, digest_bytes, utc_text
 from ..project import SHOWN, Project, load_project
+from ..sources.local import settled, there
 from ..storage.blobs import write_atomic
 from ..storage.feeds import Feed
 from ..storage.store import Clock, Store, system_clock
@@ -71,7 +72,7 @@ def _copies(folder: Path) -> Iterator[tuple[Path, Mapping[str, Any] | None]]:
     """What lies in the folder. Without a description it is one that was never finished."""
     for path in sorted(folder.iterdir()) if folder.is_dir() else ():
         try:
-            yield path, json.loads((path / SHOWN).read_text(encoding="utf-8"))
+            yield path, json.loads(settled(path / SHOWN).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             yield path, None
 
@@ -116,7 +117,7 @@ def prepared(config: Path, names: Iterable[str], *, state_dir: Path | None = Non
     folder, written = project.state / FOLDER, digest_bytes(config.read_bytes())
     with open_store(project, clock=clock) as store:
         known = folder / _key(store, project, chosen, written)[:32]
-        if (known / SHOWN).is_file():
+        if there(known / SHOWN):
             _tidy(folder, clock(), chosen, known)
             return known
         folder.mkdir(exist_ok=True)
@@ -134,7 +135,7 @@ def prepared(config: Path, names: Iterable[str], *, state_dir: Path | None = Non
             try:
                 os.rename(place / "state", ready)
             except OSError:
-                if not (ready / SHOWN).is_file():  # Otherwise another process was faster, with the same result.
+                if not there(ready / SHOWN):  # Otherwise another process was faster, with the same result.
                     raise
         finally:
             shutil.rmtree(place, ignore_errors=True)

@@ -7,11 +7,15 @@ import json
 from pathlib import Path
 import random
 import sys
+import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+from kazproof.compare import translated as pairing
 from kazproof.compare.translated import Scale, Sense, name_of
+from kazproof.extract.text import blanked
 from kazproof.sources.translations import Exemption, Labels, Term, Translation, Way, alone, missing_fields, origin, places
 from support.site import page, told
 from support.translation import differences, examined, parts, together, translated
@@ -293,6 +297,19 @@ class RuleTests(unittest.TestCase):
         self.assertEqual([x.partition(":")[0] for x in self.one('```sh\necho "The export is finished"\n```', '```sh\nprint "انتهى التصدير"\n```')], ["High code"])
         self.assertEqual([x.partition(":")[0] for x in self.one("The message is `3 files`.", "الرسالة هي `3 ملف`.")], ["High code"])  # The grammar of code is nobody's business.
 
+    def test_thousands_of_code_pieces_in_one_paragraph(self):
+        """A long list of names in both languages, once the same and once with other names. The first ones that differ are told, and the page is not looked at for minutes."""
+        written = lambda name, and_: and_.join(f"`{name}-{n}`" for n in range(1500))  # noqa: E731
+        began = time.perf_counter()
+        self.assertEqual(self.one(f"Use {written('limit', ', ')} together.", f"استخدم {written('limit', '، ')} معًا."), [])
+        with patch.object(pairing, "SequenceMatcher", side_effect=pairing.SequenceMatcher) as compared:
+            found = self.one(f"Use {written('limit', ', ')} together.", f"استخدم {written('depth', '، ')} معًا.")
+        self.assertLess(time.perf_counter() - began, 60)
+        self.assertLess(compared.call_count, 1500 * 50)  # With every other one it would be more than two million.
+        self.assertEqual({x.partition(":")[0] for x in found}, {"High code", "High more"})
+        one = self.one(f"Use {written('limit', ', ')} together.", f"استخدم {written('limit', '، ').replace('`limit-700`', '`limits-700`')} معًا.")
+        self.assertEqual(one, ["High code: “limit-700” became “limits-700”"])
+
     def test_tables(self):
         table = "| Plan | Seats |\n|---|---|\n| Basic | 5 |\n| Medium | 10 |\n| Large | 25 |\n"
         self.assertEqual(self.one(table, "| الخطة | المقاعد |\n|---|---|\n| الأساسية | 5 |\n| الكبيرة | 25 |\n"), ["Medium missing: The table row “Medium | 10” is missing in the Arabic version"])
@@ -339,6 +356,49 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.one("Open the menu.\n\n![The menu](menu.png)\n", "افتح القائمة.\n\n![](menu.png)\n"), ["Low image: The picture “The menu” has no description in the Arabic version"])
         self.assertEqual(self.one("---\ntitle: Prices\ndescription: What our plans cost\n---\nExport the records.\n", "---\ntitle: الأسعار\n---\nصدّر السجلات.\n"),
                          ["Low description: The description “What our plans cost” is missing in the Arabic version"])
+
+
+class WayTests(unittest.TestCase):
+    """The faster ways give the same result as the plain ones."""
+
+    def test_the_best_way_through_two_lists(self):
+        def plain(rows, columns, score, steps, band):
+            """With the whole table."""
+            best, back, slope = [[0.0] * (columns + 1) for _ in range(rows + 1)], {}, columns / rows if rows else 0
+            for i in range(rows + 1):
+                for j in range(columns + 1):
+                    if i or j:
+                        top, way = max(((best[i - a][j - b], (a, b)) for a, b in ((1, 0), (0, 1)) if i >= a and j >= b), key=lambda x: x[0])
+                        for a, b in steps if abs(i * slope - j) <= band else ():
+                            if i >= a and j >= b and (gain := score(i - a, a, j - b, b)) > 0 and best[i - a][j - b] + gain > top + 1e-9:
+                                top, way = best[i - a][j - b] + gain, (a, b)
+                        best[i][j], back[i, j] = top, way
+            found, i, j = [], rows, columns
+            while i or j:
+                a, b = back[i, j]
+                found += [(i - a, a, j - b, b)] if a and b else []
+                i, j = i - a, j - b
+            return found[::-1]
+        dice, met = random.Random(3), 0
+        for _ in range(1500):
+            rows, columns, known = dice.randrange(14), dice.randrange(14), {}
+            score = lambda *at: known.setdefault(at, dice.choice((-1, 0, 0.1, 0.2, 0.5)))  # noqa: B023, E731
+            band, steps = dice.choice((1, 2, 3, 12)) + abs(rows - columns) * dice.randrange(2), dice.choice((pairing.MERGED, ((1, 1),)))
+            found = pairing._path(rows, columns, score, steps, band)
+            self.assertEqual(found, plain(rows, columns, score, steps, band), (rows, columns, band, steps))
+            met += bool(found)
+        self.assertGreater(met, 500)
+
+    def test_thousands_of_sentences_need_no_table_of_millions(self):
+        began, asked = time.perf_counter(), []
+        found = pairing._path(3000, 3000, lambda i, a, j, b: asked.append(1) or float(i == j), ((1, 1),), 12)
+        self.assertEqual(found, [(n, 1, n, 1) for n in range(3000)])
+        self.assertLess(len(asked), 3000 * 26)
+        self.assertLess(time.perf_counter() - began, 5)
+
+    def test_a_name_is_taken_out_of_a_text(self):
+        for text, code, left in (("default a", "a", "default #"), ("files", "file", "#s"), ("a-a a_a a", "a", "#-# a_a #"), ("aa", "a", "##"), ("aba ba", "a", "aba ba".replace("a", "#")), ("ba a", "a", "ba #"), ("x", "", "x"), ("", "a", ""), ("é.a.", "a", "é.#."), ("مa", "a", "م#")):
+            self.assertEqual(blanked(text, code, "#"), left, (text, code))
 
 
 class StaleTests(unittest.TestCase):

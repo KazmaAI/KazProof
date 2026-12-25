@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import shutil
-import tempfile
 import time
 
 from ..assist.process import Program, environment
@@ -21,6 +20,7 @@ from ..sources import files
 from ..sources.connector import LARGEST, Foreign, Page, Request, read_page, write_request
 from ..sources.feed import Reading, Stopped, as_of, compose
 from ..sources.manifest import Manifest
+from ..storage import leftover
 from ..storage.feeds import Feed
 from ..storage.store import Store
 from .waiting import ENDED, attend, go_on, rest, stopped
@@ -104,7 +104,7 @@ class Asking:
         self.requests = 0
         self.told: list[str] = []
         self._began, self._last = self._clock(), None
-        self._folder = Path(tempfile.mkdtemp(prefix="kazproof-connect-"))  # An empty place, so that a file of the project is never found by its bare name.
+        self._folder = leftover.folder("connect")  # An empty place, so that a file of the project is never found by its bare name.
 
     def __enter__(self) -> Asking:
         return self

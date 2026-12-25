@@ -4,7 +4,6 @@ from __future__ import annotations
 import atexit
 from collections import Counter, deque
 from collections.abc import Mapping
-from contextlib import suppress
 from pathlib import Path
 import re
 import shutil
@@ -24,10 +23,11 @@ from ....domain.errors import KazProofError
 from ....domain.wire import digest_bytes
 from ....project import LIMIT, load_project
 from ....report.view import SINCE
+from ....storage import leftover
 from ....storage.folder import LIST
 from . import IDENT, PROJECT, Action, Context, option, words
 
-PREFIX, KEPT, OLD = "kazproof-window-", 20, 7 * 86400  # Files that were made for a download, and seconds after which those of a killed window are removed.
+KEPT = 20  # folders with files that were made for a download
 DASHBOARD = "dashboard"
 KINDS = (DASHBOARD, *FORMATS)
 CHOICES = {"severity": r.SEVERITIES, "owner": r.OWNERS, "status": r.STATUSES, "since": SINCE, "question": r.QUESTIONS}
@@ -42,11 +42,7 @@ class Shelf:
     def folder(self) -> Path:
         with self.lock:
             if self.place is None:
-                for left in Path(tempfile.gettempdir()).glob(f"{PREFIX}*"):
-                    with suppress(OSError):  # Another window can remove it at the same moment, and on some systems everybody can put something there.
-                        if time.time() - left.lstat().st_mtime > OLD:
-                            shutil.rmtree(left, ignore_errors=True)
-                self.place = Path(tempfile.mkdtemp(prefix=PREFIX))
+                self.place = leftover.folder("window")
                 atexit.register(shutil.rmtree, self.place, ignore_errors=True)
             made = Path(tempfile.mkdtemp(dir=self.place))
             self.folders.append(made)

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ..domain.ledger import Ledger, Row, required, strings, unique
+from .local import settled
 
 REQUIRED = ("claims.jsonl", "findings.jsonl", "withdrawn.jsonl", "coverage.csv")
 OPTIONAL = ("dependencies.json", "evidence.json", "facts.jsonl", "hints.jsonl")
@@ -68,7 +69,7 @@ class Bundle:
 
 def read_bundle(folder: Path) -> Bundle:
     """Only consume allowlisted inputs. Match digests on those exact bytes."""
-    root = folder.resolve(strict=True)
+    root = settled(folder).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("expected a ledger directory")
     files = {}

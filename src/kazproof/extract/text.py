@@ -117,5 +117,22 @@ def blanked(text: str, code: str, filler: str) -> str:
     """The text without a name that stands in it. The value `a` is no part of `default`, but the name in `files` may have been marked as `file`."""
     if not code:
         return text
-    whole = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(code)}(?![A-Za-z0-9_])")
-    return whole.sub(lambda _: filler, text) if whole.search(text) else text.replace(code, filler)
+    bound = lambda at: 0 <= at < len(text) and text[at].isascii() and (text[at].isalnum() or text[at] == "_")  # noqa: E731
+    parts, done = [], 0  # A pattern for every name of a long page would take most of the time of its comparison.
+    at = text.find(code)
+    while at >= 0:
+        if bound(at - 1) or bound(at + len(code)):
+            at = text.find(code, at + 1)
+            continue
+        parts += [text[done:at], filler]
+        done = at + len(code)
+        at = text.find(code, done)
+    return "".join([*parts, text[done:]]) if parts else text.replace(code, filler)
+
+
+def spots(text: str, code: str) -> Iterator[tuple[int, int]]:
+    """Every place of a name, one behind the other."""
+    at = text.find(code) if code else -1
+    while at >= 0:
+        yield at, at + len(code)
+        at = text.find(code, at + len(code))

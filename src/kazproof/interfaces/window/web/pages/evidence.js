@@ -152,8 +152,9 @@ async function naming(app, now, kit, close) {
     if (saving) return;
     for (const x of [look, reason, given.exact]) x?.removeAttribute("aria-invalid");
     if (!file) return wrong(look, "review.link.file.missing");
-    // Words that stand in the file more than once do not say which place somebody chose. Its lines do.
+    // Words that stand in the file more than once do not say which place somebody chose. Its lines do, or its name in a file without lines.
     const lined = part?.repeated && part.lines, way = given.way || (lined ? "lines" : part?.key ? "key" : part?.symbol ? "symbol" : "quote"), what = given.way ? given.exact.value.trim() : lined ? part.lines.join("-") : part?.key ?? part?.symbol ?? part?.text ?? "";
+    const at = way === "quote" && !given.way && part?.repeated ? { at: part.at } : {};
     if (!what && way !== "file") return given.way ? wrong(given.exact, "review.link.exact.missing") : wrong(parts.querySelector("input[type=search]"), "review.link.part.missing");
     if (!reason.value.trim()) return wrong(reason, "review.reason.missing");
     missing.replaceChildren();
@@ -161,7 +162,7 @@ async function naming(app, now, kit, close) {
     save.disabled = cancel.disabled = true;
     try {
       if (!(await kit.named(app))) return;
-      await app.start("review.link", { project: app.project, id: now.place, seen: now.seen, source: file.source, path: file.path, way, ...(way === "file" ? {} : { what }), ...(given.limit && given.valued() ? { limit: given.limit } : {}), question: ask.value, context: context.checked, reason: reason.value.trim() }, { title: t("review.saving"), quiet: true });
+      await app.start("review.link", { project: app.project, id: now.place, seen: now.seen, source: file.source, path: file.path, way, ...(way === "file" ? {} : { what }), ...at, ...(given.limit && given.valued() ? { limit: given.limit } : {}), question: ask.value, context: context.checked, reason: reason.value.trim() }, { title: t("review.saving"), quiet: true });
     } catch (problem) {
       console.warn(problem);
       if (!missing.isConnected) return app.say(t("review.link.not"), "error"); // The person went to another page meanwhile.

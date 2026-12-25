@@ -12,7 +12,7 @@ import unicodedata
 from ..domain.errors import Incomplete, InvalidInput
 from ..domain.records import Gap
 from ..project import Source
-from . import programs, select
+from . import local, programs, select
 from .files import language_of, policy_of
 from .manifest import Entry, Ignored, Manifest, Sink, content_entry, entry_gaps
 
@@ -34,10 +34,126 @@ def _environment(**more: str) -> dict[str, str]:
     return env
 
 
+_QUIET = {"url", "pushurl", "insteadof", "pushinsteadof", "remote"}  # Only a fetch would ask these, and there is none here.
+_ESCAPES = {"n": "\n", "t": "\t", "b": "\b"}
+_SEEN: set[str] = set()  # repositories in which every place was looked at
+
+
+def _here(name: str, base: Path) -> Path:
+    """The place that a repository names, if it lies on this computer."""
+    if name.replace("/", "\\").startswith("\\\\"):
+        raise local.Elsewhere("another computer")
+    return local.settled(base / name)
+
+
+def _values(text: str) -> Iterator[tuple[str, str]]:
+    """Every key and value of these settings, as Git reads them. A value can go on in the next line, and marks around a part of it do not count, so a line alone does not tell where it leads."""
+    text, at = text.removeprefix("\ufeff").replace("\r\n", "\n") + "\n", 0
+    while at < len(text):
+        if text[at] in "#;":
+            at = text.index("\n", at)
+        elif text[at] == "[":
+            at = re.compile(r'(?:"(?:[^"\\]|\\.)*"|[^]"])*').match(text, at + 1).end() + 1
+        elif not (key := re.compile(r"[A-Za-z0-9-]+").match(text, at)):
+            at += 1
+        else:
+            at = re.compile(r"[ \t]*").match(text, key.end()).end()
+            if text[at] != "=":
+                continue
+            value, marked, at = "", False, at + 1
+            while text[at] != "\n":
+                sign, at = text[at], at + 1
+                if sign == '"':
+                    marked = not marked
+                elif sign == "\\":
+                    value += "" if text[at] == "\n" else _ESCAPES.get(text[at], text[at])
+                    at += 1
+                    if at >= len(text):
+                        break
+                elif sign in "#;" and not marked:
+                    at = text.index("\n", at - 1)
+                else:
+                    value += sign
+            yield key[0].lower(), value.strip()
+
+
+def _settings(path: Path, depth: int = 0) -> None:
+    """Every value in these settings that names a place, also in further files that they include."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    for name, value in _values(text):
+        if name in _QUIET:
+            continue
+        place = _here(value, path.parent) if value.startswith(("/", "\\")) else None
+        if name == "path" and value and depth < 10:
+            _settings(place or _here(value, path.parent), depth + 1)
+
+
+def _bare(line: str) -> str:
+    """A line with a place. In marks, a sign can be written as its number."""
+    line = line.strip()
+    if not line.startswith('"'):
+        return line
+    return re.sub(r"\\([0-3][0-7]{2}|.)", lambda m: chr(int(m[1], 8)) if len(m[1]) == 3 else m[1], line[1:].rpartition('"')[0])
+
+
+def _within(folder: Path, depth: int = 0) -> None:
+    """A repository can use another one, and any file of it can be a link."""
+    pending, seen = [folder], {folder}
+    while pending:
+        with os.scandir(pending.pop()) as found:
+            for item in found:
+                place = Path(item.path)
+                if local.linked(place):
+                    place = local.settled(place)
+                    if place in seen or not place.is_dir():
+                        continue
+                elif not item.is_dir(follow_symlinks=False):
+                    continue
+                seen.add(place)
+                pending.append(place)
+    for name in ("config", "config.worktree"):
+        _settings(folder / name)
+    for name, base in (("commondir", folder), ("objects/info/alternates", folder / "objects")):
+        try:
+            lines = (folder / name).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for row in lines:
+            other = _here(_bare(row), base) if row.strip() and not row.startswith("#") else None
+            if other is not None and other.is_dir() and depth < 5:
+                _within(other.parent if name != "commondir" else other, depth + 1)
+
+
+def stays_here(root: Path) -> None:
+    """On Windows, a repository can name an address of the network in many places, and Git would contact that computer. This is looked at once, because a repository that somebody sent does not change by itself."""
+    if os.name != "nt" or str(root) in _SEEN:
+        return
+    try:
+        for folder in (settled := local.settled(root), *settled.parents):
+            place = folder / OWN
+            if not os.path.lexists(place):
+                continue
+            place = local.settled(place)
+            if place.is_file():
+                place = _here(place.read_text(encoding="utf-8", errors="replace").partition("gitdir:")[2].strip(), folder)
+            if place.is_dir():
+                _within(place)
+            break
+    except local.Elsewhere:
+        raise Incomplete("this repository names a place on another computer, so Git was not started") from None
+    except OSError:
+        return  # Git tells what is wrong.
+    _SEEN.add(str(root))
+
+
 def _command(root: Path, *args: str) -> list[str]:
     program = programs.find("git")
     if program is None:
         raise Incomplete("the git program is not installed, use a files source instead")
+    stays_here(root)
     return [program, *_SAFE, "-C", str(root), *args]
 
 

@@ -51,7 +51,7 @@ A newer version is installed into the same environment, with `--upgrade` after `
 
 `kazproof app` opens KazProof in the browser, and [the guide to the window](WINDOW.md) shows what is there. With `--window` it gets a window of its own, if Chrome or Edge is installed. On Windows, `kazproof setup add start-menu` puts it into the Start menu, `kazproof setup add desktop` puts it on the desktop, and `kazproof setup add command` lets every new terminal know `kazproof`. `kazproof setup remove` takes each of them away again, which you do before you remove KazProof. `kazproof setup show` tells what is there.
 
-The address of the page opens KazProof for whoever knows it, and only on this computer. A browser that KazProof starts gets an address that works once, because other programs of your account can read the command line of the browser. On Linux, all accounts can read it. The address in the terminal works until KazProof ends, so do not pass it on.
+The address of the page opens KazProof for whoever knows it, and only on this computer. A browser that KazProof starts gets an address that works once, because other programs of your account can read the command line of the browser. On Linux, all accounts can read it, so KazProof looks there from which account the page asks, and refuses any other one. On a Mac it cannot see that. The address in the terminal opens the window once as well, so do not pass it on. If you need it again, `kazproof app --no-browser` in a second terminal prints a new one.
 
 ## 2. Copy the sample
 

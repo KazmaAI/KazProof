@@ -16,6 +16,7 @@ from ....app.workspace import open_store
 from ....domain.errors import InvalidInput, KazProofError
 from ....permissions import Permissions, load_permissions
 from ....project import Project, load_project
+from ....sources import local
 from ....storage import database
 from . import IDENT, PROJECT, Action, Context, name, option, words
 
@@ -36,7 +37,7 @@ def _find(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     found = starting.reached(path)
     if isinstance(found, Path):
         path = found / starting.FILE
-        if not path.is_file():
+        if not local.there(path):
             return {**told, "problem": "none"}
     elif found.kind != "file":
         return {**told, "problem": found.kind}
@@ -69,7 +70,7 @@ def _settings(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
 def _state(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     """Whether a project can be worked with, and where its folders lie. `problem` is gone, broken, permissions or folders. `made` means that it has a database, `begun` that everything was evaluated once."""
     config, told = context.config, {"problem": "", "detail": "", "made": False, "begun": False, "folders": []}
-    if not config.is_file():
+    if not local.there(config):
         return {**told, "problem": "gone"}
     try:
         project = load_project(config)
@@ -175,7 +176,7 @@ def _entry(item: os.DirEntry[str], endings: tuple[str, ...]) -> dict[str, Any] |
     if not folder and not item.name.lower().endswith(endings or ("\0",)):
         return None
     hidden = item.name.startswith(".") or bool(marks & (stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM)) or any("\ud800" <= c <= "\udfff" for c in item.name)
-    project = folder and not link and ".toml" in endings and (Path(item.path) / starting.FILE).is_file()
+    project = folder and not link and ".toml" in endings and local.there(Path(item.path) / starting.FILE)
     return {"name": item.name, "path": item.path, "kind": "folder" if folder else "file", "link": link, "project": project, "hidden": hidden}
 
 

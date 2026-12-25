@@ -11,6 +11,7 @@ import re
 from ..domain.errors import Conflict, IntegrityError, InvalidInput, KazProofError, NotFound, NotPermitted
 from ..project import Project, Source, load_project
 from ..review import causes
+from ..sources import local
 from ..storage import database
 from ..storage.recovery import ASIDE, backup, begin_anew, departures, exchange, looked_at, mend, restore, restore_aside
 from ..storage.store import Clock, Store, system_clock
@@ -59,6 +60,7 @@ def located(project: Project, source: Source, now: datetime) -> Source:
     if project.permissions is None:
         raise NotPermitted("reading a folder outside of the project needs a permission file, name it with --permissions")
     path = project.permissions.to_open(source.id, now)
+    local.settled(path)
     if source.kind != "git":
         real = path.resolve()
         for what, other in (("the state", project.state.resolve()), ("the reports", project.reports.resolve()), *((f"the source {name}", root) for name, root in _read_places(project) if name != source.id)):

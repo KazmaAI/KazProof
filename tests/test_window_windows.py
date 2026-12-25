@@ -98,6 +98,49 @@ class DoorTests(WindowCase):
         with patch.object(server.time, "monotonic", lambda: now + server.FRESH + 1):
             self.assertRaises(server.NotPermitted, self.window.enter, {"once": word})
 
+    def test_the_address_of_a_terminal_waits_and_works_once(self):
+        """A person reads it, does something else, and opens it later. Afterwards it is worth nothing."""
+        word = self.word(self.window.address(patient=True))
+        for _ in range(server.OFFERED + 5):  # Other addresses do not push it out.
+            self.window.address()
+        now = time.monotonic()
+        with patch.object(server.time, "monotonic", lambda: now + 30 * 86400):
+            self.assertEqual(self.window.enter({"once": word})["key"], self.window.key)
+            self.assertRaises(server.NotPermitted, self.window.enter, {"once": word})
+        self.assertEqual(len(self.window.words), server.OFFERED - 1)
+
+    def test_the_first_stop_for_a_port_that_a_person_chose(self):
+        """It has one page, and only this page may ask the window to remove what others left."""
+        self.window.door = 5
+        address = self.window.address("/help")
+        self.assertRegex(address, rf"^http://127\.0\.0\.1:5/#once=[\w-]+&page=%2Fhelp.*&at={self.port}$")
+        self.assertTrue(self.window.address("/", patient=True).startswith(f"http://127.0.0.1:{self.port}/#once="))  # A person can sit at the other end of a tunnel.
+        self.assertTrue(server.knock(self.port, self.window.secret, direct=True).startswith(f"http://127.0.0.1:{self.port}/#once="))
+        self.assertTrue(server.knock(self.port, self.window.secret).startswith("http://127.0.0.1:5/#once="))
+        for origin in (None, "http://evil.example", f"http://127.0.0.1:{self.port}", "http://127.0.0.1:6", "null"):
+            status, heads, _ = self.send("GET", "/fresh", X_KazProof_Key=None, Origin=origin)
+            self.assertNotIn("Clear-Site-Data", heads, origin)
+            self.assertNotIn("Access-Control-Allow-Origin", heads, origin)
+            self.assertIn(status, (403, 404))
+        self.assertIn("Clear-Site-Data", self.send("GET", "/fresh", X_KazProof_Key=None, Origin="http://127.0.0.1:5")[1])
+        self.assertEqual(self.enter({"once": self.word(address)})[0], 200)
+        self.assertNotIn("Clear-Site-Data", self.send("GET", "/fresh", X_KazProof_Key=None, Origin="http://127.0.0.1:5")[1])  # An open page would lose its key.
+        first = server.door(self.window)
+        threading.Thread(target=first.serve_forever, args=(0.05,), daemon=True).start()
+        self.addCleanup(first.server_close)
+        self.addCleanup(first.shutdown)
+        real, self.port = self.port, first.server_port
+        try:
+            for path, status in (("/", 200), ("/door.js", 200), ("/app.js", 404), ("/index.html", 404), ("/api/jobs", 404), ("/fresh", 404)):
+                got = self.send("GET", path)
+                self.assertEqual(got[0], status, path)
+                self.assertNotIn(self.window.key.encode(), got[2])
+            for path in ("/api/enter", "/api/ask/projects.list", "/api/quit"):
+                self.assertEqual(self.send("POST", path, b"{}")[0], 404, path)
+            self.assertIn(f"connect-src http://127.0.0.1:{real};", self.send("GET", "/")[1]["Content-Security-Policy"])
+        finally:
+            self.port = real
+
     def test_the_door_leads_nowhere_else(self):
         """Only these two questions need no key, and they take little."""
         word = self.word(self.window.address())
@@ -433,12 +476,22 @@ class StartTests(Folder):
         self.assertEqual(ends, [0])
 
     def test_only_the_address(self):
+        old, new = (self.place / f".tmp-abcd123{n}" for n in range(2))
+        for x in (old, new):
+            desktop.put(x, b"half")
+        os.utime(old, (1, 1))
         thread, ends = self.run_first("--no-browser")
+        until(lambda: not old.exists())  # What a killed window left goes with the next start.
+        self.assertTrue(new.exists())
         address, = re.findall(r"http://\S+", self.out.getvalue())
-        self.assertIn("#key=", address)
+        self.assertIn("works once", self.out.getvalue())
         with redirect_stdout(told := io.StringIO()):
             self.assertEqual(cli.main(["app", "--no-browser"]), 0)
-        self.leave(re.search(r"http://\S+", told.getvalue())[0])
+        self.assertIn("for two minutes", told.getvalue())
+        second = re.search(r"http://\S+", told.getvalue())[0]
+        self.assertNotEqual(second, address)
+        key = self.leave(second)  # Both of them lead in, and neither one holds the key.
+        self.assertNotIn(key, self.out.getvalue() + told.getvalue())
         thread.join(20)
         self.assertEqual((ends, self.usual, self.stand.started), ([0], [], []))
 
@@ -458,7 +511,8 @@ class StartTests(Folder):
             self.out = io.StringIO()
             thread, _ = self.run_first(*words)
             self.assertIn("Ctrl+C", self.out.getvalue())
-            self.assertEqual("#key=" in self.out.getvalue(), there, words)
+            self.assertEqual("#once=" in self.out.getvalue(), there, words)
+            self.assertNotIn("#key=", self.out.getvalue())
             with redirect_stdout(asked := io.StringIO()):
                 cli.main(["app", "--no-browser"])
             self.leave(re.search(r"http://\S+", asked.getvalue())[0])
@@ -739,8 +793,7 @@ class InstallTests(SetupCase):
         self.assertEqual(json.loads(self.at.list.read_bytes()), {"version": 1, "way": "setup", "program": VERSION, "parts": list(setup.PARTS), "done": True})
         for link in self.at.links.values():
             target, arguments, picture, _ = json.loads(link.read_bytes())
-            self.assertEqual((target, arguments, picture), (setup.black(), f'/d /c ""{self.at.starter}" -E -P -m {program.MODULE}"', str(self.at.icon)))
-        self.assertEqual(self.at.starter.read_bytes(), setup.START)
+            self.assertEqual((target, arguments, picture), (setup.black(), f'/d /c ""{self.at.keep}" --start -E -P -m {program.MODULE}"', str(self.at.icon)))
         self.assertEqual(self.stand.registry.read("Environment", "Path"), (f"{self.at.bin};{PATH}", computer.EXPANDED))
         self.assertEqual([p.name for p in self.at.bin.iterdir()], ["kazproof.exe"])
         entry = {k: v for k, (v, _) in self.stand.registry.values(setup.KEY).items()}
@@ -837,7 +890,7 @@ class InstallTests(SetupCase):
                     self.assertEqual((self.at.env / "Scripts/kazproof.exe").read_bytes(), old.data[:40])
                 self.put()
                 self.assertEqual(setup.listing(self.stand.computer), setup.Listing("setup", VERSION, setup.PARTS, True))
-                self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd", "start.cmd"])
+                self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd"])
                 self.assertEqual(setup.remove(self.stand.computer), [])
 
     @unittest.skipUnless(WINDOWS, "elsewhere a file that is open can be deleted")
@@ -891,7 +944,27 @@ class InstallTests(SetupCase):
         self.assertEqual((self.at.env / "Scripts/kazproof.exe").read_bytes(), good["Programs/KazProof/env/Scripts/kazproof.exe"])
         self.put()
         self.assertTrue(setup.listing(self.stand.computer).done)
-        self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd", "start.cmd"])
+        self.assertEqual(sorted(p.name for p in self.at.root.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd"])
+
+    def test_a_script_of_an_earlier_version_goes(self):
+        for act in (self.put, lambda: setup.remove(self.stand.computer)):
+            self.put(OLD)
+            self.at.former.write_bytes(b"@echo off")
+            act()
+            self.assertFalse(self.at.former.exists())
+
+    def test_the_removal_of_an_older_setup_finds_everything(self):
+        """It deletes the names that the first version of the setup knew. A new part has to lie in one of them, or it stays behind for ever."""
+        self.put()
+        window = program.Only(self.stand.computer.settings)
+        self.assertTrue(window.take())
+        self.addCleanup(window.give_back)
+        home.Home(self.stand.computer.settings).set(person="Rana")
+        program.note(self.stand.computer.settings, port=1, secret="x")
+        window.give_back()
+        self.assertLessEqual({p.name for p in self.at.root.iterdir()}, {"env", "setup.cmd", "KazProof.ico", "installed.json", "bin"})
+        self.assertEqual([p.name for p in self.at.bin.iterdir()], ["kazproof.exe"])
+        self.assertLessEqual({p.name for p in self.stand.computer.settings.iterdir()}, {"window.json", "window.json.unread", "backups.json", "permissions", "window.lock", "running.json", "window.log", "browser"})
 
     def test_the_power_goes_at_any_step(self):
         """Whatever is there then, the setup can begin again, and the removal finds everything."""
@@ -915,7 +988,7 @@ class InstallTests(SetupCase):
                     again, gone = kept
                     setup.install(again.computer, PACK, setup.Wish(True, True))
                     self.assertEqual(setup.listing(again.computer), setup.Listing("setup", VERSION, setup.PARTS, True))
-                    self.assertEqual(sorted(p.name for p in again.computer.programs.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd", "start.cmd"])
+                    self.assertEqual(sorted(p.name for p in again.computer.programs.iterdir()), ["KazProof.ico", "bin", "env", "installed.json", "setup.cmd"])
                     self.assertEqual(setup.remove(gone.computer), [])
                     self.assertEqual({k: v for k, v in gone.everything().items() if k not in ("Programs", "registry")}, {k: v for k, v in self.stand.everything().items() if not k.startswith(("Programs", "menu/", "desktop/", "registry")) and k != "settings/window.lock"})
                     self.assertEqual(gone.registry.held, {("Environment", "Path"): (PATH, computer.EXPANDED)})
@@ -1225,7 +1298,7 @@ class PartTests(SetupCase):
         self.run_console("add", "desktop")
         self.assertFalse(setup.known(PACK, self.stand.computer)["there"])  # It is not an installation of the setup.
         self.put()
-        self.assertIn(str(self.at.starter), json.loads(self.at.links["desktop"].read_bytes())[1])
+        self.assertIn(str(self.at.keep), json.loads(self.at.links["desktop"].read_bytes())[1])
         self.assertEqual(setup.listing(self.stand.computer).way, "setup")
 
     def test_refusals(self):
@@ -1268,10 +1341,13 @@ class PartTests(SetupCase):
             self.at.env.mkdir(parents=True)
             with patch.object(sys, "prefix", str(self.at.env)):
                 way, runs = setup.running(self.stand.computer)
-            self.assertEqual((way, runs.windowed, runs.icon, runs.starter), (setup.SETUP, self.at.windowed, self.at.icon, None))  # An older setup made no script.
-            self.at.starter.write_bytes(b"")
+            self.assertEqual((way, runs.windowed, runs.icon, runs.starter), (setup.SETUP, self.at.windowed, self.at.icon, None))
+            self.at.keep.write_bytes(b"@echo off\r\nrem of an earlier version")
             with patch.object(sys, "prefix", str(self.at.env)):
-                self.assertEqual(setup.running(self.stand.computer)[1].starter, self.at.starter)
+                self.assertIsNone(setup.running(self.stand.computer)[1].starter)  # It would open the setup.
+            self.at.keep.write_bytes(setup_file.script(VERSION))
+            with patch.object(sys, "prefix", str(self.at.env)):
+                self.assertEqual(setup.running(self.stand.computer)[1].starter, self.at.keep)
 
 
 class PageTests(WindowCase):
@@ -1669,7 +1745,7 @@ class WholeTests(Folder):
         setup.install(here, pack, setup.Wish(True, True))
         target, words = computer.read_link(at.links["menu"])
         self.assertEqual(at.links["menu"].read_bytes()[0x3C], 7)  # The form of a link holds there how the window appears: small, and not in front.
-        self.assertEqual((target.lower(), words), (setup.black().lower(), f'/d /c ""{at.starter}" {" ".join(program.STARTED)}"'))
+        self.assertEqual((target.lower(), words), (setup.black().lower(), f'/d /c ""{at.keep}" --start {" ".join(program.STARTED)}"'))
         self.assertEqual(computer.run([at.command, "--version"]), (0, f"kazproof {VERSION}\n"))
         listed = computer.run([at.python, "-m", "pip", "list", "--format=freeze"])[1]
         self.assertIn(f"kazproof=={VERSION}", listed)
@@ -1810,7 +1886,9 @@ class WholeTests(Folder):
 
 @unittest.skipUnless(WINDOWS, "the script is for Windows")
 class StarterTests(Folder):
-    """`start.cmd` with a real environment and a stand-in for the setup file, below folders with signs that a script could change."""
+    """The kept setup file as the Start menu opens it, with a real environment and a stand-in for the setup in it, below folders with signs that a script could change."""
+
+    KEPT = setup_file.script(VERSION).replace(b"title KazProof Setup\r\n", b'>"%~dp0new.txt" echo %*\r\nren "%~dp0new.txt" said.txt\r\nexit /b\r\n')
 
     def test_the_program_or_the_repair(self):
         real = self.base / "real"
@@ -1822,7 +1900,7 @@ class StarterTests(Folder):
         def start(root, wait):
             for name in ("env/began", "said.txt"):
                 (root / name).unlink(missing_ok=True)
-            done = subprocess.run(f'"{setup.black()}" /d /c ""{root / "start.cmd"}" -E -P -m probe one"', capture_output=True, stdin=subprocess.DEVNULL, env=desktop.surroundings(), creationflags=0x08000000, timeout=60)
+            done = subprocess.run(f'"{setup.black()}" /d /c ""{root / "setup.cmd"}" --start -E -P -m probe one"', capture_output=True, stdin=subprocess.DEVNULL, env=desktop.surroundings(), creationflags=0x08000000, timeout=60)
             self.assertEqual((done.stdout, done.stderr), (b"", b""))
             until((root / wait).exists)
             self.assertFalse((root / ("said.txt" if wait == "env/began" else "env/began")).exists())
@@ -1833,8 +1911,7 @@ class StarterTests(Folder):
                 root.mkdir()
                 real.rename(root / "env")
                 try:
-                    (root / "start.cmd").write_bytes(setup.START)
-                    (root / "setup.cmd").write_bytes(b'@echo off\r\n>"%~dp0new.txt" echo %*\r\nren "%~dp0new.txt" said.txt\r\n')
+                    (root / "setup.cmd").write_bytes(self.KEPT)
                     self.assertEqual(start(root, "env/began"), 0)
                     self.assertEqual(eval((root / "env/began").read_text())[1], ["one"])
                     (root / "env/pyvenv.cfg").write_text(good.replace(sys.base_prefix, str(self.base / "gone")), encoding="utf-8")
@@ -1862,9 +1939,8 @@ class StarterTests(Folder):
         return True
 
     def test_no_environment_at_all(self):
-        (self.base / "start.cmd").write_bytes(setup.START)
-        (self.base / "setup.cmd").write_bytes(b'@echo off\r\n>"%~dp0said.txt" echo %*\r\n')
-        done = subprocess.run(f'"{setup.black()}" /d /c ""{self.base / "start.cmd"}" x"', capture_output=True, stdin=subprocess.DEVNULL, creationflags=0x08000000, timeout=60)
+        (self.base / "setup.cmd").write_bytes(self.KEPT)
+        done = subprocess.run(f'"{setup.black()}" /d /c ""{self.base / "setup.cmd"}" --start x"', capture_output=True, stdin=subprocess.DEVNULL, creationflags=0x08000000, timeout=60)
         self.assertEqual((done.returncode, done.stdout, done.stderr), (1, b"", b""))
         until(lambda: (self.base / "said.txt").exists() and (self.base / "said.txt").read_text().strip() == "--repair")
 
@@ -2102,7 +2178,7 @@ class ScriptTests(Folder):
         self.assertEqual((os.path.normcase(argv[0]), argv[1:]), (os.path.normcase(str(setup.Layout(stand.computer).keep)), ["--remove"]))
 
     def test_a_start_after_python_was_removed(self):
-        """`start.cmd` opens the kept file with this word. The question says why KazProof does not start."""
+        """The Start menu opens the kept file with this word. The question says why KazProof does not start."""
         self.answer(7)
         self.winget()
         self.assertEqual(self.start("--repair")[1], 1)
@@ -2112,6 +2188,32 @@ class ScriptTests(Folder):
         self.winget(self.link())
         self.assertEqual(self.start("--repair")[1], 0)
         self.assertEqual(eval(until(lambda: self.began.exists() and self.began.read_text(encoding="utf-8")))[0][1:], ["--repair"])
+
+    def test_another_account(self):
+        """Python would land in the account of the administrator. So this is told before anything is offered, also if a person asks for the removal or the repair."""
+        self.tool("powershell", "if defined CODE if not defined EN (echo Rana الأولى/A ^& B 100%%& exit /b 0)", f'>>"{self.asked}" set EN', "exit /b 6")
+        self.winget(self.link())
+        for words in ((), ("--remove",), ("--repair",)):
+            with self.subTest(words):
+                self.asked.unlink(missing_ok=True)
+                _, code, out, err = self.start(*words)
+                self.assertEqual((code, err), (1, ""))
+                self.assertIn("Nothing was downloaded", out)
+                told = self.asked.read_text(encoding="utf-8")
+                self.assertIn("You are signed in as Rana الأولى, but the setup runs as A & B 100%.", told)
+                self.assertNotIn("Python", told)
+                self.assertFalse(self.got.exists() or self.began.exists())
+
+    def test_who_is_signed_in(self):
+        """The real PowerShell and the real question to Windows. Only the name of the account that the script runs in is another one."""
+        line = next(x for x in setup_file.SCRIPT.splitlines() if x.startswith("for /f") and "Session" in x)
+        line = line.partition(' -Command "')[2].partition('" 2^>nul')[0]
+        env = desktop.surroundings(CODE=re.search(r'^set "CODE=(.*)"$', setup_file.SCRIPT, re.M)[1])
+        runs, signed = computer.accounts()
+        for name, told in ((None, ""), ("'Somebody Else'", f"{signed}/Somebody Else" if signed else ""), ("''", "")):
+            code = line if name is None else line.replace("[Environment]::UserName", name)
+            done = subprocess.run(["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " + code], capture_output=True, env=env, creationflags=0x08000000)
+            self.assertEqual((done.returncode, done.stderr, done.stdout.decode("utf-8").strip()), (0, b"", told if name or runs.casefold() == signed.casefold() else f"{signed}/{runs}"), name)
 
     def test_no_python_and_yes(self):
         self.answer(6)

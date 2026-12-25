@@ -381,8 +381,39 @@ def _path(selector_path: str, view: View, prior: Prior | None) -> str | Resoluti
     return Resolution("missing", f"{selector_path} is not in the snapshot")
 
 
+def _standing(hits: list[Hit], selector: Selector, view: View, path: str) -> list[Hit]:
+    """Those in the part of the file that has this name."""
+    document = view.document(path)
+    parts = [(b.start, b.end) for b in document.blocks if document.where(b.start, b.end) == selector.at]
+    return [h for h in hits if any(a <= h.start and h.end <= b for a, b in parts)]
+
+
+def _beside(text: Text, first: int, last: int) -> tuple[str, str]:
+    """The nearest lines with words before and after these."""
+    line = lambda n: squash(text.line(n))  # noqa: E731
+    return next(filter(None, map(line, range(first - 1, 0, -1))), ""), next(filter(None, map(line, range(last + 1, text.line_count + 1))), "")
+
+
+def _around(hit: Hit, text: Text) -> tuple[str, str]:
+    return _beside(text, text.line_of(hit.start), text.line_of(max(hit.start, hit.end - 1)))
+
+
+def _same_place(near: list[Hit], hits: list[Hit], prior: Prior, text: Text, quote: str) -> list[Hit]:
+    """These words where they still stand as somebody named them. A comparison of lines alone also pairs equal words of two sections that changed places, so what stands before or after them has to be the same. `near` is what that comparison says."""
+    at = prior.locator
+    was = _beside(prior.view.text(at.path), at.start_line, at.end_line or at.start_line)
+    led = [h for h in hits if was[0] and _around(h, text)[0] == was[0]]  # below the same heading, or beside the same cell
+    same = [h for h in near if h in led or _around(h, text) == was or was[1] and _around(h, text)[1] == was[1] and not led]
+    if same or len(led) != 1:
+        return same
+    before = [h for h in quotes(prior.view, at.path, quote) if _around(h, prior.view.text(at.path))[0] == was[0]]
+    return led if len(before) == 1 else []
+
+
 def _narrow(hits: list[Hit], selector: Selector, view: View, path: str, prior: Prior | None) -> list[Hit]:
-    """Reduce several matches by stated context, then by where the earlier one moved to."""
+    """Reduce several matches by the named place and the stated context, then by where the earlier one moved to."""
+    if selector.at is not None and prior is None:  # Later it is followed. The same name can belong to another part by then.
+        return _standing(hits, selector, view, path)
     if selector.context:
         wanted = [fold(c) for c in selector.context]
         inside = [h for h in hits if all(any(w == fold(x) for x in h.chain) for w in wanted)]
@@ -394,9 +425,13 @@ def _narrow(hits: list[Hit], selector: Selector, view: View, path: str, prior: P
         if place:
             text = view.text(path)
             near = [h for h in hits if text.line_of(h.start) <= place[1] and text.line_of(max(h.start, h.end - 1)) >= place[0]]
+            if selector.at is not None:  # If the words are gone from a place that somebody named, the same words elsewhere are not what they meant.
+                return _same_place(near, hits, prior, text, selector.quote or "")
             if len(near) == 1:
                 return near
-    return hits
+        elif selector.at is not None:
+            return _same_place([], hits, prior, view.text(path), selector.quote or "")
+    return hits if selector.at is None else _standing(hits, selector, view, path)
 
 
 def _elsewhere(selector: Selector, view: View, prior: Prior | None) -> list[tuple[str, Hit]]:
@@ -469,4 +504,6 @@ def _resolve(selector: Selector, view: View, prior: Prior | None, path: str | Re
         if others:
             names = tuple(p for p, _ in others)
             return Resolution("ambiguous", f"gone from {selector.path}, {len(names)} changed files contain it", candidates=names)
+    if problem is None and selector.at is not None:  # They can stand elsewhere in the file.
+        return Resolution("missing", f"the words do not stand at {selector.at} in {path}{' any more' if prior else ''}")
     return problem or Resolution("missing", f"no {selector.form} matches in {path}")

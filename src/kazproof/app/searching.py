@@ -165,13 +165,22 @@ def _answered(store: Any, known: Container[str]) -> Iterator[dict[str, Any]]:
             yield _entry(DECIDED, item.id, _side(store, r.split_ref(item.occurrence)[0]), state="answered", status=item.verdict, question=item.question, reason=item.reason, documents=_read_from(store, item), by=item.actor, at=item.decided_at)
 
 
+def _moment(store: Any, ident: str) -> int:
+    """Number of the event in which somebody gave this answer. A later one can write it once more, for example with evidence that moved."""
+    item = store.get(ident)
+    said = lambda x: (x.actor, x.reason, x.decided_at) if x.kind == "decision" else (x.actor, x.reason, x.status)  # noqa: E731
+    while item.rev > 1 and (before := store.find(f"{ident}@{item.rev - 1}")) and said(before) == said(item):
+        item = before
+    return store.order(item.ref)
+
+
 def entries(store: Any, worker: Any) -> list[dict[str, Any]]:
     """Everything that waits, the gravest findings first and the questions in the order of `review list`, and then everything that somebody answered, the newest first."""
     found = [_finding(store, f) for f in store.heads("finding")]
     found.sort(key=lambda x: (r.SEVERITIES.index(x["severity"]), r.OWNERS.index(x["owner"]), x["place"], x["id"]))
     questions = [_question(store, ident, row) for ident, row in upcoming.queue_rows(store, worker)]
     waiting = {x["id"] for x in questions} | {reviewing.decision_id(x["occurrence"], x["question"]) for x in questions if x["kind"] == "recheck" and x["question"]}
-    said = sorted(_answered(store, waiting), key=lambda x: (x["at"], x["id"]), reverse=True)
+    said = sorted(_answered(store, waiting), key=lambda x: (_moment(store, x["id"]), x["at"], x["id"]), reverse=True)  # Times are whole seconds, and two people can answer in one of them.
     return [*sorted((*found, *questions), key=lambda x: STATES.index(x["state"])), *said]
 
 

@@ -3,11 +3,11 @@
 The Start menu runs this module with `pythonw`, which has no console. So a failure goes into a file of the settings folder and
 into a box on the screen.
 
-What others on this computer can see: the address of the page stands on the command line of the browser. Windows shows the command
-line of a program only to the same account and to administrators, Linux shows it to everybody. For this reason no address that is
-given to a browser holds the key. It holds a word that works once and for two minutes, and the page exchanges it for the key at
+What others on this computer can see: the address of the page stands on the command line of the browser, and in the terminal of who asked for it there. Windows shows the command
+line of a program only to the same account and to administrators, Linux shows it to everybody. For this reason no address
+holds the key. It holds a word that works once, on a command line only for two minutes, and the page exchanges it for the key at
 once (`Window.address` in `server.py`). Who reads it later has nothing, and who is faster than the page is noticed, because
-the page then says that its address was used already.
+the page then says that its address was used already. On Linux the server also sees which account asks, and refuses any other one.
 
 The key itself is in the memory of the server, in the page, and in the folder `browser` of the settings, where the browser keeps
 what a page stores. That folder belongs to this account. The key ends with the server.
@@ -15,7 +15,7 @@ what a page stores. That folder belongs to this account. The key ends with the s
 from __future__ import annotations
 
 from collections.abc import Callable
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout, suppress
 import io
 import json
 import os
@@ -30,7 +30,8 @@ from ...sources.programs import find
 from .computer import APPS, Computer, settings
 
 LOCK, NOTE, LOG, PROFILE = "window.lock", "running.json", "window.log", "browser"
-FILES = ("window.json", "window.json.unread", "window.json.lock", "backups.json", "permissions", LOCK, NOTE, LOG, PROFILE)  # everything that the window keeps in its settings folder. The removal leaves any other file there.
+TURN = "window.json.lock"  # Who holds it may change the settings, see `home.py`. It goes with the window, because the removal of an older version does not know it.
+FILES = ("window.json", "window.json.unread", TURN, "backups.json", "permissions", LOCK, NOTE, LOG, PROFILE)  # everything that the window keeps in its settings folder. The removal leaves any other file there.
 IDLE = "5"  # minutes that the server waits for a page after the window was closed
 COMING = 10.0  # seconds in which a browser usually shows its window
 HERE = "127.0.0.1"
@@ -167,7 +168,9 @@ class Only:
 
     def give_back(self) -> None:
         if self.handle >= 0:
-            (self.path.parent / NOTE).unlink(missing_ok=True)
+            for name in (NOTE, TURN):
+                with suppress(OSError):  # Another program can hold it for a moment. The next window writes both anew.
+                    (self.path.parent / name).unlink(missing_ok=True)
             os.close(self.handle)
             self.handle = -1
 
@@ -278,7 +281,7 @@ def language(place: Path) -> str:
 def main(argv: list[str] | None = None, *, tell: Any = box) -> int:
     """What the Start menu starts. The same as `kazproof app --window`, for somebody who sees no console."""
     place, log, failure = settings(), Log(settings() / LOG), None
-    with open(os.devnull, "w", encoding="utf-8") as nowhere, redirect_stdout(nowhere), redirect_stderr(log):  # The address on the usual output holds the key. It gets into no file.
+    with open(os.devnull, "w", encoding="utf-8") as nowhere, redirect_stdout(nowhere), redirect_stderr(log):  # The usual output could name an address that opens the window. It gets into no file.
         try:
             from .. import cli
             code = cli.main(["app", "--window", "--idle", IDLE, *(sys.argv[1:] if argv is None else argv)])

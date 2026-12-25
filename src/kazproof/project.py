@@ -21,7 +21,7 @@ from .domain.scope import Scope
 from .extract.html import Page
 from .extract.structured import parse_key
 from .permissions import Permissions, load_permissions, origin_of
-from .sources import routes, select
+from .sources import local, routes, select
 from .sources.address import decoded
 from .sources.routes import Omission, Route, Site
 from .sources.translations import Exemption, Labels, Term, Translation, Way, missing_fields
@@ -872,7 +872,7 @@ def load_project(config: Path, *, state_dir: Path | None = None, permissions: Pa
     if config.drive.startswith("\\"):
         raise InvalidInput("expected local project file")
     try:
-        path = config.resolve(strict=True)
+        path = local.settled(config).resolve(strict=True)
         if not path.is_file():
             raise InvalidInput(f"{config.name or 'this'} is a folder, name the project file in it")
         with path.open("rb") as stream:
@@ -890,6 +890,8 @@ def load_project(config: Path, *, state_dir: Path | None = None, permissions: Pa
 
 def _as_shown(project: Project) -> Project:
     """A state that was made for others says itself for whom, and which sources they may not know of."""
+    for folder in ("", "blobs", "running", "views", "backups"):  # Files that come with a project can be links.
+        local.straight(project.state / folder)
     try:
         with (project.state / SHOWN).open("rb") as stream:
             about = json.loads(stream.read(LIMIT + 1))

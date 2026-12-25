@@ -20,6 +20,7 @@ from kazproof.storage.store import Store
 from support.causes import CauseCase
 from support.desk import AR, EN, KEPT, MARKED, NOTED, TURNED, VAGUE, DeskCase
 from support.models import AssistCase, Fake, quoting
+from support.office import docx, par, run
 
 COMMANDS = {"accept": ("accept",), "dismiss": ("dismiss",), "confirm": ("triage", "--status", "triaged"), "reopen": ("triage", "--status", "open"), "defer": ("triage", "--status", "deferred"),
             "except": ("triage", "--status", "accepted", "--until", "2099-01-01T00:00:00Z"), "assign": ("triage", "--owner", "product"), "withdraw": ("withdraw",), "remove": ("remove",),
@@ -81,6 +82,30 @@ class SearchTests(DeskCase):
         self.say("triage", self.of("finding"), "--status", "triaged")
         self.assertEqual([x["kind"] for x in self.search("--state", "confirmed")["items"]], ["finding"])
         self.assertEqual(self.search("--state", "all")["found"], 7)
+
+    def test_the_answers_of_one_second(self):
+        """Times are whole seconds, and the newest answer stands first all the same."""
+        waiting = sorted(x["id"] for x in self.search("--limit", "200", "--kind", "comparison")["items"])
+        self.assertEqual(len(waiting), 4)
+        with mock.patch("kazproof.storage.store.utc_text", lambda moment: "2027-07-02T00:00:00Z"):
+            for ident in waiting[::-1]:  # By their names alone it would come out the other way round.
+                self.say("dismiss", ident)
+        found = self.search("--state", "answered")["items"]
+        self.assertEqual({x["at"] for x in found}, {"2027-07-02T00:00:00Z"})
+        self.assertEqual([x["id"] for x in found], waiting)
+        self.say("dismiss", self.of("undecided"), code=2)
+        self.say("decide", self.of("undecided"), "--verdict", "supported")
+        self.assertEqual([x["kind"] for x in self.search("--state", "answered")["items"]], ["decided", *["comparison"] * 4])
+
+    def test_an_answer_that_is_written_once_more_keeps_its_place(self):
+        """Its evidence can move without a change. That is no new answer."""
+        self.say("decide", self.of("undecided"), "--verdict", "supported")
+        self.say("dismiss", self.of("conflict"))
+        before = [x["id"] for x in self.search("--state", "answered")["items"]]
+        with Store.open(load_project(self.config).state) as store, store.change("test", actor="test") as change:
+            answer = store.get(before[1])
+            change.save(replace(answer, extra={**(answer.extra or {}), "again": 1}))
+        self.assertEqual([x["id"] for x in self.search("--state", "answered")["items"]], before)
 
     def test_an_empty_list_tells_what_was_looked_at(self):
         self.assertIsNone(self.search()["standing"])
@@ -298,6 +323,36 @@ class SeenTests(DeskCase):
                 self.assertIn("Nothing was recorded", told)
         self.say("dismiss", self.of("comparison", "--state", "answered"))  # Without it, the console works as before.
 
+    def test_evidence_that_somebody_else_named_meanwhile(self):
+        """Both read the same state and name different evidence. The second one is told, and no link stays that nobody looked at beside the first."""
+        words = {"settings": ("--source", "product", "--path", "settings.toml", "--key", "retention.days"), "notes": ("--source", "product", "--path", "notes.md", "--quote", "Letters lie in a box.")}
+        for kind in ("unclassified", "finding", "conflict", "undecided"):
+            with self.subTest(kind):
+                self.cli("watch", self.config, "--no-snapshot", code=None)
+                ident = self.of(kind)
+                shown = self.show(ident)
+                seen, place = [w for x in shown["seen"] for w in ("--seen", x)], shown["place"]
+                self.say("link", place, *words["settings"], *seen, reason="Looked first", actor="kim")
+                for answer in (("link", place, *words["notes"]), ("unlink", place)):
+                    told = self.refused(*answer, *seen)
+                    self.assertIn("since you looked at it, by kim", told)
+                    self.assertIn("Looked first", told)
+                    self.assertIn("Nothing was recorded", told)
+                links = self.show(place)["links"] if kind == "unclassified" else []
+                self.assertEqual([x["place"] for x in links], ["product/settings.toml retention.days"] if links else [])
+                again = [w for x in self.show(ident)["seen"] for w in ("--seen", x)]
+                self.say("link", place, *words["notes"], *again)  # Whoever has seen the first link can add another one.
+                self.say("unlink", place)
+
+    def test_evidence_that_is_known_stops_nobody(self):
+        ident = self.of("unclassified")
+        self.say("link", ident, "--source", "product", "--path", "settings.toml", "--key", "retention.days")
+        seen = self.show(ident)["seen"]
+        self.assertTrue(any(x.startswith("binding:") for x in seen), seen)
+        with_all, without = ([w for x in seen if every or not x.startswith("binding:") for w in ("--seen", x)] for every in (True, False))
+        self.assertIn("evidence was named for claim:", self.refused("classify", ident, "--as", "procedure", *without))
+        self.say("classify", ident, "--as", "procedure", *with_all)
+
     def test_the_same_answer_twice_is_one_answer(self):
         ident = self.of("conflict")
         seen = [w for x in self.show(ident)["seen"] for w in ("--seen", x)]
@@ -346,6 +401,100 @@ class MarkTests(unittest.TestCase):
         self.assertEqual(marks("Staff may open the door.", "Staff must open the door."), [["may"], ["must"]])
         self.assertEqual(marks("Staff may open the door.", "Books are returned at night."), [[], []])
         self.assertEqual(marks("", "Books"), [[], []])
+
+
+class NamedTests(DeskCase):
+    """The evidence is what a person named, also if the document changed since and other words have its lines or its name now."""
+
+    SAID = "Letters wait for 14 days."
+
+    def setUp(self):
+        super().setUp()
+        self.place = next(x["occurrence"] for x in self.result("statements", self.config, "--limit", "50")["statements"] if x["text"] == EN)
+        self.word = lambda *texts: docx("".join(par(run(x)) for x in texts))
+        self.summer = ("Summer", self.SAID, "The desk is open.", "Winter", self.SAID)
+
+    def read(self, name: str, content: str | bytes) -> None:
+        self.write(f"product/{name}", content)
+        self.cli("snapshot", self.config, code=None)
+
+    def link(self, name: str, *words: str) -> None:
+        self.say("link", self.place, "--source", "product", "--path", name, *words)
+
+    def named(self) -> list[tuple[str, str]]:
+        """Before and after the next check, which has to come to the same."""
+        found = []
+        for _ in range(2):
+            found.append([(x["side"]["text"], x["side"]["at"].rpartition("/")[2]) if x["side"]["text"] else (x["side"]["read"], "") for x in self.show(self.place)["links"]])
+            self.cli("audit", self.config, code=None)
+        self.assertEqual(found[0], found[1])
+        return found[0]
+
+    def test_a_document_that_changed_before_the_next_check(self):
+        self.read("rules.docx", self.word(*self.summer))
+        self.link("rules.docx", "--quote", self.SAID, "--at", "word/document.xml /body/p[2]")
+        self.read("rules.docx", self.word("News", *self.summer))
+        self.assertEqual(self.named(), [(self.SAID, "p[3]")])
+        shown = self.show(self.place)
+        self.assertEqual([x["place"] for x in shown["links"]], ["product/rules.docx word/document.xml /body/p[3]"])  # Its name of today, or a reader opens another place.
+        self.assertIn("/body/p[3]", shown["outlook"][0]["reason"])
+        self.say("unlink", self.place)
+        self.read("list.md", "# List\n\nKeep 48 hours.\n\nPay 10 hours.\n")
+        self.link("list.md", "--lines", "5-5")
+        self.read("list.md", "# List\n\nNew.\n\nKeep 48 hours.\n\nPay 10 hours.\n")
+        self.assertEqual(self.named(), [("Pay 10 hours.", ":7")])
+        self.assertEqual([x["place"] for x in self.show(self.place)["links"]], ["product/list.md:7"])
+
+    def test_two_sections_that_changed_places(self):
+        """Both hold the same words. A person has to look then, and no rule guesses."""
+        for checked in (False, True):
+            with self.subTest(checked=checked):
+                self.read("rules.docx", self.word(*self.summer))
+                self.link("rules.docx", "--quote", self.SAID, "--at", "word/document.xml /body/p[2]")
+                if checked:
+                    self.assertEqual(self.named(), [(self.SAID, "p[2]")])
+                self.read("rules.docx", self.word("Winter", self.SAID, "Now", "Summer", self.SAID.replace("14", "30")))
+                self.assertEqual(self.named(), [("missing", "")])
+                self.read("rules.docx", self.word("News", *self.summer))
+                self.assertEqual(self.named(), [(self.SAID, "p[3]")])
+                self.say("unlink", self.place)
+
+    def test_a_long_name_of_a_file_does_not_cut_the_place(self):
+        name = f"{'سياسة الإلغاء والاسترداد ' * 7}rules.docx"
+        self.read(name, self.word(*self.summer))
+        self.link(name, "--quote", self.SAID, "--at", "word/document.xml /body/p[2]")
+        self.read(name, self.word("Only this."))
+        shown = self.show(self.place)
+        self.assertEqual([x["place"] for x in shown["links"]], [f"product/{name} word/document.xml /body/p[2]"])
+        self.assertEqual([x["place"] for x in shown["history"] if x["about"] == "binding"], [f"product/{name} word/document.xml /body/p[2]"])
+
+    def test_the_same_name_for_another_place(self):
+        """The evidence that was named first went on with its words. Whoever names the place now means what stands there now."""
+        self.read("rules.docx", self.word(*self.summer))
+        self.read("list.md", "# List\n\nKeep 48 hours.\n\nPay 10 hours.\n")
+        both = (("rules.docx", "--quote", self.SAID, "--at", "word/document.xml /body/p[2]"), ("list.md", "--lines", "3-3"))
+        for words in both:
+            self.link(*words)
+        first = self.show(self.place)["links"]
+        self.assertEqual(self.named(), [("Keep 48 hours.", ":3"), (self.SAID, "p[2]")][::1 if first[0]["place"].startswith("product/list") else -1])
+        for words in both:
+            self.link(*words)  # Twice the same is one.
+        self.assertEqual([x["selector"] for x in self.show(self.place)["links"]], [x["selector"] for x in first])
+        self.read("rules.docx", self.word("Spring", self.SAID, *self.summer))
+        self.read("list.md", "# List\n\nNew 9 hours.\n\nKeep 48 hours.\n\nPay 10 hours.\n")
+        for words in both:
+            self.link(*words)
+        self.assertEqual(sorted(self.named()), sorted([(self.SAID, "p[2]"), (self.SAID, "p[4]"), ("New 9 hours.", ":3"), ("Keep 48 hours.", ":5")]))
+
+    def test_a_file_with_evidence_names_another_place(self):
+        self.write("product/list.md", f"# List\n\n{self.SAID}\n\nMore.\n\n{self.SAID}\n")
+        for line in (3, 7):
+            self.write("more.toml", f'schema = 1\n[[selectors]]\nid = "wait"\nsource = "product"\npath = "list.md"\nquote = "{self.SAID}"\nat = "line {line}"\n[[claims]]\nid = "wait"\ntext = "{NOTED}"\nquestion = "behavior"\nevidence = ["wait"]\n\n[[claims.occurrences]]\nid = "wait-en"\nsource = "help"\npath = "en/records.md"\n')
+            self.cli("snapshot", self.config, code=None)
+            self.cli("claims", self.config, self.base / "more.toml", code=None)
+            self.cli("audit", self.config, code=None)
+            self.place = "occ:wait-en"
+            self.assertIn((self.SAID, f":{line}"), self.named())
 
 
 if __name__ == "__main__":

@@ -364,6 +364,10 @@ class FixedTests(unittest.TestCase):
         by = "comparison:0a1b2c3d4e5f60718293a4b5 changed since you looked at it, by kim on 2026-12-24 18:41 UTC: Same thing. Nothing was recorded, look at it again"
         self.assertEqual(bare(sentence(by)), "غيّر «kim» هذا الاختلاف بعد أن فتحتَ هذه الصفحة، بتاريخ 2026-12-24 18:41 UTC، والسبب المكتوب: Same thing. لم يُسجَّل شيء. افتح الصفحة من جديد.")
 
+    def test_evidence_that_somebody_named_meanwhile_has_words_too(self):
+        text = "evidence was named for claim:0a1b2c3d4e5f60718293a4b5 since you looked at it, by kim on 2026-12-24 18:41 UTC: Same thing. Nothing was recorded, look at it again"
+        self.assertEqual(bare(sentence(text)), "حدّد «kim» دليلًا آخر بعد أن فتحتَ هذه الصفحة، بتاريخ 2026-12-24 18:41 UTC، والسبب المكتوب: Same thing. لم يُسجَّل شيء. افتح الصفحة من جديد.")
+
     def test_the_kinds_of_records_are_those_of_the_program(self):
         from kazproof.domain import records
         self.assertLessEqual(set(KINDS), {x.kind for x in vars(records).values() if isinstance(x, type) and getattr(x, "kind", "")})

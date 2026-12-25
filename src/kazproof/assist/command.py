@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import shutil
-import tempfile
 
 from ..domain.errors import InvalidInput
 from ..domain.wire import loads, plain
+from ..storage import leftover
 from .contract import LARGEST, SCHEMA, Reply, Request, tokens
 from .process import Program, environment
 
@@ -26,9 +25,9 @@ class Command:
             self._running.stop()
 
     def ask(self, request: Request) -> Reply:
-        folder = tempfile.mkdtemp(prefix="kazproof-ask-")  # An empty place, so that a file of the project is never found by its bare name.
+        folder = leftover.folder("ask")  # An empty place, so that a file of the project is never found by its bare name.
         try:
-            self._running = Program(self.command, seconds=self.seconds, limit=LARGEST, env=environment(*([self.key] if self.key else [])), cwd=Path(folder))
+            self._running = Program(self.command, seconds=self.seconds, limit=LARGEST, env=environment(*([self.key] if self.key else [])), cwd=folder)
             if self._stopped:
                 return Reply("cancelled", detail="stopped before it started", free=True)
             done = self._running.run(json.dumps(plain({**request.wire(), "model": self.model})).encode("ascii"))  # With escapes, because many programs read in the alphabet of the computer.

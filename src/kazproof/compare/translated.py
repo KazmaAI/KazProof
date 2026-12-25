@@ -5,12 +5,13 @@ both languages would notice. They cannot tell whether a sentence is well written
 """
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from functools import cached_property, lru_cache
-from math import log
+from math import ceil, floor, log
 import re
 import unicodedata
 
@@ -18,7 +19,7 @@ from ..extract.languages import GENERIC, NAMES, Language, folded, key, language,
 from ..extract.quantities import Fact, Rhythm, convert, facts, named, numerals, opposed, pace, rhythms, same_clock, told_rate, told_side
 from ..extract.regions import Document
 from ..extract.statements import analyse, sentences
-from ..extract.text import blanked, squash
+from ..extract.text import blanked, spots, squash
 from .matching import _TOKEN as WORD
 from .matching import measure
 from .published import SEVERE, Compared, Point, Unit, duty, gravity, lost_points, quote, tidy, written
@@ -38,6 +39,7 @@ LIKELY = 0.25  # what sections need in common if nothing fits them better
 BETWEEN = 0.2  # what they need if everything around them belongs together
 SAME = 0.45  # what they need in common without their figures, or if they stand elsewhere in the same section
 MOVED = 0.6  # what they need in another section
+PAIRS, BESIDE = 10_000, 10  # pairs of names that are all compared, and how many places apart the names of a pair can stand if there are more
 BAND = 12  # how far the place of a sentence in its section can shift, beyond the difference in length
 _MARKS = "\u200b\u200c\u200d\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff"
 _NUMBER = re.compile(r"\d+(?:[.,:/-]\d+)*")
@@ -331,37 +333,55 @@ def _pieces(version: Version, other: str, context: Context, units: Iterable[int]
     pack = language(version.tag)
     for index in units:
         unit = version.units[index]
-        guarded = [(m.start(), m.end()) for c in unit.codes for m in re.finditer(re.escape(c), unit.text)]
-        for start, end in sentences(unit.text, pack, guarded) or [(0, len(unit.text))]:
+        guarded = sorted((a, b, n) for n, c in enumerate(unit.codes) for a, b in spots(unit.text, c))
+        for start, end in sentences(unit.text, pack, [(a, b) for a, b, _ in guarded]) or [(0, len(unit.text))]:
             text = unit.text[start:end]
-            codes = [version.raw.get(unit.start, {}).get(c, c) for c in unit.codes if c in text]
+            here = {n for a, b, n in guarded[bisect_left(guarded, (start,)):bisect_left(guarded, (end,))] if b <= end}
+            codes = [version.raw.get(unit.start, {}).get(c, c) for c in (unit.codes[n] for n in sorted(here))]
             found.append(Piece(index, text, Sense(text, version.tag, other, codes, [t for _, _, t, _ in context.find(text, version.tag)]), start))
     return found
 
 
 def _path(rows: int, columns: int, score: Callable[[int, int, int, int], float], steps: Sequence[tuple[int, int]], band: float) -> list[tuple[int, int, int, int]]:
-    """Best way through both lists. What stays out belongs to nothing."""
-    best = [[0.0] * (columns + 1) for _ in range(rows + 1)]
-    back: dict[tuple[int, int], tuple[int, int]] = {}
+    """Best way through both lists. What stays out belongs to nothing.
+
+    Two parts only belong together near the diagonal, at most `band` away from it. The table holds nothing else, or a page with thousands of sentences would need more memory than there is."""
     slope = columns / rows if rows else 0
+    first = [max(0, ceil(i * slope - band)) for i in range(rows + 1)]
+    last = [min(columns, floor(i * slope + band)) for i in range(rows + 1)]
+    best: list[list[float]] = []
+    back: list[list[tuple[int, int]]] = []
+
+    def near(i: int, j: int) -> tuple[int, int]:
+        """The place in the table that is as good as this one, because nothing between them belongs together."""
+        while j < first[i]:
+            i -= 1
+        return i, min(j, last[i])
+
+    def value(i: int, j: int) -> float:
+        i, j = near(i, j)
+        return best[i][j - first[i]]
     for i in range(rows + 1):
-        for j in range(columns + 1):
-            if not i and not j:
-                continue
-            top, way = max(((best[i - a][j - b], (a, b)) for a, b in ((1, 0), (0, 1)) if i >= a and j >= b), key=lambda x: x[0])
-            if abs(i * slope - j) <= band:
-                for a, b in steps:
-                    if i >= a and j >= b:
-                        value = score(i - a, a, j - b, b)
-                        if value > 0 and best[i - a][j - b] + value > top + 1e-9:
-                            top, way = best[i - a][j - b] + value, (a, b)
-            best[i][j], back[i, j] = top, way
-    found, i, j = [], rows, columns
+        best.append([])
+        back.append([])
+        for j in range(first[i], last[i] + 1):
+            top, way = -1.0, (0, 0)
+            for a, b in ((1, 0), (0, 1)):
+                if i >= a and j >= b and (kept := value(i - a, j - b)) > top:
+                    top, way = kept, (a, b)
+            for a, b in steps:
+                if i >= a and j >= b:
+                    gain = score(i - a, a, j - b, b)
+                    if gain > 0 and value(i - a, j - b) + gain > top + 1e-9:
+                        top, way = value(i - a, j - b) + gain, (a, b)
+            best[i].append(max(top, 0.0))
+            back[i].append(way)
+    found, (i, j) = [], near(rows, columns)
     while i or j:
-        a, b = back[i, j]
+        a, b = back[i][j - first[i]]
         if a and b:
             found.append((i - a, a, j - b, b))
-        i, j = i - a, j - b
+        i, j = near(i - a, j - b)
     return found[::-1]
 
 
@@ -776,28 +796,37 @@ def _codes(left: Sense, right: Sense, everywhere: frozenset[str]) -> list[tuple[
     """Kind, original and version of every piece of code that differs. An empty version means that it is missing."""
     mine, theirs = [*left.codes, *left.loose], [*right.codes, *right.loose]
     text = right.text
-    places = {_local(c) for c in theirs} if any("://" in c for c in mine) else set()
-    mine = [c for c in mine if "://" not in c or _local(c) not in places]  # Each language can have its own page.
-    theirs = [c for c in theirs if "://" not in c or _local(c) not in {_local(x) for x in (*left.codes, *left.loose)}]
-    new = [c for c in dict.fromkeys(theirs) if c not in mine and c not in left.text]
-    lost = [c for c in dict.fromkeys(mine) if c not in theirs and (c not in text or any(_visible(x) == c for x in new))]
-    found = []
-    for code in list(lost):
-        if hidden := next((c for c in new if _visible(c) == code), None):
-            found.append(("direction", code, hidden))
-        elif turned := next((c for c in new if sorted(c.split()) == sorted(code.split())), None):
-            found.append(("direction", code, turned))
-        else:
-            continue
-        lost.remove(code)
-        new.remove(found[-1][2])
-    pairs = sorted(((-SequenceMatcher(None, a, b).ratio(), a, b) for a in lost for b in new))
-    for ratio, a, b in pairs:
+    linked = [{_local(c) for c in side if "://" in c} for side in (mine, theirs)]
+    mine, theirs = ([c for c in side if "://" not in c or _local(c) not in linked[1 - n]] for n, side in enumerate((mine, theirs)))  # Each language can have its own page.
+    known = frozenset(mine), frozenset(theirs)
+    new = [c for c in dict.fromkeys(theirs) if c not in known[0] and c not in left.text]
+    seen: dict[str, list[str]] = {}
+    turned: dict[tuple[str, ...], list[str]] = {}
+    for code in new:
+        seen.setdefault(_visible(code), []).append(code)
+        turned.setdefault(tuple(sorted(code.split())), []).append(code)
+    lost = [c for c in dict.fromkeys(mine) if c not in known[1] and (c not in text or c in seen)]
+    found, free = [], dict.fromkeys(new)
+    for code in lost:
+        if other := next((c for c in (*seen.get(code, ()), *turned.get(tuple(sorted(code.split())), ())) if c in free), None):
+            found.append(("direction", code, other))
+            del free[other]
+    done = {a for _, a, _ in found}
+    lost, new = dict.fromkeys(c for c in lost if c not in done), free
+    for ratio, a, b in sorted(_likeness(list(lost), list(new))):
         if a in lost and b in new and (-ratio >= 0.5 or len(lost) == len(new) == 1):
             found.append(("code", a, b))
-            lost.remove(a)
-            new.remove(b)
+            del lost[a], new[b]
     return found + [("code", c, "") for c in lost if c not in everywhere]
+
+
+def _likeness(lost: list[str], new: list[str]) -> Iterator[tuple[float, str, str]]:
+    """How much alike two names are, with the most alike ones first when it is sorted. Of very many only those are compared that stand at about the same place, because every name with every other one would take minutes."""
+    many = len(lost) * len(new) > PAIRS
+    for n, b in enumerate(new):
+        middle = n * len(lost) // len(new)
+        for a in lost[max(0, middle - BESIDE):middle + BESIDE + 1] if many else lost:
+            yield -SequenceMatcher(None, a, b).ratio(), a, b
 
 
 def _lines(text: str, info: str) -> list[tuple[str, str]]:

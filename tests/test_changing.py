@@ -22,6 +22,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from kazproof.app import changing
 from kazproof.domain.wire import digest_bytes
 from kazproof.report import change as note
+from kazproof.storage import leftover
 from support.project import GIT, ProjectCase
 
 PROJECT = """schema = 1
@@ -569,6 +570,7 @@ class WritingTests(ChangeCase):
     def test_a_check_that_is_stopped_leaves_nothing(self):
         self.wrong()
         view = changing.project_view
+        leftover.begins("change")  # The file that says that this program is there stays until it ends, so it gets no place in this folder.
         with tempfile.TemporaryDirectory() as temp, patch.object(tempfile, "tempdir", temp):
             for name in ("effects", "project_view", "replace_all"):
                 with self.subTest(name), patch.object(changing, name, side_effect=KeyboardInterrupt):
@@ -589,7 +591,7 @@ class WritingTests(ChangeCase):
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=True, encoding="utf-8", **flags)
         try:
             self.assertEqual(run.stdout.readline(), "ready\n")
-            self.assertEqual(len(os.listdir(temp)), 1)
+            self.assertEqual(sorted(x.startswith(leftover.ALIVE) for x in os.listdir(temp)), [False, True])
             run.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
             _, error = run.communicate(timeout=60)
         finally:

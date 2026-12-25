@@ -126,6 +126,7 @@ REFUSALS = {
     "name a finding, comparison, decision, statement or recheck, {id} is a {kind}": "تعذّر عرض هذا هنا، لأنه {1}.",
     "{id} stands in no document any more": "لم تعد {0} موجودة في أي مستند.",
     "{id} changed since you looked at it, by {x} on {when} UTC{told}. Nothing was recorded, look at it again": "غيّر «{1}» {0} بعد أن فتحتَ هذه الصفحة، بتاريخ {2}{3}. لم يُسجَّل شيء. افتح الصفحة من جديد.",
+    "evidence was named for {id} since you looked at it, by {x} on {when} UTC{told}. Nothing was recorded, look at it again": "حدّد «{1}» دليلًا آخر بعد أن فتحتَ هذه الصفحة، بتاريخ {2}{3}. لم يُسجَّل شيء. افتح الصفحة من جديد.",
     "a conflict needs at least two evidence revisions": "لا تتعارض الأدلة إلا إذا كان لها موضعان على الأقل.", "a {name} verdict needs positive evidence": "لا يمكن اختيار هذه الإجابة دون دليل.",
     # Differences between documents
     "{id} has no pair of statements to link. Correct a document, or dismiss it": "لا توجد هنا عبارتان يمكن ربطهما. صحّح أحد المستندات أو استبعد الاختلاف.", "{id} is no comparison": "هذا ليس اختلافًا بين المستندات.",
@@ -175,6 +176,11 @@ REFUSALS = {
     "{x} has no file {x} in its last capture{x}": "لم يكن الملف «{1}» في المصدر «{0}» عند آخر فحص.",
     # Settings
     "{x} was changed since you opened it. Nothing was written, so the other change is still there": "تغيّر «{0}» بعد أن فتحتَه. لم يُكتب شيء، والتغيير الآخر ما زال موجودًا.",
+    "{x} lies on another computer": "تعذّر فتح «{0}»، لأنه على جهاز آخر. انسخه إلى هذا الجهاز أولًا.",
+    "{x} is a link to another computer, so it was not opened": "لم يُفتح «{0}»، لأنه رابط يؤدي إلى جهاز آخر. انسخ الملفات نفسها إلى هذا الجهاز.",
+    "{x} is a link that leads nowhere": "تعذّر فتح «{0}»، لأنه رابط لا يؤدي إلى شيء.",
+    "{x} in the state directory is a link. KazProof makes none, so it opens nothing there": "«{0}» في مجلد البيانات المحفوظة رابط، ولا ينشئ KazProof روابط هناك، فلم يفتح شيئًا. استخدم مجلد المشروع الأصلي أو نسخة احتياطية.",
+    "this repository names a place on another computer, so Git was not started": "يذكر هذا المستودع موضعًا على جهاز آخر، فلم يُشغَّل Git.",
     "expected local project file": "اختر ملف مشروع على هذا الجهاز.",
     "{x} exceeds 256 KiB": "الملف «{0}» أكبر من 256 ك.ب.",
     "the file is damaged, so single values cannot be changed. Correct its text first": "الملف تالف، فلا يمكن تغيير قيم مفردة. صحّح نصه أولًا.",

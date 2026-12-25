@@ -31,7 +31,7 @@ from .view import Unreadable, View
 
 ENGINE = f"assess-3.{AUTHORITY}.{values.VERSION}.{COMPARISON}.{documents.VERSION}.{figures.VERSION}.{usage.VERSION}.{interface.VERSION}.{comparisons.VERSION}"
 OBSERVED_LIMIT = 20_000
-PLACE = ("source", "form", "path", "key", "lines", "quote", "context", "statement")  # what a selector says about where its evidence is
+PLACE = ("source", "form", "path", "key", "lines", "quote", "at", "context", "statement")  # what a selector says about where its evidence is
 PROGRAM = ("interface", "invocation")  # evidence that several files of a source define together
 SEVERITIES = r.SEVERITIES
 
@@ -113,11 +113,12 @@ class Assessor:
         self._old.move_to_end(snapshot)
         return self._old[snapshot]
 
-    def follow(self, selector: r.Selector, record: r.Evidence | r.Occurrence, content: str | None, page: str | None = None) -> Prior | None:
+    def follow(self, selector: r.Selector, record: r.Evidence | r.Occurrence, content: str | None, page: str | None = None, *, lost: bool = False) -> Prior | None:
         """The last known place, brought forward to the newest snapshot before the current one.
 
         A place keeps the snapshot in which it was found, although its file changes elsewhere. A later rename or move
         can only be recognized against the newest bytes. Captures that no evaluation has used yet are followed one by one.
+        A place that was `lost` was not confirmed in the last evaluated one, so equal words at its old position are no sign there.
         """
         if record.locator is None or record.snapshot is None:
             return None
@@ -134,7 +135,7 @@ class Assessor:
         looked = order.get(base, -1)
         for snapshot in [s for s, n in order.items() if n > found and n >= looked and (n < now or n == looked == now)]:
             try:
-                prior = self._step(selector, prior, self.old_view(snapshot), kept=snapshot == base)
+                prior = self._step(selector, prior, self.old_view(snapshot), kept=snapshot == base and not lost)
             except (NotFound, IntegrityError):
                 self.lost.add(snapshot)
         return prior
@@ -171,6 +172,22 @@ class Assessor:
         before = next((s for s in reversed(self.store.history(selector.id)) if self.store.order(s.ref) <= known), None)
         return before is not None and any(getattr(before, n) != getattr(selector, n) for n in PLACE)
 
+    def _named(self, name: str, selector: r.Selector, now: View) -> r.Evidence | None:
+        """What a person meant who named a place by its position, before any evaluation looked at it. The document can have changed since, and other words can stand there now."""
+        if selector.origin is not None or selector.form != "lines" and selector.at is None:
+            return None  # A file with evidence tells where it stands now.
+        moment = self.store.order(selector.ref)
+        then = next((s for s, n in reversed(self.store.captures(selector.source)) if n <= moment), None)
+        if then is None or then == now.snapshot:
+            return None
+        try:
+            view = self.old_view(then)
+            found = resolve(selector, view)
+        except (NotFound, IntegrityError):
+            self.lost.add(then)
+            return None
+        return self._record(name, selector, view, found) if found.locator is not None else None
+
     @staticmethod
     def _unchanged(selector: r.Selector, prior: Prior, view: View) -> bool:
         path = prior.locator.path
@@ -199,8 +216,9 @@ class Assessor:
             located = prior_record
             if prior_record is not None and prior_record.locator is None:
                 located = next((e for e in reversed(self.store.history(name)) if e.locator is not None), None)
+            located = located or self._named(name, selector, view)
             follows = located and located.locator.path and selector.form not in PROGRAM
-            prior = self.follow(selector, located, located.content_digest, prior_record.page) if follows else None
+            prior = self.follow(selector, located, located.content_digest, prior_record.page if prior_record else None, lost=located is not prior_record) if follows else None
             if self.reuse and prior is not None and located is prior_record and prior.locator is located.locator and self._unchanged(selector, prior, view):
                 result = selector, prior_record, ""
             else:
@@ -422,7 +440,9 @@ class Assessor:
             if judgment is not None and judgment.state in ("agrees", "disagrees") and selector.form not in ("statement", "counterpart", *PROGRAM) and (why_not := values.denied_by_words(claim.predicate, claim.text, claim.language)):
                 judgment = values.Judgment("unknown", why_not)
             name = selector.origin.id if selector.origin else f"{source.name}: {selector.key}" if selector.form in PROGRAM else f"{source.name}/{selector.path}" if selector.form == "counterpart" else \
-                f"{source.name}/{selector.path}" + (f" {selector.key or selector.quote or ''}".rstrip()[:80] if selector.form != "lines" else f":{selector.lines[0]}")
+                f"{source.name}/{selector.path}" + (f" {selector.at or selector.key or selector.quote or ''}".rstrip()[:80] if selector.form != "lines" else f":{selector.lines[0]}")
+            if evidence is not None and evidence.locator is not None and evidence.locator.path and not selector.origin and (selector.at or selector.form == "lines"):  # Where it stands now.
+                name = f"{source.name}/{evidence.locator.label()}"
             if selector.form == "statement":
                 place = self._governing(selector)[0]
                 name = f"{source.name}/{place.locator.label() if place.locator.path else place.path}"

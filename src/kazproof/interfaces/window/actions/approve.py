@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-import json
 from pathlib import Path
 import re
 from typing import Any
@@ -10,11 +9,10 @@ from typing import Any
 from ....app.approving import LABELS
 from ....app.outcome import Outcome, printable
 from ....domain.errors import Conflict, InvalidInput
-from ....storage.blobs import write_atomic
+from ....sources import local
 from . import IDENT, PROJECT, Action, Context, name, option, words
 
 Given = Mapping[str, Any]
-NOTE = "backups.json"  # in the folder for settings: where this person last saved each project
 _RESERVED = re.compile(r"(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(\..*)?", re.IGNORECASE)
 
 
@@ -25,7 +23,7 @@ def place(text: str) -> Path:
     path = Path(text.strip())
     if "\0" in text or printable(text) != text or not path.is_absolute() or path.drive.startswith("\\") or ".." in path.parts:
         raise InvalidInput("choose the folder with its whole path on this computer")
-    if not path.is_dir():
+    if not local.settled(path).is_dir():
         raise InvalidInput("there is no such folder")
     return path
 
@@ -36,15 +34,6 @@ def fresh(given: Given) -> Path:
     if not text or len(text) > 120 or printable(text) != text or re.search(r'[\\/:*?"<>|\0]', text) or text.endswith(".") or text in (".", "..") or _RESERVED.fullmatch(text):
         raise InvalidInput("this cannot be the name of a folder")
     return folder / text
-
-
-def _notes(context: Context) -> dict[str, Any]:
-    """Only a help for the memory. A damaged file costs nothing else."""
-    try:
-        found = json.loads((context.home.place / NOTE).read_text(encoding="utf-8"))
-        return {k: v for k, v in found.items() if isinstance(v, dict) and set(map(type, v.values())) <= {str, int} and v.keys() == {"folder", "at", "events"}}
-    except (OSError, ValueError, AttributeError, RecursionError):
-        return {}
 
 
 # Approved states ----------------------------------------------------------------------------------------------------
@@ -76,18 +65,17 @@ def _rollback(context: Context, given: Given) -> Outcome:
 # Care ---------------------------------------------------------------------------------------------------------------
 
 def _about(context: Context, given: Given) -> Mapping[str, Any]:
-    note = _notes(context).get(given["project"])
-    return {**_status(context), "backup": {**note, "there": (Path(note["folder"]) / "backup.json").is_file()} if note else None, "project_folder": str(context.config.parent)}
+    note = context.home.saved().get(given["project"])
+    return {**_status(context), "backup": {**note, "there": local.there(Path(note["folder"]) / "backup.json")} if note else None, "project_folder": str(context.config.parent)}
 
 
 def _backup(context: Context, given: Given) -> Mapping[str, Any]:
     target = fresh(given)
     done = context.run("workspace", "backup", PROJECT, name(str(target))).result
     looked = context.run("workspace", "saved", PROJECT, name(str(target))).result
-    notes = {**_notes(context), given["project"]: {"folder": str(target), "at": done["created_at"], "events": done["events"]}}
     try:
-        write_atomic(context.home.place / NOTE, json.dumps(notes, ensure_ascii=False, indent=1).encode("utf-8"))
-    except OSError:
+        context.home.save(given["project"], {"folder": str(target), "at": done["created_at"], "events": done["events"]})
+    except (OSError, Conflict):
         pass  # The backup is there. Only the window will not remember where.
     return {"folder": str(target), "saved": done, "looked": looked}
 

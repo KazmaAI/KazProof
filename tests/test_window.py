@@ -59,7 +59,8 @@ class DoorTests(WindowCase):
         other = server.Window(self.home, None)
         self.addCleanup(other.close)
         self.assertNotEqual(self.window.key, other.key)
-        self.assertIn("/#key=", self.address())
+        self.assertIn(self.window.key, self.address())
+        self.assertNotIn(self.window.key, self.window.address() + self.window.address(patient=True))
 
     def test_no_other_file_is_served(self):
         for path in ("/../server.py", "/..%2fserver.py", "/%2e%2e/server.py", "//etc/passwd", "/pages/../../server.py", "/C:/Windows/win.ini", "/api/files/x", "/api/jobs/x", "/api/ask/projects.list", "/api/"):
@@ -442,6 +443,22 @@ class HomeTests(WindowCase):
         self.assertEqual([(x.communicate(timeout=120)[1], x.returncode) for x in both], [(b"", 0)] * 2)
         self.assertEqual({x["folder"] for x in home.Home(self.home.place).projects()}, {f"p{n}" for n in range(40)})
 
+    def test_two_windows_save_at_the_same_time(self):
+        """Each one notes where its backup lies, and no note is lost."""
+        work = "import sys, pathlib\nfrom kazproof.interfaces.window.home import Home\nown = Home(pathlib.Path(sys.argv[1]))\nfor x in range(int(sys.argv[2]), 80, 2): own.save(f'p{x}', {'folder': f'/saves/{x}', 'at': '2027-01-01T00:00:00Z', 'events': x})"
+        env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+        both = [subprocess.Popen([sys.executable, "-B", "-c", work, str(self.home.place), str(first)], env=env, stderr=subprocess.PIPE) for first in (0, 1)]
+        self.assertEqual([(x.communicate(timeout=120)[1], x.returncode) for x in both], [(b"", 0)] * 2)
+        self.assertEqual({k: v["events"] for k, v in self.home.saved().items()}, {f"p{n}": n for n in range(80)})
+
+    def test_notes_that_cannot_be_read_now_are_not_written_over(self):
+        note = {"folder": "/saves/a", "at": "2027-01-01T00:00:00Z", "events": 1}
+        self.home.save("a", note)
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError(13, "held")), mock.patch.object(home.time, "sleep"):
+            self.assertEqual(self.home.saved(), {})
+            self.assertRaises(PermissionError, self.home.save, "b", note)
+        self.assertEqual(self.home.saved(), {"a": note})
+
     def test_only_a_project_gets_into_the_list(self):
         self.write("other.toml", "a = 1")
         self.assertEqual(self.ask("projects.open", ok=False, path=str(self.base / "other.toml"))["code"], 2)
@@ -668,8 +685,9 @@ class EndTests(WindowCase):
         with subprocess.Popen([sys.executable, "-X", "utf8", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", env={**os.environ, "KAZPROOF_HOME": str(self.base / "own")},
                               **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {})) as program:
             try:
-                found = re.search(r":(\d+)/#key=([\w-]+)", program.stdout.readline())
-                self.port, self.window.key = int(found[1]), found[2]
+                found = re.search(r":(\d+)/#once=([\w-]+)", program.stdout.readline())
+                self.port = int(found[1])
+                self.window.key = json.loads(self.send("POST", "/api/enter", json.dumps({"once": found[2]}).encode(), X_KazProof_Key=None)[2])["key"]
                 job = self.call("/api/start/slow")["job"]
                 while not json.loads(self.send("GET", f"/api/jobs/{job}")[2])["steps"]:
                     time.sleep(0.02)

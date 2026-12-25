@@ -16,6 +16,48 @@ GUIDE = "# Guide\n\n## Limits\n\nKeep **30** days.\n\n## Other\n\nKeep 30 days.\
 CODE = "import os\n\nDAYS = 14\n\ndef keep(days=DAYS):\n    return days\n"
 
 
+class PlaceTests(unittest.TestCase):
+    """Words that stand twice, with the name of one of the two places."""
+
+    def test_the_named_place_and_no_other(self):
+        text = "# A\n\nKeep 30 days.\n\nMore.\n\nKeep 30 days. Keep 30 days.\n"
+        now = view({"a.md": text})
+        found = lambda at: resolve(selector("quote", quote="Keep 30 days.", at=at), now)  # noqa: E731
+        self.assertEqual((found(None).status, found("line 3").status, found("line 3").locator.start_line), ("ambiguous", "resolved", 3))
+        self.assertEqual((found("line 7").status, found("line 5").status, found("line 99").status), ("ambiguous", "missing", "missing"))
+
+    def test_the_same_words_elsewhere_do_not_take_its_place(self):
+        before = "# A\n\nKeep 30 days.\n\nMore words here.\n\nKeep 30 days.\n"
+        named = selector("quote", quote="Keep 30 days.", at="line 3")
+        for after, line in (("# A\n\nNew.\n\nKeep 30 days.\n\nMore words here.\n\nKeep 30 days.\n", 5), ("# A\n\nMore words here.\n\nKeep 30 days.\n", None), ("# A\n\nKeep 14 days.\n\nMore words here.\n\nKeep 30 days.\n", None)):
+            found = follow(named, view({"a.md": before}), view({"a.md": after}))[1]
+            self.assertEqual((found.found, found.locator.start_line if found.locator else None), (line is not None, line), after)
+
+    def test_the_other_place_does_not_get_its_name(self):
+        """The named words are gone, and the same words from further down now stand in the third line."""
+        before = "# A\n\nKeep 30 days.\n\nMore words here.\n\nKeep 30 days.\n\nThe end is long.\n"
+        for after in ("More words here.\n\nKeep 30 days.\n\nThe end is long.\n", "New one.\n\nKeep 14 days.\n\nMore words here.\n\nKeep 30 days.\n\nThe end is long.\n"):
+            found = follow(selector("quote", quote="Keep 30 days.", at="line 3"), view({"a.md": before}), view({"a.md": after}))[1]
+            self.assertEqual((found.status, found.detail), ("missing", "the words do not stand at line 3 in a.md any more"))
+        self.assertEqual(resolve(selector("quote", quote="Keep 30 days.", at="line 5"), view({"a.md": before})).detail, "the words do not stand at line 5 in a.md")
+
+    def test_equal_words_of_two_parts_that_changed_places(self):
+        """The lines alone fit, and only what stands beside them tells that these are the words of the other part."""
+        said, text = "Keep 30 days.", lambda parts: "\n\n".join(parts) + "\n"
+        cases = (  # what stood there, which one was named, what stands there now, and where it is
+            (["News", "Summer", said, "Desk", "Winter", said], 5, ["Winter", "Keep 14 days.", "Summer", said], None),
+            (["Single", said, "Double", said, "Suite"], 3, ["Double", said, "Single", said, "Suite"], 1),
+            ([said, "Desk", "Summer", said, said], 3, ["Summer", said, "Desk", said, said], 1),
+            (["Room", said, "Room", "Room", said], 1, ["Room", "Room", "Room", said], None),
+            (["Summer", said, "Desk", "Winter", said], 4, ["Summer", said, "Desk", "Winter", "More.", said, "End."], None),
+            (["Summer", said, "Desk", "Winter", said, "End."], 4, ["Summer", said, "Desk", "Winter", "More.", said, "End."], 5),
+            (["Summer", said, "Desk", "Winter", said, "End."], 4, ["News", "Winter", said, "Other.", "Summer", said], 2),
+        )
+        for before, named, after, now in cases:
+            found = follow(selector("quote", quote=said, at=f"line {2 * named + 1}"), view({"a.md": text(before)}), view({"a.md": text(after)}))[1]
+            self.assertEqual((found.status, found.locator and found.locator.start_line), ("missing", None) if now is None else ("resolved", 2 * now + 1), after)
+
+
 class AnchorTests(unittest.TestCase):
     def test_each_form_finds_its_place(self):
         files = view({"a.md": GUIDE, "a.py": CODE, "a.json": '{"r": {"days": 14}}', "a.html": '<main><p id="x">Keep <b>30</b> days</p></main>',

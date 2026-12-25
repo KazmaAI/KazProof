@@ -24,6 +24,7 @@ from . import comparing, reviewing, searching, suggesting, upcoming
 from .auditing import assessor, evaluated
 from .capture import current_view, latest_snapshot, read_at
 from .findings import SILENT, WRONG
+from .meanwhile import PEOPLE, links_of, looked_at
 from .outcome import Outcome, count
 from .policy import moment_of
 from .tracing import title
@@ -32,7 +33,6 @@ from .workspace import open_store
 VERDICTS = ("supported", "contradicted", "insufficient", "conflict")
 SORTS = ("checkable", "procedure", "narrative", "example")
 TRIAGE = {"confirm": "triaged", "defer": "deferred", "except": "accepted", "reopen": "open"}
-PEOPLE = ("review", "accept", "dismiss", "classify", "triage", "withdraw", "remove", "assist", "group", "evidence", "fix", "verify", "claims", "import")  # operations in which somebody says something. The others are runs of the program.
 FOLLOWED = {"finding": ("status", "severity", "owner", "impact"), "decision": ("verdict",), "comparison": ("status",), "claim": ("disposition",), "packet": ("status",), "binding": ("role",)}
 PLACES, STEPS, DIFFERENCES = 50, 100, 200  # that are shown of one piece
 AROUND = 2  # passages before and after a statement
@@ -223,7 +223,12 @@ class Desk:
         self._linked(piece, claim)
         return piece
 
-    def _named(self, selector: r.Selector) -> str:
+    def _named(self, selector: r.Selector, found: r.Evidence | None = None) -> str:
+        """The place as it is called now. If it is gone, as it was called when somebody named it."""
+        at = found.locator if found is not None and (selector.at or selector.form == "lines") else None
+        if at is not None and at.path and at.start_line:
+            source = selector.source.partition(":")[2]
+            return f"{source}/{at.label()}" if selector.at else f"{source}/{at.path}:{'-'.join(map(str, dict.fromkeys((at.start_line, at.end_line or at.start_line))))}"
         return title(self.store, selector.id) + (f":{'-'.join(map(str, dict.fromkeys(selector.lines)))}" if selector.form == "lines" else "")
 
     def _linked(self, piece: Piece, claim: r.Claim) -> None:
@@ -231,7 +236,7 @@ class Desk:
         links = []
         for binding in sorted(linked(self.store, claim.id), key=lambda b: (b.question, b.role != "decisive", b.selector)):
             selector, found, why = self.worker.evidence(binding.selector)
-            links.append({"selector": selector.id, "question": binding.question, "role": binding.role, "by": "rule" if binding.method == DERIVED else "person", "limit": selector.limit, "unsaid": selector.limit is None and selector.form in r.VALUES and open_bound(claim.predicate, selector.key), "place": self._named(selector), "side": self.evidence(found, "evidence") if found else None, "why": why})
+            links.append({"selector": selector.id, "question": binding.question, "role": binding.role, "by": "rule" if binding.method == DERIVED else "person", "limit": selector.limit, "unsaid": selector.limit is None and selector.form in r.VALUES and open_bound(claim.predicate, selector.key), "place": self._named(selector, found), "side": self.evidence(found, "evidence") if found else None, "why": why})
         outlook = []
         for one in self.worker.assess(piece.place.id):
             if one.ruling is None or one.decision is None:
@@ -240,7 +245,7 @@ class Desk:
             outlook.append({"question": one.question, "decision": one.decision.id if self.store.find(one.decision.id) else None, "verdict": one.decision.verdict, "waits": waits, "reason": one.decision.reason, "set_aside": [{"place": c.name, "why": why} for c, why in one.ruling.set_aside]})
         places = [o for o in self.store.referrers(claim.id, kind="occurrence", role="claim") if o.state != "removed"]
         piece.more |= {"links": links, "outlook": outlook, "equal": len(places)}
-        piece.records += [b for b in self.store.referrers(claim.id, kind="binding") if b.role != "none" or any(self.store.event_of(x.ref)[2] in PEOPLE for x in self.store.history(b.id))]
+        piece.records += links_of(self.store, claim.id)
 
     def piece(self, ident: str) -> Piece:
         item = self.store.get(r.split_ref(ident)[0])
@@ -351,7 +356,7 @@ def show(config: Path, ident: str, *, actor: str = "operator", state_dir: Path |
                   "method": piece.decision.method if piece.decision else None, "verdict": piece.decision.verdict if piece.decision else None, "decided": {"by": piece.decision.actor, "at": piece.decision.decided_at, "reason": piece.decision.reason, "until": piece.decision.expires_at} if piece.decision and piece.decision.basis != "verified" else None,
                   "decision": piece.decision.id if piece.decision else None, "place": piece.place.id, "claim": claim.id, "stated": {"modality": claim.modality, "disposition": claim.disposition, "polarity": claim.polarity, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions)},
                   "relation": None, "sides": piece.sides, "differences": [], "points": [], "newer": [], "together": 1, **piece.more, **_suggested(desk, piece),
-                  "answers": allowed, "refused": refused, "history": desk.history(piece), "seen": list(dict.fromkeys(x.ref for x in piece.records)), "evaluated": basis["moment"] if basis else None, "until_after": after.date().isoformat()}
+                  "answers": allowed, "refused": refused, "history": desk.history(piece), "seen": looked_at(store, piece.records), "evaluated": basis["moment"] if basis else None, "until_after": after.date().isoformat()}
     return Outcome("review show", result, _lines(result, changed), completeness="partial" if changed else "complete", diagnostics=changed)
 
 

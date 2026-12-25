@@ -11,6 +11,7 @@ from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import utc_text
 from ..project import Project, load_project
 from ..storage import database
+from ..storage.leftover import left as unused
 from ..storage.recovery import condition, size
 from ..storage.store import Clock, Store, system_clock
 from .listing import moment_of
@@ -18,7 +19,6 @@ from .outcome import Outcome, count, table
 from .viewing import FOLDER, remove_copies
 from .workspace import former
 
-OLD = 86400  # seconds after which nobody is at work on a half finished folder any more
 UNFINISHED = (".kazproof-restore-*", ".kazproof-init-*", ".kazproof-backup-*")  # beside the state, left by a computer that stopped
 LOST, PAST = ("missing", "damaged"), ("former", "database")  # Without a present state nobody removes what holds an earlier one.
 CONDITIONS = {"ready": "The state can be used", "missing": "There is no state yet, or it is not where the project file says", "older": "The state has an older format. kazproof workspace upgrade converts it and keeps the old database",
@@ -40,7 +40,7 @@ def _needless(project: Project, now: datetime) -> Iterator[dict[str, Any]]:
     for path in former(state):
         yield {"name": path.name, "kind": "former", "bytes": size(path), "made_at": _when(path)}
     for path in sorted(p for x in UNFINISHED for p in state.parent.glob(x)):
-        if path.is_dir() and not path.is_symlink() and now.timestamp() - path.stat().st_mtime > OLD:
+        if path.is_dir() and not path.is_symlink() and unused(path, now=now.timestamp()):
             yield {"name": path.name, "kind": "unfinished", "bytes": size(path), "made_at": _when(path)}
 
 

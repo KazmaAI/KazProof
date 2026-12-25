@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from .domain.errors import InvalidInput, NotPermitted
 from .domain.wire import digest_bytes
+from .sources import local
 
 LIMIT = 256 * 1024
 # What a report for others can hold besides the statements of the listed sources and what is wrong with them.
@@ -517,7 +518,7 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
     if path.drive.startswith("\\"):
         raise InvalidInput("expected a permission file on a drive of this computer")
     try:
-        real = path.resolve(strict=True)
+        real = local.settled(path).resolve(strict=True)
         with real.open("rb") as stream:
             raw = stream.read(LIMIT + 1)
     except (OSError, RuntimeError):
@@ -528,6 +529,7 @@ def load_permissions(path: Path, project: str, base: Path) -> Permissions:
 
 def apart(path: Path, base: Path) -> None:
     """Refuse a place for a permission file that comes along with the project."""
+    local.settled(path)
     if _within(path, path.resolve(), base):
         raise InvalidInput("the permission file must lie outside of the project folder and its Git repository, because a change to the project could change it")
 

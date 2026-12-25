@@ -19,10 +19,11 @@ that exist. So the removal takes exactly these, and a changed list cannot send i
 undo itself. If one fails, all are undone in reverse order, and an older version that was there works as before. The settings of the
 window and the projects lie elsewhere and are not touched. Only the removal deletes the settings, and only if the person ticks that.
 
-**The links start `start.cmd`** and not `pythonw` itself. An environment is only a pointer to the Python that it was made from. If somebody
-removes that one, Windows shows "Python venv launcher is sorry to say", in English and with no way on. The script is still there then,
-because every Windows can run it. It tries the program first. If that does not answer, it opens the kept setup file, which offers the
-repair and looks for another Python. Its black window is small in the bar of Windows and gone after a moment.
+**The links start the kept setup file** with the word `--start`, and not `pythonw` itself. An environment is only a pointer to the Python
+that it was made from. If somebody removes that one, Windows shows "Python venv launcher is sorry to say", in English and with no way on.
+The file is still there then, because every Windows can run its script. It tries the program first. If that does not answer, it offers
+the repair and looks for another Python. Its black window is small in the bar of Windows and gone after a moment. A script of its own for
+this, as in an earlier version, would stay behind when somebody removes KazProof with the setup file of a version that does not know it.
 
 This module and `computer.py` use the standard library only, because the setup file carries them without the rest of KazProof.
 """
@@ -54,18 +55,7 @@ PARTS = ("env", "keep", "icon", "menu", "desktop", "command", "entry")
 CHANGING = {"CD", "DATE", "TIME", "RANDOM", "ERRORLEVEL", "CMDCMDLINE", "CMDEXTVERSION"}  # variables of a black window that no list of variables holds
 OPTIONAL = ("menu", "desktop", "command")  # A person can add and remove these one by one, also after an installation with pip.
 SETUP, PIP, SOURCE = "setup", "pip", "source"
-START = f"""@echo off
-rem The Start menu opens KazProof with this file. If the Python that KazProof uses was removed, it opens the setup, which repairs that.
-setlocal DisableDelayedExpansion
-title KazProof
-if exist "%~dp0env\\Scripts\\pythonw.exe" "%~dp0env\\Scripts\\python.exe" {' '.join(STARTED[:2])} -c "import {MODULE}" >nul 2>nul && goto open
-start "KazProof" "%SystemRoot%\\System32\\cmd.exe" /d /c @"%~dp0setup.cmd" --repair
-exit /b 1
-
-:open
-start "" "%~dp0env\\Scripts\\pythonw.exe" %*
-exit /b 0
-""".replace("\n", "\r\n").encode("ascii")
+START = "--start"  # the word for the kept file. `tools/setup_file.py` holds what it does then.
 TEXTS = Path(__file__).with_name("web") / "texts"
 Tell = Callable[[str], None]
 
@@ -132,7 +122,7 @@ class Layout:
         self.root = root = computer.programs
         self.env, self.before, self.gone = root / "env", root / "env-before", root / "env-removed"
         self.keep, self.icon, self.bin, self.list = root / "setup.cmd", root / "KazProof.ico", root / "bin", root / LIST
-        self.starter = root / "start.cmd"
+        self.former = root / "start.cmd"  # An earlier version made it.
         self.command = self.bin / "kazproof.exe"
         self.python, self.windowed = self.env / "Scripts/python.exe", self.env / "Scripts/pythonw.exe"
         self.links = {"menu": computer.menu / f"{NAME}.lnk", "desktop": computer.desktop / f"{NAME}.lnk"}
@@ -293,7 +283,7 @@ class Running:
     windowed: Path  # pythonw.exe
     command: Path | None  # kazproof.exe
     icon: Path
-    starter: Path | None = None  # start.cmd, if a setup made it
+    starter: Path | None = None  # the kept setup file, if it can start the program
 
 
 def black() -> str:
@@ -309,7 +299,7 @@ def _link(computer: Computer, work: Work, part: str, runs: Running) -> None:
     work.back.append((str(path), lambda: path.unlink(missing_ok=True) if former is None else put(path, former)))
     words = " ".join(STARTED)
     if runs.starter:
-        computer.link(path, Path(black()), f'/d /c ""{runs.starter}" {words}"', runs.icon, "KazProof")
+        computer.link(path, Path(black()), f'/d /c ""{runs.starter}" {START} {words}"', runs.icon, "KazProof")
     else:
         computer.link(path, runs.windowed, words, runs.icon, "KazProof")
 
@@ -348,13 +338,22 @@ def _empty(folder: Path) -> None:
         folder.rmdir()
 
 
+def _starts(path: Path) -> bool:
+    """Whether this setup file knows the word. That of an earlier version would open the setup."""
+    try:
+        with path.open("rb") as file:
+            return f'"{START}"'.encode("ascii") in file.read(4000)
+    except OSError:
+        return False
+
+
 def running(computer: Computer) -> tuple[str, Running]:
     """How the KazProof came here that runs now, and what a link to it has to start."""
     import sysconfig
     from importlib import metadata
     at, icon = Layout(computer), Path(__file__).with_name("web") / "kazproof.ico"
     if at.env.is_dir() and at.env.samefile(sys.prefix):
-        return SETUP, Running(at.windowed, at.env / "Scripts/kazproof.exe", at.icon, at.starter if at.starter.is_file() else None)
+        return SETUP, Running(at.windowed, at.env / "Scripts/kazproof.exe", at.icon, at.keep if _starts(at.keep) else None)
     scripts = [Path(sysconfig.get_path("scripts", scheme), "kazproof.exe") for scheme in (sysconfig.get_default_scheme(), sysconfig.get_preferred_scheme("user"))]
     command = next((p for p in scripts if p.is_file()), None)
     try:
@@ -563,9 +562,8 @@ def _install(computer: Computer, package: Package, wish: Wish, tell: Tell) -> No
         ran([at.python, *STARTED[:2], "-X", "utf8", "-c", f"import {MODULE}, kazproof.interfaces.window.server"])
         begin("keep")
         work.file(at.keep, package.whole)
-        work.file(at.starter, START)
         work.file(at.icon, package.icon)
-        runs = Running(at.windowed, at.env / "Scripts/kazproof.exe", at.icon, at.starter)
+        runs = Running(at.windowed, at.env / "Scripts/kazproof.exe", at.icon, at.keep)
         begin("menu")
         _link(computer, work, "menu", runs)
         begin("desktop")
@@ -579,6 +577,7 @@ def _install(computer: Computer, package: Package, wish: Wish, tell: Tell) -> No
         elif found and "command" in found.parts:
             _undo_command(computer, work)
         begin("entry")
+        work.file(at.former, None)  # The links do not lead there any more.
         _entry(computer, work, package)
         put(at.list, _written(Listing(SETUP, package.version, wish.parts, True)))
     except BaseException as problem:  # also Ctrl+C
@@ -681,7 +680,7 @@ def _remove(computer: Computer, found: Listing, settings: bool, tell: Tell, only
         return left
     tell("entry")
     attempt("entry", lambda: computer.registry.drop_key(KEY) if "entry" in found.parts else None)
-    for path in (at.keep, at.starter, at.icon, at.list):
+    for path in (at.keep, at.former, at.icon, at.list):
         attempt(path, lambda path=path: path.unlink(missing_ok=True))
     attempt(at.root, lambda: _empty(at.root))
     if at.root.exists():

@@ -590,7 +590,7 @@ def changes_wrong(actions: Mapping[str, Action], seen: Mapping[str, Pressed], tr
         if action.long:
             continue
         found = tried.get(name, Pressed())
-        more = sorted((x for x in found.wrote if name not in own or not _part(own[name], x)), key=lambda x: (".tmp-" in x, x))
+        more = sorted((x for x in found.wrote if name not in own or not _part(own[name], x)), key=lambda x: (".kazproof-tmp-" in x, x))
         for what, names in (("changed", more), ("opened for writing", [] if more else sorted(found.opened)), ("wanted to start", sorted(found.started)), ("answered before the end of", sorted(found.lasting))):
             if names:
                 wrong.append(f"{name}: it is asked, and it {what} {', '.join(names[:4])}. It has to be started")
@@ -623,7 +623,7 @@ def unproven(run: Run, harmless: Collection[Run]) -> frozenset[str] | None:
 def _part(file: str, other: str) -> bool:
     """The file itself, its folder, the file that says whose turn it is to write, or the new state of the file before it takes the place of the old one."""
     folder = file.rpartition("/")[0]
-    return other in (file, folder, f"{file}.lock") or other.startswith(f"{folder}/.tmp-") and "/" not in other[len(folder) + 1:]
+    return other in (file, folder, f"{file}.lock") or other.startswith(f"{folder}/.kazproof-tmp-") and "/" not in other[len(folder) + 1:]
 
 
 def page_of(address: str, pages: Iterable[Page]) -> Page | None:

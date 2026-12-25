@@ -18,6 +18,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from kazproof.app import baselines, keeping, workspace
 from kazproof.domain import records as r
+from kazproof.interfaces.window import home
 from kazproof.interfaces.window.actions import approve
 from kazproof.project import load_project
 from kazproof.report.texts import VALUES
@@ -193,7 +194,7 @@ class Backups(ApproveCase):
         shutil.rmtree(self.saves / "monday")
         self.assertFalse(self.look("care.about")["backup"]["there"])
         for damage in ("not JSON", "[]", '{"%s": {"folder": 7}}' % self.project, '{"%s": 1}' % self.project):
-            (self.home.place / approve.NOTE).write_text(damage, encoding="utf-8")
+            (self.home.place / home.SAVED).write_text(damage, encoding="utf-8")
             self.assertIsNone(self.look("care.about")["backup"], damage)
 
     def test_a_backup_overwrites_nothing(self):

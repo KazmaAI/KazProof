@@ -22,6 +22,7 @@ sys.path[:0] = [str(ROOT / "tools")]
 WINDOW = "kazproof/interfaces/window/"
 NEEDED = ("kazproof/__init__.py", "kazproof/interfaces/__init__.py", "kazproof/sources/__init__.py", "kazproof/sources/programs.py", *(WINDOW + n for n in ("__init__.py", "computer.py", "program.py", "setup.py", "setup_window.py", "web/texts/windows.en.json", "web/texts/windows.ar.json")))
 ICON = WINDOW + "web/kazproof.ico"
+MODULE = "kazproof.interfaces.window.program"  # what the Start menu starts
 GET = "winget install --id Python.Python.3.14 --exact --source winget --scope user"
 
 SCRIPT = r"""@echo off
@@ -32,6 +33,7 @@ rem Nothing is downloaded before you agree to the command that is shown to you.
 setlocal DisableDelayedExpansion
 rem Windows would otherwise take a program of the same name out of the folder with the downloads.
 set "NoDefaultCurrentDirectoryInExePath=1"
+if "%~1"=="--start" goto start
 title KazProof Setup
 echo.
 echo   KazProof Setup is starting. This window closes by itself.
@@ -47,6 +49,8 @@ if defined FOUND goto direct
 set "GET=@GET@"
 for /f "tokens=2 delims=:." %%C in ('chcp') do set "PAGE=%%C"
 chcp 65001 >nul
+call :account
+if defined SIGNED goto leave
 set "WHY=KazProof needs Python 3.11 or newer from python.org, and did not find it on this computer. An older Python, or one from the Microsoft Store, cannot be used."
 set "THEN=start this file again"
 set "WHY_AR=يحتاج KazProof إلى Python 3.11 أو أحدث من python.org، ولم يجده على هذا الجهاز. لا يمكن استخدام إصدار أقدم من Python ولا إصدار من Microsoft Store."
@@ -109,6 +113,17 @@ if defined PAGE chcp %PAGE% >nul
 start "" "%FOUND%" -I "%SELF%" %*
 exit /b 0
 
+:start
+rem The Start menu opens KazProof with this file. If the Python that KazProof uses was removed, the setup opens and repairs that.
+title KazProof
+if exist "%~dp0env\Scripts\pythonw.exe" "%~dp0env\Scripts\python.exe" -E -P -c "import @MODULE@" >nul 2>nul && goto open
+start "KazProof" "%SystemRoot%\System32\cmd.exe" /d /c @"%~f0" --repair
+exit /b 1
+
+:open
+start "" "%~dp0env\Scripts\pythonw.exe" %2 %3 %4 %5 %6 %7 %8 %9
+exit /b 0
+
 :leave
 if defined PAGE chcp %PAGE% >nul
 exit /b 1
@@ -126,6 +141,18 @@ if defined FOUND exit /b
 if not defined TRY exit /b
 if not exist "%TRY%pythonw.exe" exit /b
 "%TRY%python.exe" -I -c "%TEST%" >nul 2>nul && set "FOUND=%TRY%pythonw.exe"
+exit /b
+
+:account
+rem A Python for the account of an administrator whose password was typed would help nobody. So this is looked at before anything is offered. The setup looks once more.
+set "CODE=[DllImport(!wtsapi32.dll!, CharSet = CharSet.Unicode)] public static extern bool WTSQuerySessionInformationW(IntPtr a, int b, int c, out IntPtr d, out int e);"
+set "SIGNED="
+for /f "tokens=1,2 delims=/" %%P in ('powershell -NoProfile -Command "$type = Add-Type -PassThru -Name Session -MemberDefinition $env:CODE.Replace('!', [string][char]34); $at = [IntPtr]::Zero; $size = 0; if ($type::WTSQuerySessionInformationW([IntPtr]::Zero, -1, 5, [ref]$at, [ref]$size)) { $signed = [Runtime.InteropServices.Marshal]::PtrToStringUni($at); $runs = [Environment]::UserName; $short = { param($x) $x.Substring(0, [Math]::Min(20, $x.Length)) }; if ($signed -and $runs -and -not [string]::Equals((& $short $signed), (& $short $runs), 'OrdinalIgnoreCase')) { $signed + '/' + $runs } }" 2^>nul') do set "SIGNED=%%P"& set "RUNS=%%Q"
+if not defined SIGNED exit /b
+set "EN=You are signed in as %SIGNED%, but the setup runs as %RUNS%. KazProof would then belong to %RUNS%, and you would not find it.||Nothing was downloaded and nothing was changed. Open the setup file with a double click, without an administrator."
+set "AR=سجّلت الدخول باسم %SIGNED%، لكن التثبيت يعمل باسم %RUNS%. عندئذ يكون KazProof لحساب %RUNS% ولن تجده.||لم يُنزَّل شيء ولم يتغير شيء. افتح ملف التثبيت بنقرة مزدوجة، دون مسؤول النظام."
+call :box OK
+echo   Nothing was downloaded and nothing was changed.
 exit /b
 
 :box
@@ -165,7 +192,7 @@ def name(version: str) -> str:
 
 def script(version: str) -> bytes:
     """Windows reads a script with its own line ends only, or it does not find every label."""
-    return SCRIPT.replace("@VERSION@", version).replace("@GET@", GET).replace("\n", "\r\n").encode("utf-8")
+    return SCRIPT.replace("@VERSION@", version).replace("@GET@", GET).replace("@MODULE@", MODULE).replace("\n", "\r\n").encode("utf-8")
 
 
 def build(wheel: str, data: bytes, moment: int, commit: str) -> bytes:

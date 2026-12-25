@@ -15,6 +15,7 @@ from ....domain import records as r
 from ....domain.errors import InvalidInput
 from ....domain.people import person, same_person
 from ....domain.wire import digest
+from ....storage import leftover
 from . import IDENT, PROJECT, Action, Context, name, option, words
 
 DONE = ("rejected", "verified")
@@ -84,7 +85,7 @@ def _fix(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
 def _files(context: Context, given: Mapping[str, Any]) -> Mapping[str, Any]:
     """The patches as files. They lie in a temporary folder, because the page cannot name one."""
     if not _made:
-        _made.append(tempfile.TemporaryDirectory(prefix="kazproof-window-", ignore_cleanup_errors=True))
+        _made.append(tempfile.TemporaryDirectory(prefix=leftover.begins("window"), ignore_cleanup_errors=True))
     folder = Path(_made[0].name) / digest([str(context.config), given["fix"], given["revision"]])[:24]
     done = context.run("fix", "show", PROJECT, name(given["fix"]), option("--output", folder))
     return {"files": [{"name": x, "token": context.offer(folder / x, x)} for x in done.artifacts]}

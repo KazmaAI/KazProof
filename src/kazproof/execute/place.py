@@ -13,13 +13,13 @@ import re
 import secrets
 import shutil
 import sys
-import tempfile
 import time
 from typing import Any
 
 from ..assist.process import Done, Program, environment
 from ..domain.errors import NotPermitted
 from ..permissions import Execution
+from ..storage import leftover
 from .bundle import pack
 
 MIB = 1024 * 1024
@@ -133,7 +133,7 @@ class Place:
         self._program: Program | None = None
 
     def __enter__(self) -> Place:
-        self.folder = Path(tempfile.mkdtemp(prefix="kazproof-place-"))
+        self.folder = leftover.folder("place")
         try:
             (self.folder / "outside").write_text("Nobody inside may see this file.\n", encoding="utf-8")
             (self.folder / "settings").mkdir()
