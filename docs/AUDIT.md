@@ -57,7 +57,7 @@ A person can decide more about a finding. New evidence does not change these dec
 
 Whoever edits a correction can neither lower the severity of its findings nor accept, defer or withdraw them.
 
-`review search` finds one piece of work among many, by its kind, state, severity, document, language or words, also after somebody answered it. `review show` shows one piece with the words of both sides, the answers that are possible now, why the others are not, and its history. For a statement it names the linked evidence and what the next evaluation answers with it. It also names what you looked at. With these names after `--seen`, an answer, `review link` or `review unlink` records nothing if somebody else changed the piece in the meantime, or named evidence for one of its statements. So give all of these names, also those of the evidence (`binding:…`).
+`review search` finds one piece of work among many, by its kind, state, severity, document, language or words, also after somebody answered it. `review earlier` lists what an [earlier audit](BACKLOG.md) found, by its own numbers. `review show` shows one piece with the words of both sides, the answers that are possible now, why the others are not, and its history. For a statement it names the linked evidence and what the next evaluation answers with it. It also names what you looked at. With these names after `--seen`, an answer, `review link` or `review unlink` records nothing if somebody else changed the piece in the meantime, or named evidence for one of its statements. So give all of these names, also those of the evidence (`binding:…`).
 
 ## Causes
 

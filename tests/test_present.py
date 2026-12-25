@@ -1,0 +1,403 @@
+"""What stands today where an earlier audit had read a sentence. No answer tells an old sentence as the text of a page that does not have it now, and none calls a verdict of that audit its own."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+from pathlib import Path
+import shutil
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+
+from kazproof.app import present
+from kazproof.report import view
+from support.office import docx, par
+from support.old import BESIDE, FOUND, NOW, PAGES, SAID, OldCase, rows, write
+
+GONE_WORDS = {k: x[3] for k, x in SAID.items() if x[5] != "stands"}
+LOST = "Not on the page now"
+
+
+class BecameTests(OldCase):
+    def setUp(self):
+        super().setUp()
+        self.bring()
+
+    def test_each_old_finding_by_its_number(self):
+        for checked in (False, True):  # Nobody has to check again to see it.
+            with self.subTest(checked=checked):
+                if checked:
+                    self.check()
+                told = self.earlier()
+                self.assertEqual([(x["number"], x["became"]) for x in told["findings"]], [(k, x[5]) for k, x in SAID.items()])  # F-5 stands before F-10.
+                self.assertEqual(told["counts"], {"stands": 2, "changed": 3, "gone": 1})
+                self.assertEqual({x["number"]: x["places"][0]["said"] for x in told["findings"]}, {k: x[3] for k, x in SAID.items()})
+                self.assertEqual({x["number"]: x["places"][0]["today"]["text"] for x in told["findings"] if x["places"][0]["today"]["near"]}, NOW)
+                self.assertEqual({x["number"]: x["found"] for x in told["findings"]}, FOUND)
+        self.assertEqual(present.BECAME, view.BECAME)
+
+    def test_the_list_is_narrowed(self):
+        self.assertEqual([x["number"] for x in self.earlier("--text", "f-10")["findings"]], ["F-10"])
+        self.assertEqual([x["number"] for x in self.earlier("--became", "changed", "--became", "gone")["findings"]], ["F-2", "F-3", "F-4", "F-5"])
+        self.assertEqual([x["number"] for x in self.earlier("--text", "21 يوما")["findings"]], [])  # Its words are read as they are written.
+        part = self.earlier("--skip", "2", "--limit", "2")
+        self.assertEqual(([x["number"] for x in part["findings"]], part["total"], part["left"]), (["F-3", "F-4"], 6, 2))
+        self.assertEqual(self.earlier("--audit", "october")["total"], 6)
+        self.assertEqual(self.earlier("--audit", "winter")["total"], 0)
+        self.assertIn("No earlier audit here is called winter, only october", self.cli("review", "earlier", self.config, "--audit", "winter", code=None))
+
+    def test_the_console_says_that_it_judges_nothing(self):
+        told = self.cli("review", "earlier", self.config, code=None)
+        for part in ("F-2  High  open  Its sentence is not on the page now", f"The most similar sentence: “{NOW['F-3']}” (help/ar/returns.md:3)", "Not in the source now: the page itself", "This compares words and judges nothing"):
+            self.assertIn(part, told)
+        self.assertNotIn("corrected since", told)
+
+    def test_a_piece_shows_the_page_of_today(self):
+        self.check()
+        for number, (path, _, _, said, _, became) in SAID.items():
+            with self.subTest(number):
+                piece = self.seen(number)
+                side, old = piece["sides"][0], piece["earlier"]
+                self.assertEqual((old["number"], old["audit"], old["said"], old["found"], old["became"], old["judged"]), (number, "october", said, FOUND[number], became, False))
+                self.assertEqual("today" in side, became != "stands")
+                if became == "stands":
+                    self.assertTrue(side["before"])  # Its neighbours of today.
+                    continue
+                self.assertNotIn("before", side)  # Neighbours of today beside a sentence of October would tell that it stands there.
+                self.assertNotIn("after", side)
+                self.assertEqual(side["today"]["became"], became)
+                self.assertEqual(side["today"]["text"], NOW.get(number, BESIDE if number == "F-5" else ""))
+                self.assertEqual(side["today"]["near"], number in NOW)
+                if side["today"]["text"]:
+                    self.assertIn(side["today"]["text"], PAGES[f"help/{path}"])
+        self.assertEqual(["".join(p["text"] for p in self.seen("F-2")["earlier"][x]["pieces"] if p["marked"]) if x == "today" else "".join(p["text"] for p in self.seen("F-2")["earlier"]["pieces"] if p["marked"]) for x in ("said", "today")], ["9", "4"])
+
+    def test_evidence_that_says_the_same_now_is_named(self):
+        self.check()
+        same = {k: [bool(s.get("equal")) for s in self.seen(k)["sides"][1:]] for k in SAID}
+        self.assertEqual(same, {"F-1": [False], "F-2": [True], "F-3": [False], "F-4": [False], "F-5": [False], "F-10": [True]})
+        self.assertIn("This says the same, word for word", self.cli("review", "show", self.config, self.of("F-10"), code=None))
+
+    def test_no_answer_tells_an_old_sentence_as_one_of_today(self):
+        self.check()
+        cause = {x["title"]: x["id"] for x in self.result("group", "list", self.config)["proposals"]}["Old point 2"]
+        for words in (("explain", self.config, self.of("F-2")), ("review", "show", self.config, self.of("F-2")), ("next", self.config, "--limit", "10"), ("statements", self.config, "--path", "en/returns.md"), ("group", "show", self.config, cause)):
+            with self.subTest(words[0]):
+                told = self.cli(*words, code=None)
+                self.assertIn(SAID["F-2"][3], told)
+                self.assertIn(f"{LOST}. The most similar sentence: “{NOW['F-2']}”", told.partition(SAID["F-2"][3])[2][:400])
+        found = self.result("review", "search", self.config, "--text", "F-2", code=None)["items"]
+        self.assertEqual([(x["number"], x["became"], x["said"], x["today"]) for x in found], [("F-2", "changed", SAID["F-2"][3], NOW["F-2"])])
+        tasks = self.result("inbox", self.config, code=None)
+        self.assertFalse([x for x in tasks["items"] if x["text"] in GONE_WORDS.values()])
+        new = self.result("status", self.config, code=None)
+        self.assertEqual(new["earlier"], 6)
+        for point in new["since"]["listed_points"]:
+            self.assertEqual("today" in point, point["text"] in GONE_WORDS.values(), point)
+
+    def test_a_verdict_of_that_audit_is_not_told_as_one_of_today(self):
+        self.check()
+        told = self.cli("next", self.config, "--limit", "10", code=None)
+        self.assertIn("An earlier audit said that these places are wrong, and nobody judged them here", told)
+        self.assertNotIn("The evidence speaks against these places", told)
+        self.assertIn("said by the earlier audit only", self.cli("audit", self.config, code=None))
+        self.cli("review", "decide", self.config, self.seen("F-1")["decision"], "--verdict", "contradicted", "--reason", "The rules say 21 days", "--actor", "Rana")
+        self.assertTrue(self.seen("F-1")["earlier"]["judged"])
+        self.assertEqual(self.seen("F-1")["earlier"]["number"], "F-1")
+
+    def test_an_edit_goes_both_ways(self):
+        self.check()
+        self.write("help/en/returns.md", PAGES["help/en/returns.md"].replace(SAID["F-1"][3], "You can return a chair within 21 days.").replace(NOW["F-2"], SAID["F-2"][3]))
+        self.check()
+        told = {x["number"]: (x["became"], x["places"][0]["today"]["text"]) for x in self.earlier("--text", "F-")["findings"]}
+        self.assertEqual(told["F-1"], ("changed", "You can return a chair within 21 days."))
+        self.assertEqual(told["F-2"], ("stands", ""))  # The mistake came back.
+
+    def test_a_page_with_another_name(self):
+        """The sentence is not at its old place, and the same words stand elsewhere."""
+        self.write("help/en/offers.md", f"# Offers\n\n{SAID['F-4'][3]}\n")
+        self.check()
+        self.cli("extract", self.config, "--source", "help", code=None)
+        found = self.earlier("--text", "F-4")["findings"][0]
+        self.assertEqual((found["became"], found["places"][0]["also"]), ("gone", ["help/en/offers.md:3"]))
+        self.assertIn("The same sentence stands in help/en/offers.md:3", self.cli("review", "show", self.config, self.of("F-4"), code=None))
+
+    def test_a_page_that_nobody_can_read(self):
+        self.write("help/en/returns.md", b"\x00\x01\x02 no text")
+        self.check()
+        self.assertEqual({x["number"]: x["became"] for x in self.earlier()["findings"]}["F-1"], "unread")
+        self.assertIn("Nobody can tell whether it still stands there", self.cli("review", "show", self.config, self.of("F-1"), code=None))
+
+
+class WordingTests(OldCase):
+    """What counts as the same sentence."""
+
+    def became(self, said: str, page: str, *, name: str = "en/words.md", line: int = 3) -> tuple[str, str]:
+        self.write(f"help/{name}", page)
+        claims, findings = rows()
+        self.archive = write(self.base / f"audit-{len(list(self.base.iterdir()))}", [{**claims[0], "id": "C-1", "doc": name, "claim": said, "line": line}], findings[:1], name=f"a{len(list(self.base.iterdir()))}")
+        self.check()
+        self.bring()
+        found = self.earlier()["findings"][-1]["places"][0]
+        return found["became"], found["today"]["text"]
+
+    def test_signs_around_the_words_make_no_other_sentence(self):
+        self.assertEqual(self.became("Press Save and choose “A chair”", "# W\n\nPress **Save** and choose \"A chair\".\n"), ("stands", ""))
+
+    def test_another_number_does(self):
+        self.assertEqual(self.became("Press 3 and choose “A chair”", "# W\n\nPress 4 and choose \"A chair\".\n"), ("changed", "Press 4 and choose \"A chair\"."))
+
+    def test_one_sentence_of_a_paragraph(self):
+        self.assertEqual(self.became("A desk is sent within 9 days.", "# W\n\nWe pack all day. A desk is sent within 8 days. Then we rest.\n"), ("changed", "A desk is sent within 8 days."))
+
+    def test_old_words_in_a_longer_sentence(self):
+        """A correction often adds a word. In Arabic a `لا` before the verb leaves all the old words as they were."""
+        for said, now, name in (("يمكن إعادة الطاولة بعد الشراء.", "لا يمكن إعادة الطاولة بعد الشراء.", "ar/words.md"), ("You can pay with a card", "You can pay with a card, but only in the shop.", "en/words.md"),
+                                ("customers can pay later.", "Only customers can pay later.", "en/words.md"), ("We send a desk. We take it back.", "We send a desk. We take it back within 3 days.", "en/words.md")):
+            with self.subTest(now):
+                if said == "We send a desk. We take it back.":
+                    said = said.rstrip(".")
+                self.assertEqual(self.became(said, f"# W\n\n{now}\n", name=name), ("unread", now))
+        told = self.cli("review", "earlier", self.config, "--became", "unread", code=None)
+        self.assertIn("the page has these words only in a longer sentence: “لا يمكن إعادة الطاولة بعد الشراء.”", told)
+
+    def test_the_whole_sentence_beside_others(self):
+        for said, page in (("A desk is sent within 9 days.", "We pack all day. A desk is sent within 9 days. Then we rest."), ("We pack all day. A desk is sent", "We pack all day. A desk is sent. Then we rest."), ("See the guide", "See [the guide](https://example.invalid/a).")):
+            with self.subTest(said):
+                self.assertEqual(self.became(said, f"# W\n\n{page}\n"), ("stands", ""))
+
+    def test_a_number_within_another_one(self):
+        for said, now in (("A desk costs 30", "A desk costs 300 EUR."), ("A desk costs 3", "A desk costs 3.5 EUR."), ("تكلفة الطاولة 30", "تكلفة الطاولة 300 يورو.")):
+            with self.subTest(now):
+                self.assertEqual(self.became(said, f"# W\n\n{now}\n")[0], "changed")
+
+
+    def test_a_part_that_was_read_here(self):
+        """A statement can be a part of its sentence from the start. Another line of the page changes nothing about it, and a new `not` in its own sentence does."""
+        page = "# W\n\nYou can return a desk if the box is closed, and you can return a lamp within 9 days.\n\nWe rest at night.\n"
+        self.write("help/en/words.md", page)
+        self.cli("snapshot", self.config, code=None)
+        self.cli("extract", self.config, "--source", "help", code=None)
+        parts = {x["text"] for x in self.result("statements", self.config, "--path", "en/words.md", code=None)["statements"]}
+        self.assertTrue(any(x != "We rest at night." and x not in page.splitlines() for x in parts), parts)
+        for change, lost in ((("We rest at night.", "We rest all day."), False), (("you can return a lamp", "nobody says that you can return a lamp"), True)):
+            with self.subTest(change):
+                self.write("help/en/words.md", page.replace(*change))
+                self.cli("snapshot", self.config, code=None)
+                told = {x["text"] for x in self.result("statements", self.config, "--path", "en/words.md", code=None)["statements"] if "today" in x} - {"We rest at night."}
+                self.assertEqual(bool(told), lost, told)
+
+    def test_a_document_without_lines(self):
+        self.write("help/en/desk.docx", docx(par("Desks") + par("A desk is sent within 8 days.") + par("Nobody works at night.")))
+        page = (self.base / "help/en/desk.docx").read_bytes()
+        self.assertEqual(self.became("A desk is sent within 9 days.", page, name="en/desk.docx", line=2), ("changed", "A desk is sent within 8 days."))
+
+
+class ClosingTests(OldCase):
+    """A sentence that was corrected before anybody imported the audit. No capture shows the mistake, so only people can bring such a finding to its end, and one of them did not write the correction."""
+
+    def setUp(self):
+        super().setUp()
+        self.bring()
+        self.check()
+
+    def confirmed(self, number: str) -> str:
+        return self.result("group", "confirm", self.config, self.of(number), "--title", "One point", "--mechanism", "An old rule", "--remedy", "Say what the rules say", "--reason", "It was real", "--actor", "Rana")["causes"][0]["id"]
+
+    def status(self, number: str) -> str:
+        return next(x["status"] for x in self.earlier()["findings"] if x["number"] == number)
+
+    def test_people_bring_it_to_its_end(self):
+        cause = self.confirmed("F-2")
+        self.cli("fix", "applied", self.config, cause, "--actor", "Rana", code=None)
+        self.assertEqual(self.seen("F-2")["sides"][0]["text"], NOW["F-2"])  # From now on it is about the words of today.
+        self.assertEqual(self.seen("F-2")["earlier"]["said"], SAID["F-2"][3])
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertNotEqual(self.status("F-2"), "closed")  # Nobody has compared the new words with the rules yet.
+        self.cli("review", "decide", self.config, self.seen("F-2")["decision"], "--verdict", "supported", "--reason", "Both say 4 EUR", "--actor", "Kim", code=None)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Rana", "--reason", "Read it", code=2)
+        self.assertIn("somebody else has to verify", self.stderr)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertEqual(self.status("F-2"), "closed")
+        self.assertEqual({x["number"]: x["became"] for x in self.earlier()["findings"]}["F-2"], "changed")
+        self.assertEqual(self.result("workspace", "check", self.config)["problems"], [])
+
+    def test_new_words_that_are_wrong_as_well(self):
+        cause = self.confirmed("F-3")
+        self.cli("fix", "applied", self.config, cause, "--actor", "Rana", code=None)
+        self.cli("review", "decide", self.config, self.seen("F-3")["decision"], "--verdict", "contradicted", "--reason", "The rules say something else", "--actor", "Kim", code=None)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertNotEqual(self.status("F-3"), "closed")
+
+    def test_a_sentence_that_is_still_there_or_has_no_successor(self):
+        for number in ("F-1", "F-5"):
+            with self.subTest(number):
+                self.assertEqual("remove" in self.seen(number)["answers"], number == "F-5")
+                self.cli("fix", "applied", self.config, self.confirmed(number), "--actor", "Rana", code=2)
+                self.assertIn("has changed since it was found wrong", self.stderr)
+
+
+    def test_a_sentence_without_a_successor_was_removed(self):
+        place = self.seen("F-5")["place"]
+        self.cli("review", "remove", self.config, self.seen("F-1")["place"], "--reason", "It is gone", "--actor", "Rana", code=2)
+        self.assertIn("still in its document", self.stderr)
+        self.cli("review", "remove", self.config, place, "--reason", "It is gone", "--actor", "Rana")
+        self.assertNotEqual(self.status("F-5"), "closed")
+        cause = self.confirmed("F-5")
+        self.cli("fix", "applied", self.config, cause, "--actor", "Rana", code=None)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Rana", "--reason", "Read it", code=2)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertEqual(self.status("F-5"), "closed")
+
+
+class OwnReadingTests(OldCase):
+    """An earlier audit called a sentence right that contradicts a rule. Nobody read the values in its record, so it must not take the place of what KazProof reads there itself."""
+
+    def test_the_difference_stays_whenever_the_audit_comes(self):
+        said = SAID["F-1"][3]  # 30 days. The rules say 21.
+        claims, _ = rows()
+        self.archive = write(self.base / "right", [{**claims[0], "verdict": "TRUE"}], [], name="right")
+        for first in (False, True):
+            with self.subTest(imported_first=first):
+                self.shop_again()
+                steps = [self.bring, self.check_all] if first else [self.check_all, self.bring]
+                for step in (*steps, self.check_all, self.check_all):  # The second check after the import lost it.
+                    step()
+                found = self.result("compare", self.config, code=None)["comparisons"]
+                self.assertIn(said, [side["text"] for x in found for side in (x["governing"], x["other"]) if side])
+
+    def shop_again(self) -> None:
+        shutil.rmtree(self.base / ".kazproof")
+        self.cli("init", self.config)
+        self.cli("snapshot", self.config, code=None)
+
+    def check_all(self) -> None:
+        self.cli("compare", self.config, code=None)
+        self.cli("audit", self.config, code=None)
+
+
+class LongerTests(OldCase):
+    """The correction added a condition, so the page still has all the old words."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = SAID["F-1"][3].rstrip(".") + ", if it has no scratches."
+        self.write("help/en/returns.md", PAGES["help/en/returns.md"].replace(SAID["F-1"][3], self.now))
+        claims, findings = rows()
+        self.archive = write(self.base / "short", [{**claims[0], "claim": SAID["F-1"][3].rstrip(".")}], findings[:1])
+        self.check()
+        self.bring()
+        self.check()
+
+    def test_the_longer_sentence_is_shown_and_can_be_closed(self):
+        piece = self.seen("F-1")
+        self.assertEqual((piece["earlier"]["became"], piece["sides"][0]["today"]["text"], "".join(x["text"] for x in piece["earlier"]["today"]["pieces"] if x["marked"])), ("unread", self.now, "ifithasnoscratches"))
+        cause = self.result("group", "confirm", self.config, self.of("F-1"), "--title", "One", "--mechanism", "Old", "--remedy", "Say it", "--reason", "Real", "--actor", "Rana")["causes"][0]["id"]
+        self.cli("fix", "applied", self.config, cause, "--actor", "Rana", code=None)
+        self.assertEqual(self.seen("F-1")["sides"][0]["text"], self.now)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertNotEqual(self.earlier()["findings"][0]["status"], "closed")  # Nobody has judged the longer sentence.
+        self.cli("review", "decide", self.config, self.seen("F-1")["decision"], "--verdict", "supported", "--reason", "The rules say so", "--actor", "Kim", code=None)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertEqual(self.earlier()["findings"][0]["status"], "closed")
+
+    def test_another_number_that_begins_alike_can_be_closed(self):
+        """Neither the first look nor the look at the corrected page takes the 30 in 300 for the old number."""
+        self.write("help/en/desk.md", "# Desk\n\nA desk costs 300 EUR.\n")
+        claims, findings = rows()
+        self.archive = write(self.base / "desk", [{**claims[1], "doc": "en/desk.md", "line": 3, "claim": "A desk costs 30"}], findings[1:2], name="desk")
+        self.check()
+        self.bring()
+        self.check()
+        found = next(x for x in self.earlier("--audit", "desk")["findings"])
+        self.assertEqual(found["became"], "changed")
+        cause = self.result("group", "confirm", self.config, found["id"], "--title", "One", "--mechanism", "Old", "--remedy", "Say it", "--reason", "Real", "--actor", "Rana")["causes"][0]["id"]
+        self.cli("fix", "applied", self.config, cause, "--actor", "Rana", code=None)
+        decision = self.result("review", "show", self.config, found["id"], code=None)["decision"]
+        self.cli("review", "decide", self.config, decision, "--verdict", "supported", "--reason", "The rules say so", "--actor", "Kim", code=None)
+        self.cli("fix", "verify", self.config, cause, "--actor", "Kim", "--reason", "Read it", code=None)
+        self.assertEqual(self.earlier("--audit", "desk")["findings"][0]["status"], "closed")
+
+    def test_the_report_says_that_nobody_knows(self):
+        for language, words in (("en", "The page has the words only in a longer sentence"), ("ar", "الكلمات موجودة في الصفحة ضمن عبارة أطول فقط")):
+            target = self.base / f"out-{language}"
+            self.cli("report", self.config, "--format", "markdown", "--in", language, "--output", target, code=None)
+            told = (target / f"report.{language}.md").read_text(encoding="utf-8")
+            self.assertIn(words, told)
+            self.assertIn("if it has no scratches", told)
+
+
+class PlaceTests(OldCase):
+    def test_without_a_source_nobody_can_tell(self):
+        self.bring("--name", "x")
+        told = self.earlier()
+        self.assertEqual((told["counts"], told["unmapped"]), ({"unread": 6}, 6))
+        self.assertIn("The import did not say which source holds the documents of 6 findings", self.cli("review", "earlier", self.config, code=None))
+
+    def test_one_of_several_places(self):
+        claims, findings = rows()
+        self.write("help/en/returns.md", f"# Returns\n\n{SAID['F-1'][3]}\n\nThe shop sends a label.\n\nChairs come back in 21 days.\n")
+        self.archive = write(self.base / "two", [{**claims[0], "also_at": [7]}], findings[:1])
+        self.check()
+        self.bring()
+        (found,) = self.earlier()["findings"]
+        self.assertEqual((found["became"], len(found["places"])), ("stands", 2))
+
+    def test_without_an_earlier_audit(self):
+        self.assertEqual(self.earlier()["findings"], [])
+        self.assertIn("No earlier audit was imported", self.cli("review", "earlier", self.config))
+
+
+class ReportTests(OldCase):
+    def setUp(self):
+        super().setUp()
+        self.bring()
+        self.check()
+
+    def made(self, kind: str, language: str = "en") -> dict[str, str]:
+        target = self.base / f"out-{kind}-{language}"
+        self.cli("report", self.config, "--format", kind, "--in", language, "--output", target, code=None)
+        return {p.name: p.read_text(encoding="utf-8") for p in target.iterdir() if p.suffix != ".xlsx"}
+
+    def test_both_languages_tell_what_became_of_each(self):
+        for language, lost, near in (("en", "Not on the page now", "The most similar sentence now"), ("ar", "غير موجودة في الصفحة الآن", "أقرب عبارة إليها الآن")):
+            told = self.made("markdown", language)[f"report.{language}.md"]
+            part = told.partition('<a id="earlier"></a>')[2].partition('<a id="open"></a>')[0]
+            with self.subTest(language):
+                self.assertEqual([line.count("|") > 3 and number in line for number, line in zip(SAID, [x for x in part.splitlines() if "F-" in x])], [True] * 6)
+                self.assertEqual(part.count(lost), 3)
+                self.assertEqual(part.count(near), 2)
+                for number, words in GONE_WORDS.items():
+                    for line in told.splitlines():
+                        if words in line:
+                            self.assertRegex(line, r"not on the page now|its page is not there now|Not on the page now|The page is not there now|غير موجودة|غير موجودة الآن", number)
+
+    def test_the_rows_for_programs(self):
+        data = json.loads(self.made("json")["report.json"])
+        old = {f["origin"]: f["earlier"][0] for f in data["findings"]}
+        self.assertEqual({k: x["now"]["became"] for k, x in old.items()}, {k: x[5] for k, x in SAID.items()})
+        self.assertEqual({f["audit"] for f in data["findings"]}, {"october"})
+        view.read(json.dumps(data))
+        found = {x["number"]: x for x in csv.DictReader(io.StringIO(self.made("csv")["findings.csv"].lstrip("\ufeff")))}
+        self.assertEqual((found["F-3"]["earlier_statement"], found["F-3"]["became"], found["F-3"]["today"], found["F-3"]["audit"]), (SAID["F-3"][3], "changed", NOW["F-3"], "october"))
+        self.assertEqual((found["F-1"]["became"], found["F-1"]["today"]), ("stands", ""))
+        for name, text in self.made("sarif").items():
+            if name.endswith(".sarif"):
+                self.assertNotIn(SAID["F-2"][3], json.dumps([r["locations"] for r in json.loads(text)["runs"][0]["results"]], ensure_ascii=False))
+
+    def test_a_frozen_state_keeps_what_it_said(self):
+        self.cli("baseline", "freeze", self.config, "--actor", "Rana", code=None)
+        self.write("help/en/returns.md", PAGES["help/en/returns.md"].replace(SAID["F-1"][3], "You can return a chair within 21 days."))
+        self.check()
+        name = self.result("baseline", "list", self.config)["baselines"][-1]["id"]
+        target = self.base / "kept"
+        self.cli("report", self.config, "--baseline", name, "--format", "json", "--output", target, code=None)
+        kept = {f["origin"]: f["earlier"][0]["now"]["became"] for f in json.loads((target / "report.json").read_text(encoding="utf-8"))["findings"]}
+        self.assertEqual((kept["F-1"], {x["number"]: x["became"] for x in self.earlier()["findings"]}["F-1"]), ("stands", "changed"))
+
+
+if __name__ == "__main__":
+    unittest.main()

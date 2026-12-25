@@ -20,7 +20,7 @@ from ..project import Project, load_project
 from ..sources import files, git
 from ..sources.manifest import READ, UNKNOWN, Entry, Manifest, diff
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting, upcoming
+from . import comparing, extracting, present, upcoming
 from .auditing import assessor, lacks
 from .capture import current_view, latest_snapshot, pick, read_at, unread
 from .outcome import Outcome, count
@@ -343,9 +343,9 @@ def _answers(store: Store, places: Collection[str]) -> dict[str, list[dict[str, 
     """What was decided about these statements."""
     found: dict[str, list[dict[str, str]]] = defaultdict(list)
     past = replaced(store)
-    for ident, occurrence, question, verdict, method in store.values("decision", "occurrence", "question", "verdict", "method"):
+    for ident, occurrence, question, verdict, method, basis in store.values("decision", "occurrence", "question", "verdict", "method", "basis"):
         if ident not in past and method != WITHDRAWN and (place := r.split_ref(occurrence)[0]) in places:
-            found[place].append({"decision": ident, "question": question, "verdict": verdict, "method": method})
+            found[place].append({"decision": ident, "question": question, "verdict": verdict, "method": method, "basis": basis})
     return found
 
 
@@ -368,13 +368,15 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
         for item in waiting(store, project).points:
             for place in item.occurrences:
                 open_[place].append(item.wire)
-        rows = [_statement(store, names, store.get(ident), answers.get(ident, []), open_.get(ident, [])) for ident in shown]
+        today = present.newest(store)
+        rows = [_statement(store, today, names, store.get(ident), answers.get(ident, []), open_.get(ident, [])) for ident in shown]
     lines, page = [count(len(keys), "statement")], None
     for row in rows:
         if page != (row["source"], row["path"]):
             page = (row["source"], row["path"])
             lines += ["", f"{row['source']}/{row['path']}"]
         lines.append(f"  {row['line'] or row['at'] or '-'}  {row['disposition']}  {row['text'][:160]}")
+        lines += [f"      {x}" for x in (present.told(row["today"]) if "today" in row else ())]
         lines.append(f"      {row['claim']}  {count(row['evidence'], 'piece') + ' of evidence' if row['evidence'] else 'no evidence' if row['disposition'] in NEEDS_EVIDENCE else row['why']}")
     left = max(0, len(keys) - skip - len(rows))
     if left:
@@ -382,11 +384,11 @@ def statements(config: Path, *, source: str | None = None, path: str | None = No
     return Outcome("statements", {"statements": rows, "total": len(keys), "left": left}, lines, suppressed=left)
 
 
-def _statement(store: Store, names: Mapping[str, str], occurrence: r.Occurrence, answers: list[dict[str, str]], open_: list[dict[str, str | None]]) -> dict[str, Any]:
+def _statement(store: Store, today: present.Today, names: Mapping[str, str], occurrence: r.Occurrence, answers: list[dict[str, str]], open_: list[dict[str, str | None]]) -> dict[str, Any]:
     claim = store.get(occurrence.claim)
     return {"source": names[occurrence.source], "path": occurrence.locator.path or occurrence.path, "line": occurrence.locator.line, "at": occurrence.locator.inside, "byte": occurrence.locator.start_byte, "occurrence": occurrence.id,
             "claim": claim.id, "text": claim.text, "language": occurrence.language, "disposition": claim.disposition, "why": (claim.extra or {}).get("why", ""),
             "context": list(claim.context), "scope": plain(claim.scope), "predicate": plain(claim.predicate), "modality": claim.modality,
             "polarity": claim.polarity, "quantifier": claim.quantifier, "conditions": list(claim.conditions), "exceptions": list(claim.exceptions),
             "parent": claim.parent, "order": claim.order, "status": occurrence.status, "state": occurrence.state, "method": occurrence.method,
-            "evidence": len(linked(store, claim.id)), "answers": answers, "open": open_}
+            "evidence": len(linked(store, claim.id)), "answers": answers, "open": open_, **today.beside(occurrence)}

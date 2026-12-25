@@ -124,7 +124,7 @@ class Export:
     def place(self, item: Place, known: Collection[str]) -> Place:
         other = {k: self.number(i) if (i := getattr(item, k)) in known else None for k in ("copy_of", "translation_of")}
         scoped = "scopes" in self.show
-        return only(item, "kind text spot language state found standing stated rests_on", id=self.number(item.id), claim=self.number(item.claim), scope=item.scope if scoped else Scope(), edition=item.edition if scoped else None, **other)
+        return only(item, "kind text spot language state found standing stated rests_on today", id=self.number(item.id), claim=self.number(item.claim), scope=item.scope if scoped else Scope(), edition=item.edition if scoped else None, **other)
 
     def proof(self, item: Proof) -> Proof:
         return only(item, "spot status observed excerpt rests_on", id=self.number(item.id), snapshot=self.number(item.snapshot), limitations=tuple(x for text in item.limitations if (x := self.words(text, item.rests_on))))
@@ -147,7 +147,7 @@ class Export:
                     type=item.type if known or remarks and self.words.covers(item.rests_on) else "imported", owner=item.owner if "owners" in self.show else "unassigned", person=item.person and remarks,
                     cause=self.number(item.cause) if item.cause else None, answers=tuple(map(self.number, item.answers)), places=tuple(map(self.number, item.places)), rests_on=self.rests(item.rests_on),
                     differences=tuple(self.difference(d, places[d.place]) for d in item.differences), history=self.steps(item.history, item.rests_on), supersedes=item.supersedes if ids else None,
-                    origin=item.origin if ids and remarks else None, revision=item.revision if "people" in self.show else 1)
+                    origin=item.origin if ids and remarks else None, audit=item.audit if ids and remarks else None, earlier=tuple(only(x, "said now", place=self.number(x.place)) for x in item.earlier), revision=item.revision if "people" in self.show else 1)
 
     def difference(self, item: Difference, place: Place) -> Difference:
         """Both texts stand on pages that the place rests on, and the place is only shown if all of them are listed."""

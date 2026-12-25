@@ -13,7 +13,7 @@ from .arabic import pieces
 from .document import Block, Card, Choice, Code, Document, Excerpt, Facts, Heading, Inline, Items, Link, Mark, Name, Paragraph, Quote, Row, Strong, Table, Text, drop
 from .places import inside
 from .texts import VALUES, Words, shorten
-from .view import DECISIONS, HARMLESS, LIVE, NONE, OPEN_KINDS, PARTS, SINCE, Answer, Difference, Finding, Place, Proof, Report, Spot, State, decisions, explained
+from .view import BECAME, DECISIONS, HARMLESS, LIVE, NONE, OPEN_KINDS, PARTS, SINCE, Answer, Difference, Finding, Place, Proof, Report, Spot, State, Today, decisions, explained, numbered
 
 URGENT, FEW_SOURCES, FEW = 5, 6, 12  # problems and sources that a page of paper has room for, and lines that a card repeats from its evidence
 VERDICTS = ("contradicted", "conflict", "partial", "insufficient", "out_of_scope", "supported")
@@ -129,7 +129,7 @@ class Composer:
     def about(self, item: Place, size: int = 140) -> Text:
         """The statement itself, or the two pages that belong together."""
         if item.kind == "statement":
-            return (Quote(shorten(item.text, size), item.language),)
+            return (Quote(shorten(item.text, size), item.language), *((" (", self.named("lost", item.today.became), ")") if item.today else ()))
         return self.words("page as written" if item.kind == "page" else "version as original", page=Code(item.spot.path))
 
     def difference(self, item: Difference, size: int = 90) -> Text:
@@ -256,8 +256,11 @@ class Composer:
         w, report = self.words, self.report
         verdicts = report.total("answers", "verdict").counts
         opened = report.total("open", "kind").counts
+        became = Counter(f.became for f in report.findings if f.earlier)
+        carried = report.total("answers", "basis").counts.get("imported", 0)
         rows = [(w("affected"), self.link((str(report.count("affected")),), "findings", brief)),
-                (w("answers"), joined(((self.named("verdict", v), " ", *self.link((str(verdicts[v]),), f"v-{v}", brief)) for v in VERDICTS if v in verdicts), " · ") or ("0",)),
+                *([(w("earlier audit"), joined(((self.named("became", k), " ", *self.link((str(became[k]),), "earlier", brief)) for k in BECAME if became[k]), " · "))] if became else []),
+                (w("answers"), joined(((self.named("verdict", v), " ", *self.link((str(verdicts[v]),), f"v-{v}", brief)) for v in VERDICTS if v in verdicts), " · ") + ((". ", *w("carried", number=carried)) if carried else ()) or ("0",)),
                 *([] if report.hides("open") else [(w("unknown"), joined(((self.named("open", k), " ", *self.link((str(opened[k]),), f"o-{k}", brief)) for k in OPEN_KINDS if k in opened), " · ") or w("open none"))])]
         for table, by, group, order in (("causes", "status", "cause", LIVE), ("decisions", "kind", "decision", DECISIONS)):
             if report.count(table):
@@ -391,7 +394,7 @@ class Composer:
     def card(self, topic: Topic) -> Card:
         w, first = self.words, topic.first
         blocks: list[Block] = [self._standing(first)]
-        blocks += self._where(topic) + self._differences(topic) + self._words(topic)
+        blocks += self._where(topic) + self._became(topic) + self._differences(topic) + self._words(topic)
         facts: list[tuple[Text, Text]] = []
         told = list(dict.fromkeys(f.detail for f in topic.findings if f.detail))
         for text in [x for x in told if not any(y != x and y.startswith(x) for y in told)][:FEW]:
@@ -430,6 +433,39 @@ class Composer:
                 rows.append(Row((self.where(place), (self.named("language", place.language),), self.scope(place.scope) or ("–",), w.value(place.stated) if place.stated else self.about(place, 90), self.found(mine) or ("–",)), ident=item.id))
         return [drop(Table((w("place"), w("language"), w("scope"), w("stated"), w("observed")), tuple(rows), widths=(26, 11, 15, 20, 28)), (*self.hides("scopes", 2), *self.hides("evidence", 4)))]
 
+    def _became(self, topic: Topic) -> list[Block]:
+        """What an earlier audit had read, and what stands there now. Nobody judges anything here."""
+        w, rows = self.words, []
+        for item in topic.findings:
+            for x in item.earlier:
+                place = self.places[x.place]
+                rows.append(Row(((Name(item.origin),) if item.origin else ("–",), self.where(place), (Quote(shorten(x.said, 400), place.language),), self.today(x.now, place)), ident=item.id))
+        if not rows:
+            return []
+        table = Table((w("old number"), w("place"), w("audit read"), w("today")), tuple(rows), widths=(12, 20, 32, 36))
+        return [Heading(4, w("became")), drop(table, () if any(f.origin for f in topic.findings) else (0,))]
+
+    def today(self, now: Today, place: Place, size: int = 400) -> Text:
+        """What became of a sentence that somebody recorded, with the words of today."""
+        said = (self.named("became", now.became),)
+        if not now.text:
+            return said
+        where = self.words("in a longer one" if now.became == "unread" else "most similar" if now.near else "at its line", line=now.line or "–")
+        return (*said, ". ", *where, ": ", Quote(shorten(now.text, size), place.language))
+
+    def earlier(self) -> list[Block]:
+        """Every finding of an earlier audit by its own number, with what became of it."""
+        w, rows = self.words, []
+        for item in sorted((f for f in self.report.findings if f.earlier), key=lambda f: (f.audit or "", numbered(f.origin or ""), f.id)):
+            first = next(x for x in item.earlier if x.now.became == item.became)
+            place, target = self.places[first.place], anchor("f", item.id)
+            rows.append(Row(((Name(item.origin),) if item.origin else ("–",), self.link((Name(shorten(item.title, 140)),), target, False), (*self.where(place), *((" ", *w("and more", number=len(item.earlier) - 1)) if len(item.earlier) > 1 else ())), self.today(first.now, place, 160), (self.named("status", item.status),)),
+                            tags=self.tags([item], places=item.places), ident=item.id))
+        if not rows:
+            return []
+        table = Table((w("old number"), w("problem"), w("place"), w("became"), w("status")), tuple(rows), widths=(10, 26, 20, 32, 12))
+        return [Heading(2, w("earlier audit"), "earlier"), Paragraph(w("earlier intro"), "note"), drop(table, () if any(f.origin for f in self.report.findings) else (0,))]
+
     def _differences(self, topic: Topic) -> list[Block]:
         w, rows = self.words, []
         several = len(topic.places) > 1
@@ -462,7 +498,7 @@ class Composer:
         for ident in topic.places:
             for answer in self.at[ident]:
                 if answer.id not in own:
-                    row = ((self.named("question", answer.question),), (self.named("verdict", answer.verdict),), self.found([answer]) or ("–",))
+                    row = ((self.named("question", answer.question),), (self.named("verdict", answer.verdict), *((" (", self.named("basis", answer.basis), ")") if answer.basis == "imported" else ())), self.found([answer]) or ("–",))
                     rows.setdefault(row, Row(row))
         return [Heading(4, w("also decided")), Table((w("question"), w("answer"), w("evidence")), tuple(list(rows.values())[:FEW]), widths=(35, 25, 40))] if rows else []
 
@@ -571,7 +607,7 @@ class Composer:
 
     def detailed(self) -> Document:
         w = self.words
-        blocks = [*self.opening(), Heading(2, w("summary"), "summary"), *self.matrix(False), self.figures(False), *self.next_steps(), *self.shared_causes(), *self.findings(), *self.open_rows(), *self.changes(), *self.statements(), *self.evidence(), *self.sources(), *self.limits(False)]
+        blocks = [*self.opening(), Heading(2, w("summary"), "summary"), *self.matrix(False), self.figures(False), *self.next_steps(), *self.shared_causes(), *self.findings(), *self.earlier(), *self.open_rows(), *self.changes(), *self.statements(), *self.evidence(), *self.sources(), *self.limits(False)]
         return Document(self.language, self._title("report"), False, tuple(blocks), self.choices(blocks), w.text("contents"), w.text("skip"))
 
     def _title(self, key: str) -> str:

@@ -11,7 +11,7 @@ from typing import Any
 
 from ..domain.wire import plain
 from .document import visible
-from .view import FORMAT, SCHEMA, TABLES, Answer, Place, Report, Value, affected, scope_text, to_wire
+from .view import FORMAT, SCHEMA, TABLES, Answer, Finding, Place, Report, Value, affected, scope_text, to_wire
 
 ROWS = {"sources": "source", "findings": "finding", "places": "place", "answers": "answer", "proofs": "proof", "open": "open", "causes": "cause"}
 # Spreadsheet programs run a cell that starts like this. Some skip spaces first, and some accept the wide forms.
@@ -50,6 +50,17 @@ def _place(item: Place) -> tuple[str | int | None, ...]:
     return item.spot.source, item.spot.path, item.spot.start_line, item.spot.inside, item.language, item.edition or "", item.state, scope_text(item.scope)
 
 
+def _today(item: Place) -> tuple[str, str]:
+    """What the page says now, only if it does not have the statement any more."""
+    return (item.today.became, item.today.text) if item.today else ("", "")
+
+
+def _earlier(item: Finding, place: Place) -> tuple[str, str, str]:
+    """The sentence that an earlier audit had read, what became of it, and what stands there now."""
+    found = next((x for x in item.earlier if x.place == place.id), None)
+    return (found.said, found.now.became, found.now.text) if found else ("", *_today(place))
+
+
 PLACE = ("source", "path", "line", "position", "language", "edition", "state", "scope")
 
 
@@ -70,9 +81,9 @@ def tables(report: Report) -> Iterator[Table]:
             stated = "\n".join(d.written for d in other if d.written) or told(place.stated)
             shown = "\n".join(d.shown for d in other if d.shown) if other else observed
             lines.append((item.id, item.status, item.severity, item.owner, item.type, ", ".join(sorted({a.question for a in mine})), item.title, place.text, *_place(place), stated, shown, item.detail,
-                          item.impact, item.fix, item.reason, item.cause or "", item.since or "", where, len(item.places), place.id, "\n".join(a.id for a in mine), cited, *words.get((item.cause, ident), ("", ""))))
+                          item.impact, item.fix, item.reason, item.cause or "", item.since or "", where, len(item.places), place.id, "\n".join(a.id for a in mine), cited, *words.get((item.cause, ident), ("", "")), item.origin or "", item.audit or "", *_earlier(item, place)))
     yield Table("findings", ("finding", "status", "severity", "owner", "type", "question", "title", "statement", *PLACE, "stated", "observed", "detail", "impact", "fix", "reason", "cause", "since",
-                             "evidence", "places", "place", "answers", "evidence_ids", "words_before", "words_after"), tuple(lines))
+                             "evidence", "places", "place", "answers", "evidence_ids", "words_before", "words_after", "number", "audit", "earlier_statement", "became", "today"), tuple(lines))
     by_place: dict[str, list[Answer]] = {}
     for answer in report.answers:
         if answer.current:
@@ -84,9 +95,9 @@ def tables(report: Report) -> Iterator[Table]:
         for answer in by_place.get(place.id) or (None,):
             where, observed, cited = seen([answer] if answer else [])
             lines.append((place.id, place.kind, place.text, *_place(place), told(place.stated), place.standing, place.found, *((answer.question, answer.verdict, answer.before or "", answer.basis, answer.reason,
-                          answer.actor, answer.decided_at or "") if answer else ("",) * 7), observed, where, answer.id if answer else "", cited))
+                          answer.actor, answer.decided_at or "") if answer else ("",) * 7), observed, where, answer.id if answer else "", cited, *_today(place)))
     yield Table("statements", ("place", "kind", "statement", *PLACE, "stated", "standing", "found", "question", "verdict", "before", "basis", "reason", "actor", "decided_at", "observed", "evidence",
-                               "answer", "evidence_ids"), tuple(lines))
+                               "answer", "evidence_ids", "became", "today"), tuple(lines))
     yield Table("evidence", ("evidence", "source", "path", "line", "position", "status", "observed", "excerpt", "limits", "snapshot"),
                 tuple((p.id, p.spot.source, p.spot.path, p.spot.start_line, p.spot.inside, p.status, told(p.observed), p.excerpt, "\n".join(p.limitations), p.snapshot) for p in report.proofs))
     known = {f.id: f for f in report.findings}

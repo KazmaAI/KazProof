@@ -17,7 +17,7 @@ from ..evidence.view import View
 from ..observe import affected
 from ..project import Project, load_project
 from ..storage.store import Change, Clock, Store, system_clock
-from . import comparing, extracting, linking, pairing, surface
+from . import comparing, extracting, linking, pairing, present, surface
 from .capture import completeness, current_view, dated, latest_snapshot, source_record, take, view_of
 from .findings import WAITS, findings_for, lapse, regressed
 from .following import Captures, evaluated, looked, silent
@@ -312,7 +312,8 @@ READING = {"unread_pages": "that could not be read", "partial_pages": "read in p
 
 def summary_line(state: dict[str, Any]) -> str:
     verdicts = {k: n - (state["undecided"] if k == "insufficient" else 0) for k, n in state["verdicts"].items()}
-    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
+    carried = state["basis"].get("imported", 0)
+    parts = [f"{n} {k}" for k, n in verdicts.items() if n > 0] + ([f"{carried} of these said by the earlier audit only"] if carried else []) + [f"{count(n, noun)} {told[k]}" for name, (noun, told) in WHOLE.items() for k, n in state[name].items()] + ([f"{state['unlinked']} without evidence"] if state["unlinked"] else [])
     return ", ".join([*parts, f"{count(state['review'] + state['undecided'], 'statement')} waiting for a person", count(open_findings(state), "open finding") + (f" ({_owners(state)})" if open_findings(state) else ""),
                       *([count(sum(state["comparisons"].values()), "point") + " to review in documents"] if state["comparisons"] else []),
                       *([count(state["undocumented"], "public name") + " in no document"] if state["undocumented"] else []),
@@ -351,8 +352,8 @@ def audit(config: Path, *, as_of: str | None = None, capture: bool = True, state
         silent = extracting.unread(store, read, extracting.extracted(store))
     gaps = [{"source": x["source"], **g} for x in reports for g in x["gaps"]] + silent + links.notes + shown.notes + pairs.notes + (public.notes if public else [])
     partial = incomplete(state) or completeness(reports) != "complete"
-    opened = open_findings(state)
-    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]),
+    opened, carried = open_findings(state), state["basis"].get("imported", 0)
+    lines = [f"Evaluated at {moment}", *table([*state["verdicts"].items(), *([("said by the earlier audit only", carried)] if carried else []), *((f"{noun}s {told[k]}", n) for name, (noun, told) in WHOLE.items() for k, n in state[name].items()), ("open findings", f"{opened}  ({_owners(state)})" if opened else 0), ("not linked", state["unlinked"]),
                                                ("statements waiting for a person", state["review"] + state["undecided"]),
                                                *([("points to review in documents", f"{sum(state['comparisons'].values())}  ({', '.join(f'{k} {n}' for k, n in state['comparisons'].items())})")] if state["comparisons"] else []),
                                                *([("statements that nobody classified", state["unclassified"])] if state["unclassified"] else []),
@@ -394,12 +395,12 @@ def explain(config: Path, ident: str, *, as_of: str | None = None, state_dir: Pa
         else:
             raise InvalidInput("explain expects a claim, occurrence, decision or finding ID")
         worker = assessor(store, project, moment)
-        pair = any(o.method in PAIRED for o in occurrences)
+        pair, today = any(o.method in PAIRED for o in occurrences), present.Today(store, worker.view)
         places, lines = [], [*about, claim.text, *table([("claim", claim.ref), *([] if pair else [("scope", _scope(claim.scope)), ("states", _predicate(claim))])])]
         for occurrence in occurrences:
             items = worker.assess(occurrence.id)
-            place = {"occurrence": r.to_wire(occurrence), "questions": []}
-            lines.append(f"{title(store, occurrence.id)}  {occurrence.language}  {occurrence.status}")
+            place = {"occurrence": r.to_wire(occurrence), "questions": [], **(now := today.beside(occurrence))}
+            lines += [f"{title(store, occurrence.id)}  {occurrence.language}  {occurrence.status}", *(f"  {x}" for x in (present.told(now["today"]) if now else ()))]
             for item in items:
                 place["questions"].append(_question(store, item))
                 if item.decision is None:

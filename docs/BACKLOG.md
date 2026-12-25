@@ -30,6 +30,7 @@ withdrawn  0
 documents  4
 groups     0
 winter  full  6 claims, 6 findings, 0 withdrawn
+No source was read yet, so nobody can tell whether the sentences of this audit stand in your documents. Read them first with kazproof snapshot
 Imported verdicts are attributed to the earlier audit. They are not verified by this workspace.
 
 $ kazproof snapshot project.toml
@@ -41,6 +42,7 @@ $ kazproof audit project.toml
 Evaluated at 2027-07-02T00:00:00Z
 contradicted                     5
 insufficient                     1
+said by the earlier audit only   6
 pages shown as written           4
 translations as the original     2
 open findings                    6  (docs 6)
@@ -49,7 +51,53 @@ statements waiting for a person  0
 Incomplete. Use kazproof next for the work that is left, or kazproof explain with a claim.
 ```
 
-An imported verdict is what somebody said in January. KazProof keeps it, but it does not count as verified. The findings already form groups, because the old audit named the same line of the product and the same correction for four of them.
+This archive says itself which sources of the project it means. Most audits do not, so look first with `--dry-run`. It writes nothing, and it counts how many of the old sentences and of the places of evidence are found:
+
+```console
+$ kazproof import project.toml audit --dry-run --map documents=site
+Dry run. Nothing was written.
+This audit was imported before with other sources. 6 statements would lie in the chosen ones now, and what was decided here stays.
+claims     6
+findings   6
+withdrawn  0
+documents  4
+groups     0
+winter  full  6 claims, 6 findings, 0 withdrawn
+Of 6 old sentences, the words of 0 are in the chosen sources
+  6 are on pages that the chosen source does not have
+Of 2 places of evidence, 2 are there
+Warning: most of the old sentences were not found. The chosen source does not have these pages, so it is probably another one
+These sources fit better, 6 sentences and 2 places of evidence are found with them:
+  --map documents=guide --map product=product
+Imported verdicts are attributed to the earlier audit. They are not verified by this workspace.
+```
+
+If most sentences are not found, that is a warning. If other sources fit clearly better, the command names them. `--map documents=guide` takes one source for all documents. An audit of a whole product often names its paths from the top, such as `Help/en/start.md` and `Website/index.html`, and there each folder is a source of its own. Then the beginning of a path gets the source: `--map Help/=guide --map Website/=site`. In the source the path goes on without this beginning. If the pages lie deeper there, name that folder as well, such as `--map Help/=guide/v2/`. The longest beginning counts, for documents and for evidence. A beginning that no path has is refused.
+
+Did you import with the wrong sources? Import the same audit again with the right ones. The statements move there, and what was decided here stays.
+
+An imported verdict is what somebody said in January. KazProof keeps it, but it does not count as verified. That is why the check counts it apart.
+
+Which of the old sentences are still there? This list has the numbers of the old audit. It compares only words, and it says so.
+
+```console
+$ kazproof review earlier project.toml --text F-1
+1 finding of an earlier audit
+  the sentence still stands there  1
+
+F-1  High  open  Its sentence still stands there
+  How long export files are kept
+  guide/en/export.md:3  Export files are kept for 30 days.
+  finding:68b83de14b11cf3365d6b88c
+
+This compares words and judges nothing. A sentence that is not there any more can be corrected, moved or only put in another way
+```
+
+Was a sentence corrected before you imported the audit? Then no capture of KazProof shows the mistake. Confirm the cause and use `fix applied` as below. KazProof records the most similar sentence of today, somebody compares it with the evidence, and somebody who did not record it verifies it.
+
+If a page has other words now, the list shows the most similar sentence of today. `--became changed` lists only those, and `--became gone` what stood on pages that are not there any more. Every other list and every report tells an old sentence in the same way: never as the text of today, if the page does not have it.
+
+The findings already form groups, because the old audit named the same line of the product and the same correction for four of them.
 
 ```console
 $ kazproof group list project.toml
@@ -104,6 +152,7 @@ Evaluated at 2027-07-02T00:00:00Z
 contradicted                     4
 insufficient                     1
 supported                        1
+said by the earlier audit only   1
 pages shown as written           4
 translations as the original     2
 open findings                    6  (docs 6, 1 to verify)

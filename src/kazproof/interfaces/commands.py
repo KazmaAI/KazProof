@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, executing, extracting, fixing, grouping, importing, inbox, keeping, listing, observing, overview, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
+from ..app import answering, approving, assisting, auditing, authoring, baselines, capture, changing, commenting, comparing, connectors, dashboard, earlier, executing, extracting, fixing, grouping, importing, inbox, keeping, listing, observing, overview, present, prompting, reading, recalling, referencing, releasing, reporting, reviewing, searching, settings, showing, sites, skills, starting, surface, tracing, translations, trialing, upcoming, verifying, viewing, workspace
 from ..app.outcome import Outcome, quoted
 from ..domain import records as r
 from ..domain.errors import InvalidInput, NotPermitted
@@ -323,6 +323,12 @@ def register(commands) -> None:
     cmd = _add(group, "show", "show one piece of review work with both sides, the reason, the possible answers and its history", lambda a: showing.show(a.config, a.id, actor=a.actor, state_dir=a.state_dir), shared=True)
     cmd.add_argument("id", help="finding, comparison, decision, statement or recheck, as review search and next name it")
     cmd.add_argument("--actor", default="operator", metavar="NAME", help="who would answer. Some answers need another person than the one before")
+    cmd = _add(group, "earlier", "list the findings of an earlier audit by their own numbers, with what became of the sentence of each", lambda a: earlier.listing(a.config, audit=a.audit, became=a.became, text=a.text, skip=a.skip, limit=a.limit, state_dir=a.state_dir))
+    cmd.add_argument("--audit", metavar="NAME", help="only findings of this earlier audit")
+    cmd.add_argument("--became", action="append", default=[], choices=present.BECAME, help="only these, repeatable. stands: the sentence is still there. changed: the page does not have it now. gone: the page is not there. unread: nobody can tell")
+    cmd.add_argument("--text", default="", metavar="WORDS", help="only what holds all of these words, such as an old number")
+    cmd.add_argument("--skip", type=_number, default=0, metavar="N", help="leave out the first ones")
+    cmd.add_argument("--limit", type=_number, default=earlier.SHOWN, metavar="N", help=f"how many to show, at most {earlier.MOST}")
     cmd = _add(group, "decide", "record a decision on the current evidence of a claim or one of its places",
                lambda a: reviewing.decide(a.config, a.id, verdict=a.verdict, reason=a.reason, question=a.question, as_of=a.as_of,
                                           seen=a.seen, state_dir=a.state_dir, actor=a.actor))
@@ -646,8 +652,8 @@ def register(commands) -> None:
                lambda a: importing.run_import(a.config, a.archive, mapping=_pairs(a.map, "--map"), name=a.name, dry_run=a.dry_run,
                                               keep_local=a.keep_local, state_dir=a.state_dir, actor=a.actor))
     cmd.add_argument("archive", type=Path, help="directory or ZIP file, opened read-only")
-    cmd.add_argument("--map", action="append", default=[], metavar="NAMESPACE=SOURCE",
-                     help="bind documents, evidence or a citation prefix to a configured source")
+    cmd.add_argument("--map", action="append", default=[], metavar="NAME=SOURCE",
+                     help="which source holds the documents, the evidence or a citation prefix of the earlier audit, repeatable. Use Help/=guide for all paths that begin with Help/, if the source holds them without it, and Help/=guide/old/ if they lie in a folder of the source")
     cmd.add_argument("--name", default="ledger", help="namespace for a flat ledger that does not name itself")
     cmd.add_argument("--dry-run", action="store_true", help="check and reconcile without writing")
     cmd.add_argument("--keep-local", action="store_true", help="skip records that were reviewed here since the last import")

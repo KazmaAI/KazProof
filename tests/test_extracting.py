@@ -242,7 +242,9 @@ class RereadingTests(ExtractionCase):
         old = self.one("Basic keeps")
         self.edit("keeps exports for 30 days", "keeps exports for 60 days")
         planned = self.result("impact", self.config, code=1)
-        self.assertEqual(self.one("Basic keeps"), old)  # A preview changes nothing.
+        now = self.one("Basic keeps")
+        self.assertEqual(now.pop("today")["text"], "Basic keeps exports for 60 days.")  # The preview read the page, and the record is still about the old words.
+        self.assertEqual(now, old)  # A preview changes nothing.
         done = self.result("watch", self.config, code=1)
         self.assertEqual([(x["before"], x["after"], x["text"]) for x in done["direct"]], [("supported", "contradicted", "Basic keeps exports for 60 days.")])
         self.assertEqual([planned[k] for k in ("direct", "gaps", "standing", "assessed")], [done[k] for k in ("direct", "gaps", "standing", "assessed")])

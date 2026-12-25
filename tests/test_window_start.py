@@ -1029,7 +1029,8 @@ class BrowserTests(PageCase):
         self.page.js("document.querySelector('details input').dispatchEvent(new Event('input'))")  # Something else was chosen, so the preview does not count any more.
         self.assertEqual(self.page.js("[...document.querySelectorAll('.foot .primary')].map((x) => x.innerText)"), [self.text("import.look")])
         self.press("import.look")
-        self.press("import.run", "#page .primary")
+        self.says("fit.never")  # Nobody read these documents yet, so whoever goes on does it knowingly.
+        self.press("import.anyway", "#page .foot button")
         self.says("import.done")
         self.assertEqual(self.result("workspace", "check", config)["records"]["claim"], 6)
         self.fine()

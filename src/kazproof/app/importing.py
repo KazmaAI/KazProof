@@ -12,12 +12,15 @@ import zipfile
 from .. import __version__
 from ..domain import records as r
 from ..domain.errors import Cancelled, InvalidInput, NotPermitted, UnsupportedSchema
+from ..domain.records import _relative as is_relative
 from ..domain.wire import canonical, digest, digest_bytes, loads, plain
+from ..evidence.assess import decision_id
 from ..project import Project, load_project
 from ..sources import audit as a
 from ..sources.archive import Archive
 from ..storage.blobs import write_atomic
 from ..storage.store import Clock, Store, system_clock
+from . import fitting
 from .capture import source_record
 from .findings import UNTOLD
 from .outcome import Outcome, count, table
@@ -39,6 +42,30 @@ def _activated() -> None:
     """Last step inside the activation transaction."""
 
 
+def _target(value: str, configured: Mapping[str, Any]) -> tuple[str, str]:
+    """The source of a mapping, and the folder in it that stands for the beginning on the side of the audit."""
+    name, _, folder = value.partition("/")
+    folder = folder.rstrip("/")
+    if name not in configured:
+        raise InvalidInput(f"--map names the unknown source {name}, configured sources are {', '.join(configured)}")
+    if folder and not is_relative(folder):
+        raise InvalidInput(f"--map expects a folder inside of the source {name}, not {folder}")
+    return name, f"{folder}/" if folder else ""
+
+
+def used(audit: a.Audit) -> Iterator[tuple[str, str]]:
+    """Every path that the audit names, with the name that says where it lies."""
+    for item in audit.passes:
+        for row in item.claims:
+            yield DOCUMENTS, row.data["doc"]
+            for token in row.data.get("evidence", ()):
+                space, path, *_ = a.citation(token)
+                yield space or EVIDENCE, path
+            for path in row.data.get("evidence_files", ()):
+                space, relative = a.namespace(path)
+                yield space or EVIDENCE, relative
+
+
 class Converter:
     """Deterministic record sequence for an audit. The same archive always yields the same revisions."""
 
@@ -49,11 +76,12 @@ class Converter:
         self.groups: dict[str, str] = {}  # finding to group, as far as the passes were read
         self.notes: list[str] = []
         configured = {s.id: s for s in project.sources}
-        for name in mapping.values():
-            if name not in configured:
-                raise InvalidInput(f"--map names the unknown source {name}, configured sources are {', '.join(configured)}")
+        self.targets = {name: _target(value, configured) for name, value in mapping.items()}
         self.mapping = {**{k: v for k, v in audit.namespaces.items() if v in configured}, **mapping}
+        self.targets = {**{k: (v, "") for k, v in audit.namespaces.items() if v in configured}, **self.targets}
         self.configured = configured
+        self.folders = sorted((k for k in mapping if k.endswith("/")), key=len, reverse=True)  # The longest beginning of a path says most about it.
+        self._reached(mapping)
 
     def id(self, kind: str, *parts: Any) -> str:
         return r.make_id(kind, self.audit.name, *parts)
@@ -61,8 +89,8 @@ class Converter:
     def source(self, namespace: str) -> str:
         """Configured source for a namespace, otherwise a placeholder that has no captured content."""
         if namespace not in self.sources:
-            if namespace in self.mapping:
-                record = source_record(self.project, self.configured[self.mapping[namespace]])
+            if namespace in self.targets:
+                record = source_record(self.project, self.configured[self.targets[namespace][0]])
             else:
                 name = f"{self.audit.name}.{namespace}"
                 role = "publication" if namespace == DOCUMENTS else "behavior"
@@ -70,6 +98,23 @@ class Converter:
                                         connector="archive", role=role)
             self.sources[namespace] = record
         return self.sources[namespace].id
+
+    def _reached(self, mapping: Mapping[str, str]) -> None:
+        """A folder that begins no path of the audit is a mistake. A name that nothing uses is told, because an archive can bring it for another project."""
+        paths = [(space, path) for space, path in used(self.audit)]
+        for name in self.folders:
+            if not is_relative(name[:-1]):
+                raise InvalidInput(f"--map expects the beginning of a path such as Help/, not {name}")
+            if not any(space in (DOCUMENTS, EVIDENCE) and path.startswith(name) for space, path in paths):
+                raise InvalidInput(f"--map names the folder {name}, and no path of the earlier audit begins with it")
+        spaces = {space for space, _ in paths}
+        self.notes += [f"--map names {name}, which this earlier audit does not use." for name in mapping if not name.endswith("/") and name not in spaces and name not in (DOCUMENTS, EVIDENCE)]
+
+    def at(self, namespace: str, path: str) -> tuple[str, str]:
+        """The source that holds a path of the audit, and the path in it. A folder of the audit counts before the name of the whole."""
+        key = next((x for x in self.folders if path.startswith(x)), None) if namespace in (DOCUMENTS, EVIDENCE) else None
+        source = self.source(key or namespace)
+        return source, self.targets.get(key or namespace, ("", ""))[1] + path.removeprefix(key or "")
 
     def emit(self, record: r.Record, *, ignore_origin: bool = False) -> r.Record | None:
         """Number the revision. Return None if nothing changed since the previous pass."""
@@ -138,11 +183,11 @@ class Converter:
                           extra=extra or None, disposition="unclassified", **common), True
             claim_ref = self.heads[ident].ref
             lines = [int(n) for n in (data["line"], *data.get("also_at", []))]
-            documents = self.source(DOCUMENTS)
+            documents, page = self.at(DOCUMENTS, data["doc"])
             for position, line in enumerate(lines):
                 related = {"translation_of": "english_claim_id", "copy_of": "repo_claim_id"}
                 yield r.Occurrence(
-                    id=self.id("occurrence", name, position), claim=claim_ref, source=documents, path=data["doc"],
+                    id=self.id("occurrence", name, position), claim=claim_ref, source=documents, path=page,
                     locator=r.Locator(start_line=line, end_line=line), language=data["lang"], state="unknown", method="import",
                     edition=data.get("edition"), origin=self.origin(row, name, item),
                     **{k: self.id("occurrence", data[v], 0) for k, v in related.items() if v in data}, **common), True
@@ -152,8 +197,8 @@ class Converter:
                 position += 1
             question = data.get("question", "behavior")
             cited = [a.citation(token) for token in data.get("evidence", [])]
-            spaces = {space or EVIDENCE for space, *_ in cited} | {DOCUMENTS}
-            read_at = {self.source(name): item.revisions[name] for name in sorted(spaces & item.revisions.keys())}
+            spots = sorted({(space or EVIDENCE, path) for space, path, *_ in cited} | {(DOCUMENTS, data["doc"])})
+            read_at = {self.at(space, path)[0]: item.revisions[space] for space, path in spots if space in item.revisions}
             for space, path, start, end in dict.fromkeys(cited):
                 yield from self._selector(ident, question, space, path, "lines", (start, end))
             for path in dict.fromkeys(data.get("evidence_files", [])):
@@ -188,7 +233,7 @@ class Converter:
             status = data["status"].lower()
             unread = str(data.get("remaining_work") or "")
             yield r.Coverage(
-                id=self.id("coverage", data["doc"], data["lang"]), source=self.source(DOCUMENTS), path=data["doc"], method="import",
+                id=self.id("coverage", data["doc"], data["lang"]), **dict(zip(("source", "path"), self.at(DOCUMENTS, data["doc"]))), method="import",
                 status="partial" if sample and status == "checked" else status, sample=sample, language=data["lang"],
                 completed=(str(data["review_range"]),) if data.get("review_range") else (),
                 excluded=(r.Gap(subject=data["doc"], reason="remaining work", detail=unread),) if unread else (),
@@ -197,7 +242,7 @@ class Converter:
     def _selector(self, claim: str, question: str, space: str | None, path: str, form: str,
                   lines: tuple[int, ...]) -> Iterator[tuple[r.Record, bool]]:
         common = dict(rev=1, project=self.project.project)
-        source = self.source(space or EVIDENCE)
+        source, path = self.at(space or EVIDENCE, path)
         ident = r.make_id("selector", source, form, path, *lines)
         yield r.Selector(id=ident, source=source, form=form, path=path, lines=lines,
                          dependency="value" if lines else "context", **common), True
@@ -284,10 +329,84 @@ def _activate(store: Store, run, report: dict[str, Any], sources: Iterable[r.Sou
     return report
 
 
-def _finished(report: Mapping[str, Any], run: str, *, repeated: bool = False) -> Outcome:
-    result = {**plain(report), "already_imported": repeated}
+# The same audit with other sources ------------------------------------------------------------------------------------------
+
+def _last(store: Store, name: str) -> r.Run | None:
+    """The import of an audit with this name that counts now."""
+    return next((x for x in reversed(store.runs("import")) if x.status == "completed" and x.stats.get("archive") == name), None)
+
+
+def _only_places(old: r.Record, new: r.Record) -> bool:
+    """Whether two readings of one row differ only in where its document or its evidence lies."""
+    if old.kind != new.kind:
+        return False
+    if old.kind in ("occurrence", "coverage"):
+        return replace(old, source=new.source, path=new.path) == new
+    return old.kind == "decision" and replace(old, extra=new.extra) == new and {**(old.extra or {}), "revisions": None} == {**(new.extra or {}), "revisions": None}
+
+
+def _elsewhere(store: Store, converter: Converter) -> int:
+    """How many statements or their evidence would lie elsewhere, if that is all in which this import differs from what is recorded. Otherwise nothing, and the usual checks decide."""
+    for record in converter.records():
+        old = store.find(record.ref)
+        if old is None:
+            if record.kind not in ("selector", "binding"):
+                return 0  # The audit itself has more than before.
+        elif old != record and not _only_places(old, record):
+            return 0
+    moved = set()
+    for new in converter.heads.values():
+        now = store.find(new.id)
+        if new.kind == "occurrence" and (now.source, now.path) != (new.source, new.path):
+            moved.add(r.split_ref(new.claim)[0])
+        elif new.kind == "binding" and (now is None or now.role == "none" and new.role != "none" and now.method is None):
+            moved.add(new.claim)
+    return len(moved)
+
+
+def _move(store: Store, run: Any, report: dict[str, Any], converter: Converter, *, actor: str) -> dict[str, Any]:
+    """Look for the statements in the sources that were named now. What people decided here stays, and so does a statement whose words somebody corrected here."""
+    written, kept, placed = 0, [], {}
+    with store.change("import", actor=actor, reason=f"Imported {report['archive']} again with other sources", run=run) as change:
+        for source in converter.sources.values():
+            if store.find(source.id) is None:
+                change.save(source)
+        for new in converter.heads.values():
+            now = store.find(new.id)
+            if new.kind in ("selector", "binding"):
+                if now is None or new.kind == "binding" and now.role != new.role and now.method is None:
+                    written += change.save(new if now is None else replace(now, role=new.role)).rev > 0
+            elif new.kind == "occurrence" and (now.source, now.path) != (new.source, new.path):
+                if r.split_ref(now.claim)[0] != r.split_ref(new.claim)[0]:
+                    kept.append(new.origin.id)
+                    continue
+                placed[new.id] = change.save(replace(now, source=new.source, path=new.path, locator=new.locator, snapshot=None, quote_digest=None, page=None, status=new.status, state="removed" if now.state == "removed" else new.state))
+            elif new.kind == "coverage" and (now.source, now.path) != (new.source, new.path):
+                change.save(replace(now, source=new.source, path=new.path))
+                written += 1
+            elif new.kind == "decision" and (place := placed.get(r.split_ref(now.occurrence)[0])) is not None:
+                answer = store.find(decision_id(place.id, now.question))
+                if answer is None or answer.basis == "imported":  # The next evaluation takes the old answer over once more, now with the evidence that is meant. What a person said stays.
+                    change.save(replace(now, occurrence=place.ref, extra=new.extra))
+                    written += 1
+        for claim in [x.id for x in converter.heads.values() if x.kind == "claim"]:
+            for link in store.referrers(claim, kind="binding", role="claim"):
+                if link.id not in converter.heads and link.role != "none" and link.method is None and store.event_of(f"{link.id}@1")[2] == "import":
+                    change.save(replace(link, role="none"))  # It named a place in a source that is not meant any more.
+                    written += 1
+        report = {**report, "activated": True, "records": written + len(placed), "kept_local": sorted(set(kept))}
+        run.finish("completed", report)
+    return report
+
+
+def _finished(report: Mapping[str, Any], run: str, *, repeated: bool = False, fit: Mapping[str, Any] | None = None) -> Outcome:
+    """`fit` tells whether the audit belongs to the chosen sources. It is about this moment, so no run keeps it."""
+    result = {**plain(report), "already_imported": repeated, **({"fit": plain(fit)} if fit else {})}
     lines = ["This input was imported before. Nothing changed." if repeated else
              f"Imported {report['archive']}." if report.get("activated") else "Dry run. Nothing was written."]
+    if report.get("moved") and not repeated:
+        lines.append(f"This audit was imported before with other sources. {count(report['moved'], 'statement')} {'lie' if report.get('activated') else 'would lie'} in the chosen ones now, and what was decided here stays.")
+        lines += [f"{count(len(report['kept_local']), 'statement')} stayed where they were, because somebody corrected their words here: {', '.join(report['kept_local'][:10])}"] if report.get("kept_local") else []
     lines += table(report["unique"].items())
     for item in report.get("passes", ()):
         lines.append(f"{item['id']}  {item['scope']}  {count(item['claims'], 'claim')}, {count(item['findings'], 'finding')}, {item['withdrawn']} withdrawn")
@@ -296,6 +415,7 @@ def _finished(report: Mapping[str, Any], run: str, *, repeated: bool = False) ->
     if report.get("without_finding"):
         lines.append(f"{len(report['without_finding'])} incorrect claims have no finding in the archive.")
     lines += list(report.get("notes", ()))
+    lines += fitting.lines(fit) if fit else ()
     lines.append("Imported verdicts are attributed to the earlier audit. They are not verified by this workspace.")
     return Outcome("import", result, lines, run=run)
 
@@ -317,17 +437,26 @@ def run_import(config: Path, source: Path, *, mapping: Mapping[str, str] | None 
         converter = Converter(audit, project, mapping, blobs)
         key = digest([IMPORTER, audit.name, audit.form, sorted(blobs.items()), sorted(converter.mapping.items()), keep_local,
                       plain(archive.read_digests.get("archive.json"))])
+        last, moved = _last(store, audit.name), 0
+        if last is not None and last.input_digest != key:
+            moved = _elsewhere(store, converter)
+            converter = Converter(audit, project, mapping, blobs)  # It counts revisions and has to begin at the front.
         if dry_run:
             found = sum(1 for _ in converter.records())
-            return _finished({**describe(audit, converter), "activated": False, "records": found}, "")
-        if done := store.completed_run("import", key):
+            return _finished({**describe(audit, converter), "activated": False, "records": found, **({"moved": moved} if moved else {})}, "", fit=fitting.look(store, project, audit, converter.targets))
+        if (done := store.completed_run("import", key)) and not moved:
             return _finished(done.stats, done.id, repeated=True)
         for data in audit.members.values():
             store.blobs.put(data)
         run = store.start_run("import", key, owner=actor)
+        if moved:
+            for _ in converter.records():
+                pass
+            report = _move(store, run, {**describe(audit, converter), "moved": moved}, converter, actor=actor)
+            return _finished(report, run.id, fit=fitting.look(store, project, audit, converter.targets))
         _pull(store, run, converter.records())
         report = _activate(store, run, describe(audit, converter), converter.sources.values(), actor=actor, keep_local=keep_local)
-        return _finished(report, run.id)
+        return _finished(report, run.id, fit=fitting.look(store, project, audit, converter.targets))
 
 
 # Portable export ---------------------------------------------------------------------------

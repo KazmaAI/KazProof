@@ -19,7 +19,7 @@ from ..extract.text import squash
 from ..project import Project, load_project
 from ..review import causes
 from ..storage.store import Change, Clock, Store, system_clock
-from . import comparing, suggesting
+from . import comparing, present, suggesting
 from .auditing import assessor, evaluated, inputs, keep, moment_of, waiting
 from .capture import current_view
 from .findings import beside, decided, findings_for
@@ -496,9 +496,10 @@ def drop(store: Store, change: Change, found: Iterable[r.Occurrence], *, actor: 
             change.save(replace(packet, status="answered", assignee=actor))
 
 
-def lost(found: Iterable[r.Occurrence]) -> list[r.Occurrence]:
-    """Those that nobody finds in their documents any more."""
-    gone = [o for o in found if o.status == "missing"]
+def lost(store: Store, found: Iterable[r.Occurrence]) -> list[r.Occurrence]:
+    """Those that nobody finds in their documents any more. Of a sentence of an earlier audit the line can be known, although the page has other words."""
+    today = present.newest(store)
+    gone = [o for o in found if o.status == "missing" or o.status == "unresolved" and o.method == "import" and today.of(o).became == present.CHANGED]
     if not gone:
         raise Conflict("the statement is still in its document. Only one that kazproof watch could not find any more can be removed")
     return gone
@@ -510,7 +511,7 @@ def remove(config: Path, idents: list[str], *, reason: str, actor: str, seen: It
     if not reason.strip():
         raise InvalidInput("a removal needs a reason")
     with open_store(project, readonly=False, clock=clock) as store, untouched(store, seen):
-        found = lost(store.get(i) for ident in idents for i in places(store, ident)[0])
+        found = lost(store, (store.get(i) for ident in idents for i in places(store, ident)[0]))
         gone = {o.id for o in found}
         with store.change("remove", actor=actor, reason=reason.strip()) as change:
             drop(store, change, found, actor=actor)

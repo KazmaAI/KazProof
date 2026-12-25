@@ -8,6 +8,7 @@ from typing import Any
 
 from ....app import auditing
 from ....app.outcome import Outcome
+from ....app.present import BECAME
 from ....app.searching import KINDS, STATES
 from ....app.showing import SORTS, VERDICTS
 from ....domain.errors import InvalidInput
@@ -27,6 +28,10 @@ def _list(context: Context, given: Mapping[str, Any]) -> Outcome:
     chosen = [option(f"--{key}", value) for key in MANY for value in given.get(key, ())]
     more = [option(f"--{key}", given[key]) for key in ("text", "skip", "limit", "around") if key in given]
     return context.run("review", "search", PROJECT, *chosen, *more)
+
+
+def _earlier(context: Context, given: Mapping[str, Any]) -> Outcome:
+    return context.run("review", "earlier", PROJECT, *(option("--became", x) for x in given.get("became", ())), *(option(f"--{key}", given[key]) for key in ("audit", "text", "skip", "limit") if key in given))
 
 
 def _show(context: Context, given: Mapping[str, Any]) -> Outcome:
@@ -105,6 +110,8 @@ QUESTION = {"type": "string", "enum": ["behavior", "obligation", "publication", 
 PAGED = {"find": words("Words that have to occur"), "skip": {"type": "integer"}, "limit": {"type": "integer"}}
 ACTIONS: tuple[Action, ...] = (
     Action("review.list", "Find review work by its kind, state, document, language or words", {**IDENT, **MANY, "text": words("Words that all have to occur"), "skip": {"type": "integer"}, "limit": {"type": "integer"}, "around": words("ID whose place in the list is asked for")}, _list, ("project",)),
+    Action("review.earlier", "The findings of an earlier audit by their old numbers, with what became of the sentence of each", {**IDENT, "audit": words("Only this earlier audit"), "became": {"type": "array", "items": {"type": "string", "enum": list(BECAME)}}, "text": words("Words that all have to occur, such as an old number"),
+           "skip": {"type": "integer"}, "limit": {"type": "integer"}}, _earlier, ("project",)),
     Action("review.show", "One piece with both sides, the reason, the possible answers and its history", ID, _show, ("project", "id")),
     Action("review.decide", "Say what the evidence says about a statement", {**WHY, "verdict": {"type": "string", "enum": list(VERDICTS)}, "question": words("Which question is answered")}, _decide, (*NEEDS, "verdict"), long=True),
     Action("review.accept", "Two statements are about the same thing, and the governing one decides", WHY, lambda c, g: _answer(c, g, "accept"), NEEDS, long=True),

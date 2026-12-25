@@ -264,7 +264,7 @@ def refresh(store: Store, project: Project, sources: Iterable[str], *, actor: st
             report.gaps.append({"source": source.partition(":")[2], "subject": "*", "reason": "no_snapshot", "detail": "run kazproof snapshot first"})
             continue
         configured = next((s for s in project.sources if s.id == source.partition(":")[2]), None)
-        others = store.placed(source, METHOD, *PAIRED)
+        others = [o for o in store.placed(source, METHOD, *PAIRED) if o.method != "import" or store.get(o.claim).disposition != "unclassified"]  # Nobody compares a sentence of an earlier audit before somebody classified it. In place of the reading it would hide every difference.
         recorded = by_page(others)
         work, gone, same = _pages(store, view, version, recorded, configured)
         if others and (work or gone):
