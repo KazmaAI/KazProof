@@ -171,11 +171,17 @@ class Desk:
             same.setdefault("pieces", marking.pieces(same["text"], there))
         said["pieces"] = marking.pieces(said["text"], sorted(set(marks)))
 
+    def _spots(self, page: r.Occurrence, one: r.Evidence, point: Any) -> dict[str, str]:
+        """Where a difference stands on both sides if the files have no lines."""
+        selector = self.store.get(one.selector)
+        found = {"at": searching.at_line(self.store, selector.source, (one.locator.path if one.locator else None) or selector.path, point.line), "shown_at": searching.at_line(self.store, page.source, page.locator.path or page.path if page.locator else page.path, point.shown_line)}
+        return {k: v for k, v in found.items() if v and not v.startswith(":")}
+
     def _listed(self, piece: Piece, found: Iterable[r.Evidence]) -> None:
         """The differences of two whole pages. A finding names those that it is about."""
-        points = [p for _, p in searching.named(found, piece.record if piece.kind == "finding" else None, piece.decision.id if piece.decision else "")]
+        points = [(e, p) for e, p in searching.named(found, piece.record if piece.kind == "finding" else None, piece.decision.id if piece.decision else "")]
         if points:
-            piece.more["points"] = [{"kind": p.kind, "severity": p.severity, "told": p.told, "written": p.text, "shown": p.shown, "line": p.line, "shown_line": p.shown_line, "heading": list(p.heading), "open": p.open} for p in points[:DIFFERENCES]]
+            piece.more["points"] = [{"kind": p.kind, "severity": p.severity, "told": p.told, "written": p.text, "shown": p.shown, "line": p.line, "shown_line": p.shown_line, **self._spots(piece.place, e, p), "heading": list(p.heading), "open": p.open} for e, p in points[:DIFFERENCES]]
 
     def finding(self, item: r.Finding) -> Piece:
         answers = [self.store.get(d) for d in item.decisions]

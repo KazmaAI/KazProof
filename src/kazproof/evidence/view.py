@@ -99,6 +99,16 @@ class View:
         area = found.area(start, end)
         return text.locate(start, end, path=path, heading=heading, pointer=area.pointer or pointer, page=area.page, confidence=area.confidence, reader=found.reader)
 
+    def at_line(self, path: str, line: int) -> str:
+        """A line of the text as the file itself names the place: `:12`, or `page 3 box 72 60 118 72` in a file without lines."""
+        if self.transcript(path) is None:
+            return f":{line}"
+        text = self.text(path)
+        if not 0 < line <= text.line_count:
+            return ""
+        start = text.starts[line - 1]
+        return self.locate(path, start, max(start + 1, text.ends[line - 1])).inside
+
     def text(self, path: str) -> Text:
         def build() -> Text:
             if (found := self.transcript(path)) is not None:

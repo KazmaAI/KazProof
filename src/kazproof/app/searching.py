@@ -8,7 +8,7 @@ from typing import Any
 
 from ..compare.values import show
 from ..domain import records as r
-from ..domain.errors import InvalidInput
+from ..domain.errors import InvalidInput, KazProofError
 from ..domain.wire import digest
 from ..evidence.links import PAIRED, decisions
 from ..evidence.points import key, points_of
@@ -17,6 +17,7 @@ from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
 from . import comparing, present, reviewing, upcoming
 from .auditing import ENGINE, assessor, evaluated, inputs, standing
+from .capture import current_view
 from .outcome import Outcome, count
 from .policy import moment_of
 from .tracing import title
@@ -101,7 +102,17 @@ def named(evidence: Iterable[r.Evidence], finding: r.Finding | None = None, answ
     return [(e, p) for e in evidence if isinstance(e.observed, Mapping) and "points" in e.observed for p in points_of(e.observed) if members is None or key(p)[:16] in members]
 
 
-def _pages(store: Any, answer: r.Decision, finding: r.Finding | None = None) -> dict[str, Any]:
+def at_line(store: Any, source: str, path: str, line: int | None) -> str:
+    """Where a difference of two pages stands. Nobody finds line 32 of a PDF, so its page is named."""
+    if not line or (view := current_view(store, source)) is None or path not in view.entries:
+        return ""
+    try:
+        return view.at_line(path, line)
+    except KazProofError:  # What was read may not be shown any more.
+        return ""
+
+
+def pages_of(store: Any, answer: r.Decision, finding: r.Finding | None = None) -> dict[str, Any]:
     """What the first difference of two pages shows on both sides."""
     found = named([store.get(e) for e in answer.evidence], finding, answer.id)
     if not found:
@@ -110,8 +121,9 @@ def _pages(store: Any, answer: r.Decision, finding: r.Finding | None = None) -> 
     said = first.kind != "unread"  # That tells what was not compared, and neither page says it.
     selector = store.get(one.selector)
     source, path = selector.source.partition(":")[2], (one.locator.path if one.locator else None) or selector.path
+    at = at_line(store, selector.source, path, first.line)
     return {"page": True, "aspects": list(dict.fromkeys(p.kind for _, p in found)), "shown": first.shown if said else "",
-            "against": {"source": source, "path": path, "language": "", "text": first.text if said else "", "place": f"{source}/{path}{f':{first.line}' if first.line else ''}"}}
+            "against": {"source": source, "path": path, "language": "", "text": first.text if said else "", "place": f"{source}/{path}{'' if at.startswith(':') or not at else ' '}{at}"}}
 
 
 def _entry(kind: str, ident: str, side: Mapping[str, Any], *, state: str, status: str, question: str | None, reason: str, documents: Iterable[tuple[str, str]] = (), **more: Any) -> dict[str, Any]:
@@ -149,7 +161,7 @@ def _finding(store: Any, item: r.Finding, today: present.Today) -> dict[str, Any
     side = _side(store, r.split_ref(told.occurrence)[0])
     whole = store.get(side["occurrence"]).method in PAIRED  # Such a finding is about a difference of two pages, and nobody wrote the statement that they agree.
     return _entry("finding", item.id, {**side, **({"text": item.title} if whole or item.origin else {})}, state=FINDINGS[item.status], status=item.status, question=told.question, reason=item.actual or told.reason, severity=item.severity, owner=item.owner, **(_became(store, today, item, answers) if item.origin else {}),
-                  places=len({r.split_ref(a.occurrence)[0] for a in answers}), documents=[*_read_from(store, told), *((s["source"], s["path"]) for a in answers for s in [_side(store, r.split_ref(a.occurrence)[0])])], **(_pages(store, told, item) if whole else {"against": _said_by(store, told)}))
+                  places=len({r.split_ref(a.occurrence)[0] for a in answers}), documents=[*_read_from(store, told), *((s["source"], s["path"]) for a in answers for s in [_side(store, r.split_ref(a.occurrence)[0])])], **(pages_of(store, told, item) if whole else {"against": _said_by(store, told)}))
 
 
 def _now(store: Any, today: present.Today, place: str) -> dict[str, Any]:
@@ -168,7 +180,7 @@ def _question(store: Any, ident: str, row: Mapping[str, Any], today: present.Tod
         more = {"relation": pair["relation"], "against": {k: other[k] for k in ("source", "path", "language", "text")} | {"place": comparing.at(other)} if other else None, "documents": [(s["source"], s["path"]) for s in sides], "aspects": list(dict.fromkeys(d["aspect"] for d in pair["differences"]))}
     elif row["question"]:
         found = store.find(reviewing.decision_id(row["occurrence"], row["question"]))
-        more = {"documents": list(_read_from(store, found)) if found else [], **(_pages(store, found) if found and store.get(side["occurrence"]).method in PAIRED else {})}
+        more = {"documents": list(_read_from(store, found)) if found else [], **(pages_of(store, found) if found and store.get(side["occurrence"]).method in PAIRED else {})}
     return _entry(row["kind"], ident, side, state="waiting", status="open", question=row["question"], reason=row["reason"], suggestions=len(row["suggestions"]), disputed=row["disputed"], by=row["decided_by"], **_now(store, today, row["occurrence"]), **more)
 
 

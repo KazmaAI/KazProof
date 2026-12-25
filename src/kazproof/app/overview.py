@@ -9,10 +9,11 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.wire import utc_text
+from ..evidence.links import PAIRED
 from ..project import Project, load_project
 from ..sources.manifest import Manifest
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting, linking, listing, observing, pairs, present, upcoming
+from . import comparing, extracting, linking, listing, observing, pairs, present, searching, upcoming
 from .auditing import never_read, reach, standing
 from .capture import completeness, manifest_of, take
 from .following import last_evaluation
@@ -42,9 +43,13 @@ def _urgent(item: Any) -> tuple[int, int, str]:
 
 
 def _described(store: Store, today: present.Today, item: Any, change: str) -> dict[str, Any]:
+    """What a person has to know to decide whether to look. A finding about two whole pages shows what the page says there, and never the statement that both agree, which nobody wrote."""
     found = listing.point(store, item)
     first = comparing.place(store, found.occurrences[0]) if found.occurrences else None
-    return {**found.wire, "change": change, "told": item.actual if item.kind == "finding" else "", **{k: first[k] if first else None for k in ("text", "language", "source", "path", "line")}, **(today.beside(store.get(found.occurrences[0])) if found.occurrences else {})}
+    whole = store.get(found.occurrences[0]).method in PAIRED if first else False
+    answer = store.get(item.decisions[0]) if item.kind == "finding" and whole else None
+    about = {k: first[k] if first else None for k in ("text", "language", "source", "path", "line")} | ({"text": searching.pages_of(store, answer, item).get("shown", "") if answer else "", "line": None} if whole else {})
+    return {**found.wire, "change": change, "told": item.actual or item.title if item.kind == "finding" else item.reason if whole else "", **about, **(today.beside(store.get(found.occurrences[0])) if found.occurrences and not whole else {})}
 
 
 def _since(store: Store, before: r.Run, last: r.Run) -> dict[str, Any]:

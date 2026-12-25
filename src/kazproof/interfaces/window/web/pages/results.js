@@ -1,5 +1,5 @@
 // Overview, checks, documents and what was read from them. What a result means is decided by the commands and only put into words here.
-import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, program, quote, row, select, sentence, spot as stands, state, tabs, tag, text, to } from "../parts.js";
+import { back, button, card, check, details, el, empty, facts, field, head, input, link, muted, primary, program, quote, row, select, sense, sentence, spot as stands, state, tabs, tag, text, to } from "../parts.js";
 import { standing as present } from "../present.js";
 
 const ROWS = 50, PARTS = 100, SHOWN = 10;
@@ -189,7 +189,9 @@ function fresh(app, seen) {
 
 // One thing that waits, with what the document says and what is wrong with it.
 const spot = (app, x) => [row(grade(app, x), x.path ? el("span", {}, file(x), x.line ? el("span", { class: "muted" }, ` · ${app.t("results.line", { line: app.number(x.line) })}`) : null) : null, el("span", { class: "gap" }), button(app.t("results.show"), () => app.go(place.point(app, x)), { "aria-label": `${app.t("results.show")}: ${x.text || x.path || ""}` })),
-  x.text ? quote(x.text) : null, present(app, x.today), x.told ? el("p", { class: "muted", dir: "auto" }, x.told) : null];
+  x.text ? quote(x.text.replaceAll("\uFFFC", "[…]")) : null, present(app, x.today), x.told ? ours(x.told) : null];
+// A sentence of the program about a document. What has no words in the language of the window is marked as English.
+const ours = (value) => { const said = sentence(value); return el("p", { class: "muted", dir: sense(said), ...(said === value && document.documentElement.lang !== "en" ? { lang: "en" } : {}) }, said); };
 
 function unread(app, seen) {
   const silent = seen.now?.not_asked ?? [], gaps = seen.sources.flatMap((s) => s.gaps.map((g) => ({ ...g, source: s.source }))), left = seen.files["left-out"] ?? 0;

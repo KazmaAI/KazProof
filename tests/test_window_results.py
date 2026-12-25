@@ -853,6 +853,45 @@ class PageTests(ResultCase):
                     if rest == "/documents":  # Side by side if there is room, and one below the other if not.
                         self.assertEqual(self.page.js(f"getComputedStyle(document.querySelector('{PAGE} .results-files > li')).gridTemplateColumns.split(' ').length"), 1 if width == 400 else 3)
 
+    def program_words(self) -> list[str]:
+        """Latin sentences of the page that no document of the project holds and that nobody marked as English. A name in a sentence stands between signs of its own."""
+        texts = self.page.js("""(() => {
+          for (let n = 0; n < 4; n++) document.querySelectorAll('main details').forEach((x) => { x.open = true; });
+          const found = [], walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+          while (walk.nextNode()) { const x = walk.currentNode; if (!x.parentElement.closest('[lang=en], code, kbd, option, time')) found.push(x.data); }
+          return found; })()""")
+        squash = lambda x: " ".join(re.sub(r"[#*`\[\]…]", " ", x).split())  # noqa: E731
+        written = squash(" ".join(p.read_text(encoding="utf-8", errors="replace") for p in self.base.rglob("*") if p.suffix in (".md", ".toml") and ".kazproof" not in p.parts))
+        return [x for x in texts if re.search(r"[A-Za-z]{2,}(?:[ ,]+[A-Za-z]{2,}){2}", bare := re.sub(r"[\u2066\u2068][^\u2069]*\u2069", " ", x)) and squash(bare) not in written]
+
+    def test_no_sentence_of_the_program_is_english_in_the_arabic_window(self):
+        """On every page and piece. Only what is marked as the exact words of the program can be English."""
+        self.write("help/ar/loans.md", (self.base / "help/ar/loans.md").read_text(encoding="utf-8").replace("21", "14"))
+        self.check()
+        self.write("help/en/new.md", "# Cards\n\nA lost card costs $5. Members can keep a book for 60 days.\n\nThe reading room breathes.\n")
+        self.write("help/ar/new.md", "# البطاقات\n\nالبطاقة المفقودة تكلف 9 دولارات. يمكن للأعضاء الاحتفاظ بالكتاب لمدة 60 يومًا.\n")
+        self.write("policy/lending.md", (self.base / "policy/lending.md").read_text(encoding="utf-8") + "\nMembers can keep a book for 30 days.\n")
+        self.spoil()
+        self.check()
+        self.ask("person.set", language="ar", look="light", person="Rana")
+        self.visit("", anew=True)
+        new = [x for x in self.status()["since"]["listed_points"] if x["change"] == "new" and x["kind"] == "finding" and x["path"] == "ar/new.md"]
+        self.assertTrue(new, "a difference between two languages is new")
+        for x in new:
+            self.assertNotIn("same", x["text"])
+            self.assertIn(x["text"], (self.base / "help/ar/new.md").read_text(encoding="utf-8").replace("#", ""))
+        self.assertNotIn("تقول", self.page.text(".results-points blockquote"))
+        self.assertIn("9", self.page.text(".results-points"))
+        found = self.ask("review.list", project=self.id, limit=200, state=["all"])["result"]["items"]
+        pieces = [f"/review/{'again' if x['kind'] == 'recheck' else x['id'].split(':')[0].replace('occ', 'statement').replace('claim', 'statement')}/{x['id']}" for x in found]
+        self.assertGreater(len(pieces), 5)
+        self.assertEqual(self.program_words(), [])
+        for rest in ("/documents", "/documents/statements", "/documents/file/help/en%2Fnew.md/", "/review", *(f"/review/evidence/{x}" for x in ("evidence", "agrees", "proof")), *pieces, "/correct", "/approve", "/care", "/reports", "/earlier",
+                     *(f"/settings/{x}" for x in ("", "pairs", "languages", "words", "sources", "rules", "limits", "permissions"))):
+            with self.subTest(rest):
+                self.visit(rest)
+                self.assertEqual(self.program_words(), [])
+
     def test_a_page_that_a_damaged_project_file_prevents_says_so_in_arabic(self):
         """The whole page is refused then, with the words of the program in the language of the window and the English ones below."""
         self.check()
