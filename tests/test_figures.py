@@ -335,6 +335,21 @@ class RecordedRunTests(ProjectCase):
             (decision,) = store.heads("decision")
             return decision.verdict, decision.reason
 
+    def test_a_run_that_somebody_names_later_is_a_basis(self):
+        """That changes no statement, but the figure is no open question any more. If the link is taken back, it is one again."""
+        self.write("help/data.md", "# Facts\n\n82% of customers renewed.\n")
+        self.cli("compare", self.config, code=None)
+        waits = lambda: [x["text"] for x in self.result("review", "list", self.config)["items"] if x["kind"] == "comparison"]  # noqa: E731
+        self.cli("audit", self.config, code=None)
+        self.assertEqual(waits(), ["82% of customers renewed."])
+        claim = self.result("statements", self.config)["statements"][0]["claim"]
+        self.cli("review", "link", self.config, claim, "--source", "runs", "--path", "results.json", "--run", "renewals", "--question", "measurement", "--reason", "x", "--actor", "rana")
+        self.cli("audit", self.config, code=None)
+        self.assertEqual(waits(), [])
+        self.cli("review", "unlink", self.config, claim, "--question", "measurement", "--reason", "x", "--actor", "rana")
+        self.cli("audit", self.config, code=None)
+        self.assertEqual(waits(), ["82% of customers renewed."])
+
     def test_only_a_run_with_the_same_basis_supports_a_figure(self):
         self.assertEqual(self.verdict()[0], "supported")
         for changes, verdict, told in (({"value": 71}, "contradicted", "71"), ({"population": "900 customers"}, "insufficient", "900 customers"), ({"performed_at": "2027-06-20T10:00:00Z"}, "insufficient", "2027-06-20"),
