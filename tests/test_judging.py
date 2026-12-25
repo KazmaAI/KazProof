@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -422,6 +423,98 @@ class VerdictTests(JudgeCase):
         self.stored(self.answer(other, "insufficient", looked=["rules/rules.md"]))
         self.assertEqual(self.status()["waiting"]["unlinked"], left - 1)
         self.assertEqual(self.explained(found[0]["id"])["verdict"], "contradicted")
+
+
+class PlaceTests(unittest.TestCase):
+    """Every place of the program that asks whether a rule, a person or an earlier audit decided. Each one either knows the judge, or has a reason to ask for a person alone."""
+
+    PEOPLE = {  # Asks for a person on purpose: what a person said is never replaced, and only a person withdraws, verifies and overrules.
+        "app/findings.py": 1, "app/judge_answers.py": 2, "app/judge_queue.py": 1, "app/judge_seen.py": None, "app/judging.py": 3, "app/reviewing.py": None, "app/showing.py": 1, "app/switching.py": 1, "app/proving.py": 1, "app/settling.py": None, "evidence/assess.py": 2, "evidence/judged.py": 5}
+    ASKS = re.compile(r"""(?:basis|method)[^\n]{0,40}(?:==|!=|\bin\b)\s*\(?[^\n]{0,40}"review(?:ed)?\"""")
+    KNOWS = re.compile(r"judged|JUDGED|SPOKEN|MADE")
+
+    def test_nobody_asks_for_a_person_and_forgets_the_judge(self):
+        found: dict[str, int] = {}
+        for path in sorted((ROOT / "src/kazproof").rglob("*.py")):
+            name = path.relative_to(ROOT / "src/kazproof").as_posix()
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if self.ASKS.search(line) and not self.KNOWS.search(line.partition('"review')[2]):
+                    found[name] = found.get(name, 0) + 1
+        self.assertGreater(len(found), 5)  # Otherwise the pattern sees nothing.
+        self.assertEqual({k: n for k, n in found.items() if k not in self.PEOPLE or self.PEOPLE[k] is not None and n > self.PEOPLE[k]}, {})
+
+    def test_every_basis_has_a_name_in_every_format(self):
+        from typing import get_args, get_type_hints
+        from kazproof.domain import records
+        from kazproof.evidence import judged
+        from kazproof.report import texts, view
+        known = set(get_args(get_type_hints(records.Decision)["basis"]))
+        self.assertEqual(known, set(judged.WHO))
+        self.assertEqual(known, set(get_args(get_type_hints(view.Answer)["basis"])))
+        self.assertEqual(known, set(texts.VALUES["basis"]))
+        self.assertEqual(set(get_args(records.Verdict)), set(texts.VALUES["verdict"]))
+        self.assertEqual(set(get_args(get_type_hints(view.Finding)["judged"])) | {"none"}, set(texts.VALUES["judged"]))
+
+
+class PairTests(JudgeCase):
+    guide = "# Returns\n\nCustomers can return a product within 14 days.\n\nThe newsletter has 12 pages.\n"
+
+    def setUp(self):
+        super().setUp()
+        self.write("guide/visit.md", "# Visit\n\nThe newsletter has 20 pages.\n")
+        self.cli("audit", self.config, code=None)
+
+    def pair(self) -> dict:
+        return next(x for x in self.ahead("--kind", "pair")["items"] if "newsletter" in x["statement"]["text"])
+
+    def test_two_pages_that_no_document_governs(self):
+        item = self.pair()
+        self.assertTrue(item["id"].startswith("comparison:"))
+        self.assertEqual({item["statement"]["file"], item["other"]["file"]}, {"guide/returns.md", "guide/visit.md"})
+        other = item["other"]
+        self.stored(self.answer(item, "different", (item["statement"]["file"], item["statement"]["text"], item["statement"]["line"]), change="other", cause="old hours"))
+        wrong = next(f for f in self.findings().values() if "newsletter" in f["title"])
+        self.assertEqual((wrong["title"], wrong["judged"]), (other["text"], "ai"))
+        self.assertNotIn(item["id"], [x["id"] for x in self.ahead("--kind", "pair")["items"]])
+        causes = self.run_json("group", "list", self.config, code=None)["result"]["proposals"]
+        self.assertIn("old hours", [x["title"] for x in causes])
+
+    def test_it_waits_again_when_one_of_them_changes(self):
+        item = self.pair()
+        self.stored(self.answer(item, "unrelated", reason="Two newsletters."))
+        self.assertEqual(self.run_json("compare", self.config, "--relation", "disagreement", "--no-snapshot", code=None)["result"]["comparisons"][0]["status"], "dismissed")
+        self.write("guide/visit.md", "# Visit\n\nThe newsletter has 24 pages.\n")
+        self.cli("audit", self.config, code=None)
+        self.assertIn("newsletter", self.pair()["statement"]["text"])
+
+    def test_nothing_decides_which_one_is_right(self):
+        item = self.pair()
+        self.stored(self.answer(item, "different", (item["other"]["file"], item["other"]["text"], item["other"]["line"]), change="none", reason="Nothing decides it."))
+        self.assertEqual(self.ahead("--kind", "pair")["items"], [])
+        self.assertIn("newsletter", self.cli("review", "list", self.config, code=None))  # It waits for somebody who corrects it.
+
+
+class CorrectionTests(JudgeCase):
+    def test_a_judge_proves_no_correction(self):
+        """The one who verifies has to look, whatever the AI says."""
+        item = self.item("90 days")
+        self.stored(self.answer(item, "contradicted", ("product/settings.toml", "keep_days = 60", 2)))
+        cause = self.run_json("group", "list", self.config, code=None)["result"]["proposals"][0]["id"]
+        self.cli("group", "confirm", self.config, cause, "--reason", "Yes", "--actor", "kim")
+        self.write("product/settings.toml", SETTINGS.replace("60", "90"))
+        self.cli("fix", "applied", self.config, cause, "--actor", "kim", code=None)
+        self.stored(self.answer(self.item("90 days"), "supported", ("product/settings.toml", "keep_days = 90", 2)))
+        self.cli("fix", "verify", self.config, cause, "--reason", "Looks fine", "--actor", "sam", code=None)
+        self.assertNotEqual(self.findings()[item["statement"]["text"]]["status"], "closed")
+
+    def test_a_check_of_an_earlier_version_is_not_out_of_date(self):
+        """It stored nothing about a judge."""
+        from kazproof.app import auditing
+        inputs = auditing.inputs
+        self.write("guide/more.md", "# More\n\nPens are blue.\n")
+        with patch.object(auditing, "inputs", lambda *given: {k: v for k, v in inputs(*given).items() if k != "judge"}):
+            self.cli("audit", self.config, code=None)
+        self.assertEqual(self.run_json("status", self.config, code=None)["result"]["outdated"], [])
 
 
 class WithheldTests(JudgeCase):
