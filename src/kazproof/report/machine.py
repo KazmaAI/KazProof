@@ -81,9 +81,9 @@ def tables(report: Report) -> Iterator[Table]:
             stated = "\n".join(d.written for d in other if d.written) or told(place.stated)
             shown = "\n".join(d.shown for d in other if d.shown) if other else observed
             lines.append((item.id, item.status, item.severity, item.owner, item.type, ", ".join(sorted({a.question for a in mine})), item.title, place.text, *_place(place), stated, shown, item.detail,
-                          item.impact, item.fix, item.reason, item.cause or "", item.since or "", where, len(item.places), place.id, "\n".join(a.id for a in mine), cited, *words.get((item.cause, ident), ("", "")), item.origin or "", item.audit or "", *_earlier(item, place)))
+                          item.impact, item.fix, item.reason, item.cause or "", item.since or "", where, len(item.places), place.id, "\n".join(a.id for a in mine), cited, *words.get((item.cause, ident), ("", "")), item.origin or "", item.audit or "", *_earlier(item, place), "none" if report.doubted(item) else item.judged))
     yield Table("findings", ("finding", "status", "severity", "owner", "type", "question", "title", "statement", *PLACE, "stated", "observed", "detail", "impact", "fix", "reason", "cause", "since",
-                             "evidence", "places", "place", "answers", "evidence_ids", "words_before", "words_after", "number", "audit", "earlier_statement", "became", "today"), tuple(lines))
+                             "evidence", "places", "place", "answers", "evidence_ids", "words_before", "words_after", "number", "audit", "earlier_statement", "became", "today", "judged_by"), tuple(lines))  # `none`: rules found it, and nobody judged it yet
     by_place: dict[str, list[Answer]] = {}
     for answer in report.answers:
         if answer.current:

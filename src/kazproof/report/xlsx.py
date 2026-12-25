@@ -136,12 +136,12 @@ def _translated(words: Words, table: str, name: str) -> Callable[[Value], Value]
         area, _, rest = value.partition("/")
         return f"{one('owner')(area)}: {one('difference')(rest)}" if rest and area in ("translation", "publication") else one("type")(value)
     group = {"before": "verdict", "kind": {"open": "open", "statements": "kind"}.get(table, ""), "status": {"evidence": "read", "causes": "cause"}.get(table, "status"),
-             "since": "changed cause" if table == "causes" else "since"}.get(name, name)
+             "since": "changed cause" if table == "causes" else "since", "judged_by": "judged"}.get(name, name)
     if name == "question":
         return several
     if name == "type":
         return lambda x: kind(str(x)) if x else x
-    if group in ("status", "read", "severity", "owner", "since", "verdict", "basis", "became", "standing", "state", "role", "approval", "completeness", "open", "kind", "found", "language", "cause", "changed cause", "correction") and not (table, name) == ("findings", "cause"):
+    if group in ("status", "read", "severity", "owner", "since", "verdict", "basis", "judged", "became", "standing", "state", "role", "approval", "completeness", "open", "kind", "found", "language", "cause", "changed cause", "correction") and not (table, name) == ("findings", "cause"):
         return lambda x: one(group)(str(x)) if x and x != NONE else x
     return lambda x: x
 

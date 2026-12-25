@@ -105,6 +105,8 @@ class Note:
         if about.gate in GATE:
             facts.append((w("gate"), self._gate()))
         blocks.append(Facts(tuple(facts)))
+        if doubted := sum(map(report.doubted, (f for t in (*added, *altered) for f in t.findings))):
+            blocks.append(Paragraph(w("not judged", number=str(doubted), whole=str(sum(len(t.findings) for t in (*added, *altered)))), "warning"))
         if added:
             blocks += [Heading(2, w("added")), *self.problems(added, rows)]
         if altered:

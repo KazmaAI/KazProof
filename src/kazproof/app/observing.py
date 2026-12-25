@@ -18,7 +18,7 @@ from ..observe.affected import Affected, find
 from ..observe.graph import Graph
 from ..project import Project, load_project
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting, linking, pairing, surface
+from . import comparing, extracting, judge_queue, linking, pairing, surface
 from .auditing import anchor, audit, evaluate, evaluated, examined, inputs, moment_of, never_line, never_read, packet_id, standing, summary_line
 from .capture import completeness, current_view, dated, take, view_of
 from .outcome import Outcome, count, unread_line
@@ -367,7 +367,8 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
         if not record and keep:
             preview.enter_context(store.preview())
         seen = effects(store, project, moment, reports, actor=actor, full=full)
-    result, missing = {**seen.result, "recorded": record}, seen.missing
+        judge = judge_queue.told(store, project) if record else None
+    result, missing = {**seen.result, "recorded": record, **({"judge": judge} if judge else {})}, seen.missing
     if limit is not None:
         result = _cut(result, limit)
     lines, hidden = present(result, seen.affected)
@@ -375,6 +376,7 @@ def observe(config: Path, *, as_of: str | None = None, capture: bool = True, ful
     lines += [unread_line(x) for x in missing[:GAPS]]
     lines += never_line(result["standing"], result["never_read"]) if result["base"] is None or not examined(result["standing"]) else []  # Whoever chose the sources need not hear it every day.
     lines.append(f"Standing: {summary_line(result['standing'])}" if record else f"A watch would leave: {summary_line(result['standing'])}. Nothing was recorded")
+    lines += judge_queue.next_lines(judge) if judge else []
     return dated(Outcome(command, result, lines, "findings" if seen.worse else "ok", completeness="complete" if seen.complete else "partial", run=seen.run if record else None,
                          revisions={x["source"]: x["revision"] for x in reports if x["revision"]}, diagnostics=missing, suppressed=hidden + max(0, len(missing) - GAPS)), reports)
 

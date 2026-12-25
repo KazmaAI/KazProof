@@ -239,6 +239,8 @@ def understood(store: Store, maker: Maker, files: Files, wait: Wait, row: Mappin
             answer.looked = tuple(dict.fromkeys((*answer.looked, files.find(one))))
         except Refusal as error:
             answer.notes.append(f"looked: {error}")
+    if verdict != "insufficient":
+        answer.looked = ()  # Only an answer that found nothing rests on them. A name in another one could tell of a document that somebody may not know.
     if verdict in PROVEN and not answer.proofs:
         raise Refusal(f"{verdict} needs a proof: the exact words that show it, with their file and line")
     if verdict in STATEMENT and verdict != "insufficient" and answer.proofs and all(_own(store, wait, p) for p in answer.proofs):
@@ -525,11 +527,11 @@ class Writer:
         if item.occurrence.method in PAIRED:
             own = [*own, *(e.ref for e in item.records if e.kind == "evidence" and e.ref not in own)]
         if prior is not None and prior.basis != judged.BASIS:
-            before = {"says": prior.verdict if prior.method != "unjudged" else "undecided", "why": prior.reason[:1000], "by": judged.who(prior)}
+            before = {"says": prior.verdict if prior.method != "unjudged" else "undecided", "by": judged.who(prior)}  # Its words stay in the history, where they are hidden together with what they quote.
         elif prior is not None:
             before = plain((prior.extra or {}).get("rules"))
         else:
-            before = {"says": a.wait.comparisons[0].relation, "why": "; ".join(comparing.told(comparing.row(store, a.wait.comparisons[0])))[:1000], "by": judged.RULES} if a.wait.comparisons else {"says": "nothing", "why": "", "by": judged.RULES}
+            before = {"says": a.wait.comparisons[0].relation if a.wait.comparisons else "nothing", "by": judged.RULES}
         page = item.occurrence.source
         owner = OWNERS[a.change] if a.change != "page" or store.get(page).role != "translation" else "translation"
         extra = {"rules": before, "change": a.change, "looked": [f"{s}/{p}" for s, p in a.looked], "notes": a.notes, "comparisons": [c.id for c in a.wait.comparisons], **({"severity": a.severity} if a.severity else {}), **({"cause": a.cause} if a.cause else {}), **({"alarm": True} if alarm and verdict not in WRONG else {})}
@@ -608,7 +610,7 @@ class Writer:
         wrong = [m for m in marks if m and m["verdict"] in ("different", "insufficient")]
         verdict = "contradicted" if wrong else "supported"
         reason = ". ".join(m["reason"].rstrip(".") for m in (wrong or [m for m in marks if m]))[:2000] + "."
-        before = {"says": old.verdict, "why": old.reason[:1000], "by": judged.who(old)} if old.basis != judged.BASIS else plain((old.extra or {}).get("rules"))
+        before = {"says": old.verdict, "by": judged.who(old)} if old.basis != judged.BASIS else plain((old.extra or {}).get("rules"))
         decision = replace(old, rev=old.rev + 1, occurrence=item.occurrence.ref, verdict=verdict, reason=reason, method=judged.METHOD, basis=judged.BASIS, role=judged.ROLE, actor=self.agent, decided_at=self.now, dependency_key=item.key, breakdown=(),
                            evidence=tuple(e.ref for e in item.records if e.kind == "evidence"), citations=tuple(dict.fromkeys(x for m in marks if m for x in m["proof"])), extra={"rules": before, "change": "none", "differences": [f.id for f in found]}, decision_owner=None)
         for one in item.records:

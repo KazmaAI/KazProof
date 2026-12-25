@@ -95,7 +95,7 @@ def promote(config: Path, ident: str | None, *, approver: str, label: str = "cle
             return Outcome("baseline promote", {"promoted": False, "blockers": open_items}, [f"Not promoted. {what}:", *(f"  {b['count']} {b['reason']}" for b in open_items)], "findings")
         record = r.Baseline(id=r.make_id("baseline", label, item.manifest), rev=1, project=store.project, label=label, manifest=item.manifest, snapshots=item.snapshots, engine=item.engine, policy=item.policy,
                             created_at=now, parent=item.id, open_findings=item.open_findings if label == "provisional" else 0, unknowns=item.unknowns if label == "provisional" else 0,
-                            exceptions=tuple(f.id for f in accepted), approved_by=approver, expires_at=ends, reason=reason,
+                            judged=item.judged, exceptions=tuple(f.id for f in accepted), approved_by=approver, expires_at=ends, reason=reason,
                             left_open=tuple(r.Remainder(b["reason"], b["count"]) for b in open_items))
         found, standing = store.find(record.id), approvals(store)
         if found is None or not standing or standing[0].id != found.id or found.expires_at != ends:

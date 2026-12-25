@@ -631,6 +631,7 @@ class Baseline(Record):
     left_open: tuple[Remainder, ...] = ()
     revoked_by: Text | None = None
     revoked_at: Time | None = None
+    judged: Count = 0  # verdicts of an AI in it, so that whoever approves it knows
 
     def check(self) -> None:
         if self.label == "clean":
@@ -784,11 +785,11 @@ def to_wire(record: Record) -> dict[str, Any]:
     return {"schema": SCHEMA, "kind": record.kind, **plain(record)}
 
 
-_LATER = {"binding": ("place",), "comparison": ("role",)}  # Fields that came later. Without a value they are left out, so that a record of an earlier version is still the same text.
+_LATER = {"binding": ("place",), "comparison": ("role",), "baseline": ("judged",)}  # Fields that came later. Without a value they are left out, so that a record of an earlier version is still the same text.
 
 
 def dump(record: Record) -> str:
-    left = [n for n in _LATER.get(record.kind, ()) if getattr(record, n) is None]
+    left = [n for n in _LATER.get(record.kind, ()) if not getattr(record, n)]
     return canonical({"schema": SCHEMA, "kind": record.kind,
                       **{f.name: getattr(record, f.name) for f in fields(record) if f.name not in left}})
 

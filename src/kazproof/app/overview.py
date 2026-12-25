@@ -9,10 +9,11 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.wire import utc_text
+from ..evidence import judged
 from ..project import Project, load_project
 from ..sources.manifest import Manifest
 from ..storage.store import Clock, Store, system_clock
-from . import comparing, extracting, linking, listing, observing, pairs, present, upcoming
+from . import comparing, extracting, judge_queue, linking, listing, observing, pairs, present, upcoming
 from .auditing import never_read, reach, standing
 from .capture import completeness, manifest_of, take
 from .following import last_evaluation
@@ -24,6 +25,7 @@ RUNS = 5
 TROUBLE = ("refused", "partly", "unknown")  # states of a file that somebody has to know about
 STEPS = {
     "add": "put documents into the folders of the project, there is none yet", "check": "check now, with kazproof audit", "continue": "go on where the check was stopped, with kazproof resume", "wait": "a check is under way, wait until it has ended",
+    "judge": "let the AI judge look at what the rules found. kazproof agent prompt work prints the text for your agent, and kazproof judge run asks a permitted model",
     "review": "look at what waits for a person, with kazproof next", "correct": "go on with the corrections, with kazproof next", "documents": "look at the documents that were not read, with kazproof documents", "report": "write a report with kazproof report, or check again after the next change",
 }
 
@@ -88,6 +90,8 @@ def _next(result: Mapping[str, Any]) -> str:
         return "add" if empty else "check"
     if set(result["outdated"]) - {"statements"} or now and now["files"]:
         return "check"
+    if result["judge"]["on"] and result["judge"]["waiting"]["total"]:
+        return "judge"
     if result["waiting"]["total"]:
         return "review" if result["waiting"]["decide"] else "correct"
     if result["outdated"]:  # Somebody decided something, and only the next check tells what follows from it.
@@ -109,11 +113,12 @@ def _checked(store: Store, project: Project) -> tuple[dict[str, Any], Open]:
     return {"begun": store.count("snapshot") > 0, "compared": store.ran("compare"), "check": _run(done[-1]) if done else None, "before": _run(done[-2]) if len(done) > 1 else None, "runs": [_run(x) for x in reversed(done[-RUNS:])],
             "interrupted": {**_run(halted), "under_way": store.under_way(halted.operation)} if halted else None, "outdated": upcoming.stale(store, project, last_evaluation(store)) if done else [],
             "since": _since(store, done[-2], done[-1]) if len(done) > 1 else None, "standing": state, "never_read": never_read(store, [s.id for s in project.sources]), "earlier": sum(1 for _, audit in store.values("finding", "origin.namespace") if audit),
-            "complete": came in ("complete", "waiting"), "reach": came,
+            "complete": came in ("complete", "waiting"), "reach": came, "judge": listing.once(f"judge {project.judge}", store, lambda known: {**judge_queue.told(known, project), "judged": judged.verdicts(known)}) if done else {"on": project.judge, **NOBODY},
             "waiting": {"total": sum(waits.kinds.values()), "decide": waits.decide, "correct": len(waits.points) - waits.decide - corrected, "kinds": waits.kinds, "findings": sum(severity.values()), "severity": severity, "relations": relations,
                         "corrected": corrected}}, waits
 
 
+NOBODY: Mapping[str, Any] = {"waiting": judge_queue.counted(()), "judged": 0}  # was judged, and nothing waits
 NOTHING: Mapping[str, Any] = {"begun": False, "compared": False, "check": None, "before": None, "runs": [], "interrupted": None, "outdated": [], "since": None, "standing": None, "never_read": [], "earlier": 0, "complete": False, "reach": "",
                               "waiting": {"total": 0, "decide": 0, "correct": 0, "kinds": {}, "findings": 0, "severity": {}, "relations": {}, "corrected": 0}}
 
@@ -121,7 +126,7 @@ NOTHING: Mapping[str, Any] = {"begun": False, "compared": False, "check": None, 
 def _seen(store: Store | None, project: Project, at: datetime | None) -> dict[str, Any]:
     views = listing.views_of(store, project)
     now = listing.look(project, {k: v.manifest for k, v in views.items()}, at) if at else None
-    told, waits = _checked(store, project) if store else (dict(NOTHING), Open())
+    told, waits = _checked(store, project) if store else ({**NOTHING, "judge": {"on": project.judge, **NOBODY}}, Open())
     rows = listing.every(store, project, views, now, waits.points)
     unread, changed = sorted((x for x in rows if x.state in TROUBLE), key=lambda x: STATES.index(x.state)), [x for x in rows if x.change]
     told |= {"workspace": store is not None, "files": {k: n for k in STATES if (n := sum(x.state == k for x in rows))}, "statements": sum(x.statements for x in rows), "sources": listing.sources(store, project, views, rows, now),
@@ -155,7 +160,8 @@ def _lines(result: Mapping[str, Any]) -> list[str]:
     if halted:
         lines.append(f"{halted['operation']} is under way since {halted['began']}" if halted["under_way"] else f"{halted['operation']} was begun {halted['began']} and stopped before its end. What it stored until then is kept")
     if result["begun"]:
-        lines += table([("waiting for a person", counts_line(waiting["kinds"]) or 0), *([("open findings", counts_line(waiting["severity"]))] if waiting["severity"] else []), *([("corrected, not verified", waiting["corrected"])] if waiting["corrected"] else []),
+        judge = result["judge"]
+        lines += table([*([("waiting for the AI judge", judge_queue.counts_line(judge["waiting"]))] if judge["waiting"]["total"] else []), *([("judged by AI", judge["judged"])] if judge["judged"] else []), ("waiting for a person", counts_line(waiting["kinds"]) or 0), *([("open findings", counts_line(waiting["severity"]) + (f". {n} of them found by rules, not judged yet" if (n := result["standing"]["doubted"]) else ""))] if waiting["severity"] else []), *([("corrected, not verified", waiting["corrected"])] if waiting["corrected"] else []),
                         *([("points in documents", counts_line(waiting["relations"]))] if waiting["relations"] else []), ("statements", result["statements"])])
     lines += [f"The pages in {x} are not compared with the same pages in {result['languages']['pairs'][0]['original']}. kazproof settings pairs shows which ones belong together" for x in pairs.not_compared(result["languages"])]
     if result["outdated"]:

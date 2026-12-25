@@ -85,7 +85,7 @@ def judged(store: Store, worker: Assessor, item: Assessment) -> Item | None:
     sentence = _sentence(item.occurrence, item.claim)
     key = digest(["judge", RULES, tasks.judging(sentence, item.question, passages).material])
     differs = tuple(c.judgment.reason for c in item.ruling.used if c.form in COMPARED and c.judgment and c.judgment.state == "unknown") if item.ruling else ()
-    before = item.decision if item.state == "stale" and item.decision and item.decision.basis == "reviewed" else None
+    before = item.decision if item.state == "stale" and item.decision and item.decision.basis in ("reviewed", "judged") else None
     return Item(item.occurrence, item.question, key, sentence, item.claim, passages, frozenset(map(_name, (item.occurrence.source, *(s.source for s in selectors)))), differs, (before.actor, before.verdict) if before else None)
 
 

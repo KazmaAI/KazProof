@@ -13,7 +13,7 @@ from .. import __version__
 from ..compare.values import key_unit
 from ..domain import records as r
 from ..domain.wire import utc_text
-from ..evidence import comparisons
+from ..evidence import comparisons, judged
 from ..evidence.links import PAIRED, SITE_PAGE, decisions, proofs
 from ..evidence.points import key, points_of
 from ..evidence.view import View
@@ -230,7 +230,7 @@ class Projection:
                          reason=item.reason, owner=item.owner, cause=item.cause, answers=item.decisions, places=places, questions=tuple(sorted({a.question for a in answers})), rests_on=tuple(sorted(rests)),
                          differences=tuple(self._differences(item)), since=None if before is None else _since(before.get(item.id), item.status), supersedes=item.supersedes,
                          origin=item.origin.id if item.origin else None, audit=item.origin.namespace if item.origin else None, earlier=self._old(item, places), person=item.origin is not None or bool(item.reason) and (item.reason in written or item.status in ("accepted", "withdrawn", "deferred", "closed")),
-                         history=self._steps(item, "status", written))
+                         history=self._steps(item, "status", written), judged=judged.by(item, answers))
 
     def earlier(self, item: r.Cause) -> set[str]:
         """The causes that this one was made of, over all steps."""
@@ -393,7 +393,7 @@ class Projection:
         sources = tuple(self.source_rows(used))
         came = reach(self.state, "partial" if any(x.kind == "gap" for x in opened) else "complete")
         first = v.Report(project=self.store.project, engine=self.frame.engine, release=__version__, moment=self.frame.basis["moment"], complete=came != "partial", waiting=came == "waiting", baseline=self.frame.state,
-                         since=self.since.state if self.since else None, selection={}, left_out={}, sources=sources,
+                         since=self.since.state if self.since else None, selection={}, left_out={}, sources=sources, judge=bool(self.frame.basis.get("judge")),
                          findings=tuple(sorted(findings, key=lambda f: (not f.outstanding, r.SEVERITIES.index(f.severity), f.owner, f.title, f.id))),
                          places=tuple(places), answers=tuple(answers), proofs=tuple(proofs_), open=tuple(opened), causes=grouped)
         return v.verify(v.counted(first))

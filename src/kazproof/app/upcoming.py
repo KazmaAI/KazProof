@@ -10,6 +10,7 @@ from ..assist import prose, tasks
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
 from ..domain.wire import canonical, plain
+from ..evidence import judged
 from ..evidence.assess import Assessment, Assessor
 from ..evidence.points import points_of
 from ..project import Project, load_project
@@ -130,7 +131,7 @@ class Pool:
 def _place(store: Store, pool: Pool, found: r.Finding, ref: str) -> dict[str, Any]:
     decision = store.get(ref)
     occurrence = store.get(r.split_ref(decision.occurrence)[0])
-    return {"finding": found.id, "severity": found.severity, "question": decision.question, "verdict": decision.verdict, "reason": decision.reason, "actual": found.actual, "suggested_fix": found.suggested_fix,
+    return {"finding": found.id, "judged": judged.by(found, [decision]), "severity": found.severity, "question": decision.question, "verdict": decision.verdict, "reason": decision.reason, "actual": found.actual, "suggested_fix": found.suggested_fix,
             "statement": statement(store, pool.worker, occurrence), "evidence": pool.about(occurrence.id, decision.question)}
 
 
@@ -144,7 +145,7 @@ def _cause(store: Store, worker: Assessor, row: dict[str, Any], kind: str, fix: 
     pool = Pool(store, worker)
     places = [_place(store, pool, f, d) for f, d in refs[:PLACES]]
     return {"id": row["id"], "kind": kind, "status": row["status"], "severity": row["severity"], "owner": row["owner"], "title": row["title"], "mechanism": row["mechanism"], "remedy": row["remedy"],
-            "fix": {"id": fix.id, "status": fix.status, "editor": fix.editor, "summary": fix.summary, "reason": fix.reason} if fix else None, "findings": len(left),
+            "fix": {"id": fix.id, "status": fix.status, "editor": fix.editor, "summary": fix.summary, "reason": fix.reason} if fix else None, "findings": len(left), "doubted": any(judged.doubted(f, [store.get(d) for d in f.decisions], worker.judge) for f in left),
             "places": places, "more_places": max(0, len(refs) - PLACES), "evidence": pool.rows, "more_evidence": pool.more, "for_a_person": CARRIED if kind == "correct" and all(store.get(d).basis == "imported" for _, d in refs) else DOES[kind], "commands": cause_commands(row, kind, fix, config)}
 
 
@@ -234,7 +235,8 @@ def _told(item: dict[str, Any]) -> list[str]:
     found = {x["name"]: f"{x['source']}/{x['at']}  {' '.join(x['text'].split())[:160]}" if x["at"] else f"{x['place'][:160]}  {x['status']}" for x in item["evidence"]}
     found |= {x["name"]: f"{found[x['name']]}  (set aside: {x['set_aside']})" for x in item["evidence"] if "set_aside" in x}
     if "places" in item:
-        lines = [f"{item['id']}  {item['kind']}  {item['severity']}  for {item['owner']}", f"  {item['title'][:160]}", f"  {item['remedy'][:300]}"]
+        by = {x["judged"] for x in item["places"]}
+        lines = [f"{item['id']}  {item['kind']}  {item['severity']}  for {item['owner']}{'  judged by AI' if by == {judged.AI} else ''}{'  found by rules, not judged yet' if item['doubted'] else ''}", f"  {item['title'][:160]}", f"  {item['remedy'][:300]}"]
         for place in item["places"]:
             lines += [f"  {place['statement']['place']}  {' '.join(place['statement']['text'].split())[:160]}", *(f"    {x}" for x in _now(place["statement"])), f"    {(place['actual'] or place['reason'])[:300]}  {' '.join(place['evidence'])}".rstrip()]
         lines += [f"  and {item['more_places']} more places"] if item["more_places"] else []

@@ -72,9 +72,9 @@ class Writer:
 
     def result(self, item: Finding) -> dict[str, Any]:
         changes = [f"{self.words.name('difference', d.kind) or d.kind}: {' instead of '.join(f'“{x}”' for x in (d.shown, d.written) if x)}" for d in item.differences if d.shown or d.written]
-        text = sentence(f"{self.kind(item.type)}: “{item.title}”" if item.type in ("contradiction", "conflict") else item.title, item.detail, *([] if item.detail else changes))
+        text = sentence(f"{self.kind(item.type)}: “{item.title}”" if item.type in ("contradiction", "conflict") else item.title, item.detail, *([] if item.detail else changes), *(["Found by rules, not judged yet"] if self.report.doubted(item) else ["Judged by AI"] if item.judged == "ai" else []))
         shared, hidden = self.report.shared, self.report.hides
-        about: dict[str, Any] = {"finding": item.id, "status": item.status, "severity": item.severity, "questions": list(item.questions), **({} if hidden("owners") else {"owner": item.owner}),
+        about: dict[str, Any] = {"finding": item.id, "status": item.status, "severity": item.severity, "questions": list(item.questions), "judgedBy": item.judged, **({"judged": False} if self.report.doubted(item) else {}), **({} if hidden("owners") else {"owner": item.owner}),
                                  **{k: x for k, x in (("impact", item.impact), ("suggestedFix", item.fix), ("reason", item.reason), ("cause", item.cause), ("supersedes", item.supersedes), ("origin", item.origin), ("earlierAudit", item.audit), ("became", item.became)) if x}}
         fix = self.fixes.get(item.cause or "")
         if fix and (words := fix.among(item.places).words):
@@ -89,6 +89,8 @@ class Writer:
         report = self.report
         left = {"closedFindings": sum(f.status == "closed" for f in report.findings), "withdrawnFindings": sum(f.status == "withdrawn" for f in report.findings), "openQuestions": len(report.open)}
         notes = [{"level": "warning", "message": message("The audit is incomplete. More may be wrong than these results show.")}] if not report.whole else []
+        if report.unjudged:
+            notes.append({"level": "note", "message": message(f"{report.unjudged} of these results were found by rules and nobody judged them yet. Rules compare words and numbers and can be wrong.")})
         about = {"moment": report.moment, "complete": report.complete, **({"waiting": True} if report.waiting else {}), "baseline": report.baseline.id if report.baseline else None, "comparedWith": report.since.id if report.since else None, "selection": {k: list(x) for k, x in report.selection.items()},
                  "leftOutBySelection": dict(report.left_out), "notInThisFile": {k: n for k, n in left.items() if n}, "sources": [{"name": s.name, **({"revision": s.revision} if s.revision else {})} for s in report.sources],
                  **({"shownTo": list(report.shown_to)} if report.shown_to else {}), **({"audience": report.shared.audience, "leftOutForAudience": list(report.shared.hidden)} if report.shared else {})}
