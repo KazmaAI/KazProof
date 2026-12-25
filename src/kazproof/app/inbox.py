@@ -16,6 +16,7 @@ from . import present, upcoming
 from .auditing import assessor
 from .following import last_evaluation
 from .outcome import Outcome, count
+from .reader import quick
 from .workspace import open_store
 
 SHOWN = 10  # of one owner
@@ -83,6 +84,7 @@ def _questions(store: Store, worker: Assessor, config: str) -> Iterator[Task]:
 
 def tasks(store: Store, worker: Assessor, config: str) -> list[Task]:
     """In the order in which `next` hands them out."""
+    store = quick(store)
     return [*_causes(store, config), *_questions(store, worker, config)]
 
 
