@@ -364,7 +364,8 @@ def other_script(reading: Reading, tag: str, *, assumed: bool = True) -> str | N
     letters = [c for s in reading.statements for c in s.text if c.isalpha()]
     mine = sum(bool(own.match(c)) for c in letters)
     certain = bool(letters) and not mine and not any(_LATIN.match(c) for c in letters)
-    if not certain and (not assumed or len(letters) < 20 or mine * 2 >= len(letters)):
+    few = 1 if own.match("a") else 20  # Texts in Arabic hold Latin names. The other way round, one word says enough.
+    if not certain and (not assumed or len(letters) < few or mine * 2 >= len(letters)):
         return None
     return f"most of it is not written in the letters of {tag}, name its language in the project file with languages and locales"
 

@@ -320,8 +320,8 @@ class StartingTests(ProjectCase):
     def test_a_short_page_in_another_script_is_told_too(self):
         """One short sentence was too little to tell, so the page was read as English and nobody heard of it."""
         self.cli("new", "one")
-        for text, told in (("# اتصل بنا\n\nنجيب خلال يومين.\n", 1), ("# Contact\n\nنجيب عبر Desk.\n", 0), ("# Contact\n\nWe answer.\n", 0)):
-            for language in ("", 'language = "en"'):
+        for text, told in (("# اتصل بنا\n\nنجيب خلال يومين.\n", (1, 1)), ("# Contact\n\nنجيب عبر Desk.\n", (1, 0)), ("# Contact\n\nاكتب to our office.\n", (0, 0)), ("# Contact\n\nWe answer.\n", (0, 0))):
+            for language, told in zip(("", 'language = "en"'), told):
                 config = self.base / "one/project.toml"
                 config.write_text(re.sub(r'\nlanguage = "en"', "", config.read_text(encoding="utf-8")).replace('role = "publication"', f'role = "publication"\n{language}'.rstrip()), encoding="utf-8")
                 self.write("one/documents/contact.md", text)
