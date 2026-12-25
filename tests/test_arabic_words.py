@@ -104,7 +104,7 @@ CONSOLE = {
     **dict.fromkeys(("app/connectors.py", "sources/conformance.py"), "tries a connector for whoever writes one"),
     **dict.fromkeys(("app/executing.py", "execute/bundle.py", "execute/examples.py", "execute/place.py"), "executes examples, which the window never does. What it stores is a result without a sentence"),
     **dict.fromkeys(("app/trialing.py", "assist/trial.py"), "measures a model for whoever chooses one"),
-    "app/skills.py": "writes a guide for an agent", "interfaces/agent.py": "answers a program and not a person", "assist/tasks.py": "speaks to a model", "app/prompt_texts.py": "speaks to an agent, and its Arabic form stands beside it",
+    "app/judge_texts.py": "speaks to the judge", "app/judge_run.py": "speaks to a model and to whoever lets it run", "app/skills.py": "writes a guide for an agent", "interfaces/agent.py": "answers a program and not a person", "assist/tasks.py": "speaks to a model", "app/prompt_texts.py": "speaks to an agent, and its Arabic form stands beside it",
     "interfaces/window/setup.py": "has its own words for the setup, in both languages", "interfaces/window/setup_window.py": "has its own words for the setup, in both languages", "extract/languages/__init__.py": "stops a language pack that a programmer wrote",
 }
 TOLD = ("problem", "Note", "Malformed", "Gap", "_Gap", "Entry", "Unwritable", "Problem", "_tell", "Region", "Statement", "replace", "Point", "Judgment", "Part", "Ruling", "Resolution", "Found", "Edge", "Scan", "_fail", "_failed")

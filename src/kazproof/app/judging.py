@@ -10,7 +10,7 @@ from typing import Any
 
 from ..domain import records as r
 from ..domain.errors import Conflict, InvalidInput
-from ..domain.wire import canonical, loads, plain
+from ..domain.wire import canonical, loads
 from ..evidence import judged
 from ..evidence.links import decisions
 from ..project import Project, load_project
@@ -18,13 +18,13 @@ from ..storage.store import Clock, Store, system_clock
 from . import judge_answers, judge_queue, judge_texts, settings, upcoming
 from .auditing import assessor, evaluate, evaluated
 from .following import last_evaluation
-from .judge_queue import KINDS, MOST, SHOWN, counts_line
+from .judge_queue import MOST, SHOWN, counts_line
 from .outcome import Outcome, count, quoted
 from .workspace import made, open_store
 
 LARGEST = 4_000_000  # bytes of one file with answers
 AGENT = "agent"  # the name if an agent says none
-OFF = "the judge is off in this project, so rules and people decide. kazproof judge on switches it on"
+OFF = "the judge is off in this project, so rules and people decide. Switch it on first"
 FOUND = "Found by rules, not judged yet"
 
 
@@ -155,11 +155,11 @@ def _given(file: Path | None, answers: str | None) -> str:
         raise InvalidInput("the file with answers is no text in UTF-8") from None
 
 
-def record(config: Path, file: Path | None = None, *, answers: str | None = None, agent: str = AGENT, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
+def record(config: Path, file: Path | None = None, *, answers: str | None = None, agent: str | None = None, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     if not project.judge:
         raise Conflict(OFF)
-    rows = read_answers(_given(file, answers))
+    rows, agent = read_answers(_given(file, answers)), AGENT if agent is None else agent
     with open_store(project, readonly=False, clock=clock) as store:
         told = judge_answers.keep(store, project, rows, agent)
         left = judge_queue.counted(judge_queue.queue(store))
@@ -219,12 +219,12 @@ def _row(store: Store, item: r.Decision) -> dict[str, Any]:
 def status(config: Path, *, state_dir: Path | None = None, clock: Clock = system_clock) -> Outcome:
     project = load_project(config, state_dir=state_dir)
     if not made(project):
-        return Outcome("judge status", {"on": project.judge, "judged": 0, "waiting": judge_queue.counted(()), "refused": [], "overruled": [], "disagree": [], "verdicts": {}, "agents": {}, "kept": 0, "evaluated": None}, [f"The judge is {'on' if project.judge else 'off'}. Nothing was checked yet"])
+        return Outcome("judge status", {"on": project.judge, "judged": 0, "waiting": judge_queue.counted(()), "refused": [], "overruled": [], "disagree": [], "verdicts": {}, "agents": {}, "kept": 0, "evaluated": None}, [("The judge is on" if project.judge else "The judge is off") + ". Nothing was checked yet"])
     with open_store(project, clock=clock) as store:
         basis = evaluated(store)
         told = tally(store, project) if basis else {"on": project.judge, "judged": 0, "waiting": judge_queue.counted(()), "refused": [], "overruled": [], "disagree": [], "verdicts": {}, "agents": {}, "kept": 0}
     waiting = told["waiting"]
-    lines = [f"The judge is {'on' if told['on'] else 'off'}"]
+    lines = ["The judge is on" if told["on"] else "The judge is off"]
     lines += [f"{told['judged']} judged by AI" + (f" ({', '.join(f'{k} {n}' for k, n in told['verdicts'].items())})" if told["verdicts"] else ""), *(f"  {name}: {n}" for name, n in told["agents"].items())] if told["on"] else [f"{told['kept']} verdicts of the judge are kept and do not count"]
     if told["on"]:
         lines.append(f"{FOUND}: {waiting['total']}" + (f" ({counts_line(waiting)})" if waiting["total"] else ""))
@@ -245,6 +245,6 @@ def switch(config: Path, on: bool, *, state_dir: Path | None = None, actor: str 
             if (basis := evaluated(store)) is not None and basis.get("judge", True) != on:
                 evaluate(store, project, basis["moment"], actor=actor)
                 again = True
-    told = f"The judge is {'on' if on else 'off'}" + ("" if before != on else " already")
+    told = ("The judge is on" if on else "The judge is off") if before != on else "The judge is on already" if on else "The judge is off already"
     more = ["Everything that rules found waits for the judge again, and its former verdicts count as far as nothing changed since" if on else "Rules decide what they can, and the rest waits for a person. The verdicts of the judge are kept and do not count"] if before != on else []
     return Outcome(name, {"on": on, "changed": before != on, "kept": done.result["kept"] if done else None, "evaluated": again}, [told, *more])

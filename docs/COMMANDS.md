@@ -836,7 +836,7 @@ kazproof judge record CONFIG [FILE] [--state-dir PATH] [--json] [--answers JSON]
 | `CONFIG` | Project configuration file | required |
 | `FILE` | File with the answers as JSON, one object in each line or a list. - reads the standard input | none |
 | `--answers` | The answers themselves instead of a file | none |
-| `--agent` | Name of the agent and model that judged, for the history | `agent` |
+| `--agent` | Name of the agent and model that judged, for the history | none |
 
 ## kazproof judge status
 
@@ -878,7 +878,7 @@ kazproof judge run CONFIG [--state-dir PATH] [--json] [--permissions FILE] [--pr
 | `CONFIG` | Project configuration file | required |
 | `--permissions` | Names the models that may be asked, what they may see and what they may use. The file lies outside of the project | none |
 | `--provider` | Which of the permitted models, if there are several | none |
-| `--limit` | Most requests of this run, each with up to 5 questions. Default is 20 | `20` |
+| `--limit` | Most requests of this run. Each one holds a few questions. Default is 20 | `20` |
 | `--kind` | Only this kind. Allowed: `contradiction`, `pair`, `open`, `unlinked`, `agreement` | none |
 | `--dry-run` | Show word by word what would be sent. Nothing is | off |
 | `--actor` | Who runs this, for the history | `operator` |

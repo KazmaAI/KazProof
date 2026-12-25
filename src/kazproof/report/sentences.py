@@ -8,12 +8,12 @@ What the rules say about a difference stands in `explained.py`, and what was ref
 from __future__ import annotations
 
 from .explained import EXPLAINED
+from .judging import JUDGING
 from .refused import REFUSED
 
 # What was refused, and why -------------------------------------------------------------------------------------------
 REFUSALS = {
-    "the judge is off in this project, so rules and people decide. kazproof judge on switches it on": "حكم الذكاء الاصطناعي متوقف في هذا المشروع، فالقواعد والأشخاص يقررون. ويمكن تشغيله من جديد.",
-    "the judge is off in this project. kazproof judge on switches it on": "حكم الذكاء الاصطناعي متوقف في هذا المشروع. ويمكن تشغيله من جديد.",
+    "the judge is off in this project, so rules and people decide. Switch it on first": "حكم الذكاء الاصطناعي متوقف في هذا المشروع، فالقواعد والأشخاص يقررون. شغّله أولًا.",
     # Documents in two languages
     "by their names no further page belongs to a page in another language. Nothing was written": "لا تدل الأسماء على مستندات متقابلة أخرى بلغتين. لم يُكتب شيء.",
     "name each folder with its whole path": "اختر كل مجلد بمساره الكامل.",
@@ -388,4 +388,4 @@ NOTES = {
     "shows no text without its scripts, which are never run": "لا تعرض الصفحة نصًا دون برامجها، وKazProof لا يشغّلها.", "the list of pages could not be read: {said}": "تعذّرت قراءة قائمة الصفحات: {0}", "addresses with ?{x} show something else and were not captured": "تعرض العناوين التي فيها «\u2066?{0}\u2069» شيئًا آخر، ولم تُقرأ.",
     "the page showed another text at the end of the capture": "عرضت الصفحة نصًا آخر في نهاية القراءة.", "the source could not be read when it was last asked for": "تعذّرت قراءة المصدر في المرة الأخيرة.",
 }
-ALL = {**EXPLAINED, **REFUSED, **REFUSALS, **REASONS, **NOTES}
+ALL = {**EXPLAINED, **REFUSED, **REFUSALS, **JUDGING, **REASONS, **NOTES}
