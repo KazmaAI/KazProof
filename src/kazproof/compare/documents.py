@@ -575,11 +575,11 @@ def relate(governing: Passage, other: Passage, score: float, *, equal: bool = Fa
         kind = "unclear"
     elif kinds & {"qualifier", "omitted", "added"}:
         kind = "qualifier"
-    elif score < SURE or _bare(governing) or _bare(other) or theirs and not (compared and _same_thing(governing, other, ())):
+    elif score < SURE or _bare(governing) or _bare(other) or theirs and not ((compared or _everything(governing) and any(aspect == "value" for aspect, _ in _more(other, governing))) and _same_thing(governing, other, ())):
         kind = "similar"
         found.append((kind, Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs)))))
     else:  # An agreement has an answer for everything that the page says.
-        theirs |= _conditioned(other, governing) if other.tag != governing.tag else set()
+        theirs |= _conditioned(other, governing) - {"another"}  # `Within 30 days after the delivery` is not `within 30 days after the payment`.
         found = [("unclear", Difference(aspect, "", x)) for aspect, x in _more(other, governing) if not complement or aspect != "value"]
         if theirs and not found:
             found = [("unclear", Difference("wording", ", ".join(sorted(mine)), ", ".join(sorted(theirs))))]

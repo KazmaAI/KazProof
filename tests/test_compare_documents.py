@@ -603,6 +603,13 @@ class FreshSentenceTests(unittest.TestCase):
                 self.assertIn(relate(one(rule, tag="ar"), one(text, source="help", tag="ar"), 0.8).kind, kinds)
         self.assertEqual(peers([one(rule, tag="ar", path="a.md"), one(rule.replace("الحافلة", "العبّارة").replace("20", "30"), tag="ar", path="b.md")], NOW), [])
 
+    def test_every_word_of_a_condition_needs_its_answer(self):
+        rule = "A yearly subscription is refunded in full if the customer asks within 30 days after the payment."
+        for governing, text, kinds in ((rule, rule.replace("payment", "delivery"), ("unclear",)), (rule, "We refund a yearly subscription in full if the customer asks within 30 days after the payment.", ("agrees",)), ("Before a fasting blood test, adults do not eat for 12 hours.", "Before a fasting allergy test, adults do not eat for 12 hours.", ("unclear",)),
+                                       ("A second key is free if the first one is broken.", "A second key is free if the first one is lost.", ("unclear", "qualifier")), ("يُرد المبلغ إذا طلبه العميل خلال 30 يومًا من الدفع.", "يُرد المبلغ إذا طلبه العميل خلال 30 يومًا من التسليم.", ("unclear", "qualifier"))):
+            with self.subTest(text):
+                self.assertIn(relate(one(governing, tag=script(governing)), one(text, source="help", tag=script(text)), 0.85).kind, kinds)
+
     def test_a_list_and_what_introduces_it(self):
         for text, tag in (("هناك علاجات لا تُدفع تكاليفها إلا إذا وافقت الشركة عليها، وأكثرها شيوعًا:\n\n- العلاج الطبيعي\n- التصوير في المستشفى\n", "ar"), ("Not every treatment is paid for. The most usual ones are not allowed:\n\n- a massage\n- a cure\n", "en")):
             with self.subTest(text):
