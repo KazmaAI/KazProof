@@ -1,5 +1,7 @@
 # Stage and task register
 
+**PARKED since 26 December 2026 ([D073](../docs/DECISIONS.md)). Start no task, also if the register shows one as ready, until the owner says otherwise.**
+
 This is the machine-readable work order. Run `python -B tools/work.py next` for live priorities. Each row is an independently resumable task. Dependencies are space-separated IDs in earlier rows. A dash means none. Keep the five columns, put new dependencies first and never reuse a retired ID. See [workflow](README.md), [plan](../docs/PLAN.md), [design](../docs/DESIGN.md) and [quality gates](../docs/QUALITY.md).
 
 Each stage ends with an engineering exit and a separate independent acceptance ([D008](../docs/DECISIONS.md)). The builder performs the exit: it records the exact revision, scope, test results, residual risks and return path, and the next stage requires it. A failed exit opens corrective work before it can pass. The acceptance belongs to a reviewer who did not build the stage. It stays pending until that reviewer records a decision, and the final readiness decision requires every one of them. The ordered register is the default priority within a stage.

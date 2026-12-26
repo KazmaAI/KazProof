@@ -752,6 +752,17 @@ What remains: the program adds a few lines of its own, such as the date, the sys
 - **Its own files only.** KazProof notes the digest of each file that it wrote. So an update can replace these, and a file that somebody changed stops the whole command.
 - **The skill stays short.** It says how to find the project (`kazproof agent projects`) and lets `kazproof agent prompt work` print the steps. So there is one text for the steps, and it always fits the installed version. The limits of the agent are those of D070.
 
+## D073 · KazProof is parked · owner-confirmed
+
+26 December 2026. The owner parked KazProof after it was compared with Claude alone, on the same documents.
+
+- **Why.** On 50 real files, Claude alone found 146 real mistakes in 9 minutes. KazProof found 65 in about 26 minutes. On three small invented collections both found all 77 mistakes, and KazProof needed 3 to 10 times as much text from the model. Its promise of cheap repeated checks lost its value too: after 20 of 5,600 pages had changed, Claude alone checked them again in one minute. KazProof was stopped before it finished the check of these 5,600 pages, so there is no result for it.
+- **What speaks for it.** It found 34 real mistakes in the 50 files that Claude alone missed. The builder of KazProof also ran and judged the comparison, and no independent person has repeated it.
+- **What parked means.** Nothing more is built or tested. The code, the history and version 0.1.0rc4 stay. The 15 open tasks stay pending: they are neither done nor dropped. Documents are checked with Claude alone.
+- **What would bring it back.** Somebody really needs a recorded approval by a second person, checks without any AI, or a window for people who use no AI agent. Then the owner decides again.
+
+Applies to all stages. It changes no earlier decision about how KazProof works.
+
 ## Pending owner choices
 
 | ID | Must resolve before | Decision | Safe default meanwhile |

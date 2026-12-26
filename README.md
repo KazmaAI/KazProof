@@ -1,5 +1,7 @@
 # KazProof
 
+> **PARKED since 26 December 2026.** Nothing more is built or tested. The code and version 0.1.0rc4 stay as they are. [Why, and what would bring it back](docs/DECISIONS.md#d073--kazproof-is-parked--owner-confirmed)
+
 **Find where your documents contradict each other, their rules or their translation, with the proof beside each answer.**
 
 [بالعربية](README.ar.md)
