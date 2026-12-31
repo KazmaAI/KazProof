@@ -1,12 +1,12 @@
 # KazProof
 
+[بالعربية](README.ar.md)
 
 > [!CAUTION]
 > ### Kazma Proof is paused.
 > **In our own test on 50 real files, an AI agent alone found 146 real mistakes and Kazma Proof found 65.**
 
 **Find where your documents contradict each other, their rules or their translation, with the proof beside each answer.**
-[بالعربية](README.ar.md)
 
 A rule says 14 days. A help page still says 30, and the Arabic page says 21. KazProof reads all of them, puts the sentences beside each other, and lets an AI judge which ones are really wrong. Each answer quotes the words that show it. You have the last word, and KazProof changes no document.
 
