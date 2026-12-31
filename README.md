@@ -51,4 +51,4 @@ It needs Python 3.11 or newer. The setup file looks for it and helps if it is mi
 
 An empty list means that nothing is open in what was checked. There can be mistakes that no document contradicts, and an AI can be wrong. So every answer says whether the rules, an AI or a person gave it, and only a person can approve.
 
-This is a preview for local use. It is not published, and no license was chosen yet.
+This is a preview for local use, and it was never released. Its code is open source under the [MIT License](LICENSE).
