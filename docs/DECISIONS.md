@@ -450,7 +450,7 @@ Applies to S04-05, S05-02, S11-04 and S11-05.
 - **The first guide is the test of the installation.** Its commands run with the installed program in a new environment, and every output is compared with the page.
 - **An upgrade can be undone.** The check goes from the last state with an older format of the stored data to the new version and back with the backup. The older program refuses the newer data.
 - **The version is 0.1.0rc1.** The earlier states all called themselves 0.1.0.dev0, so an installation could not tell an upgrade from a repetition. The number says that this is a candidate for the independent review and no release.
-- **No public index accepts the package.** It carries the class `Private :: Do Not Upload` and names no license. Both change only with the owner's decisions P01 and P06. The files are not signed, because a signature needs a key of the owner.
+- **No public index accepts the package.** It carries the class `Private :: Do Not Upload`, which changes only with the owner's decisions P01 and P06. Its code has been under the MIT License since 31 December 2026. The files are not signed, because a signature needs a key of the owner.
 
 Applies to S12-02 and S12-03.
 
@@ -756,7 +756,7 @@ What remains: the program adds a few lines of its own, such as the date, the sys
 
 | ID | Must resolve before | Decision | Safe default meanwhile |
 | --- | --- | --- | --- |
-| P01 | Any public distribution | License, ownership notices, stewardship, name clearance and distribution channels | Private, no license grant or external reservations |
+| P01 | Any public distribution | Ownership notices, stewardship, name clearance and distribution channels. The license is decided: MIT, 31 December 2026 | Public code, no package in a public index |
 | P02 | Real archive replay or sharing | Approved input scope, evidence access, redaction and selected examples | Synthetic fixtures only |
 | P03 | Provider evaluation involving external data | Models, allowed fields, retention and cost limits | Offline stubs and no spend |
 | P04 | Installing external integrations | Target repositories, permissions, publication mode and thresholds | Local advisory output |
